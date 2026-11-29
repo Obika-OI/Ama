@@ -3533,60 +3533,41 @@ export default function App() {
             localStorage.getItem('ama_onboarding_account_type') === 'village_member' &&
             !activeVillageToken &&
             !villageOwnerId;
-          const isPendingSignInForVillage = Boolean(activeVillageToken) && !currentUser;
-          if (!isVillageMemberNoHub && !isPendingSignInForVillage) return null;
+          if (!isVillageMemberNoHub) return null;
           return (
             <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-3 text-emerald-950">
               <div className="max-w-3xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-                {isPendingSignInForVillage ? (
-                  <>
-                    <div>
-                      <p className="font-black text-emerald-900">Village Invite Ready ({babyName || 'Baby'})</p>
-                      <p className="text-[11px] text-emerald-800">Sign in to connect live and receive real-time care updates.</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsAuthModalOpen(true)}
-                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black uppercase tracking-wider border-none cursor-pointer shrink-0"
-                    >
-                      Sign In &amp; Connect Live
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <div>
-                      <p className="font-black text-emerald-900">Ready to Join a Baby&apos;s Village?</p>
-                      <p className="text-[11px] text-emerald-800">Paste the Village invite link or token from the baby&apos;s parent to connect.</p>
-                    </div>
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <input
-                        type="text"
-                        value={bannerVillageInput}
-                        onChange={(e) => setBannerVillageInput(e.target.value)}
-                        placeholder="Paste Village link or token..."
-                        className="flex-1 sm:w-52 bg-white border border-emerald-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-800 outline-none focus:border-emerald-600"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const parsed = extractVillageInviteFromInput(bannerVillageInput);
-                          if (!parsed.villageToken) {
-                            showAppToast('Please paste a valid Village invite link or token.', 'error');
-                            return;
-                          }
-                          handleConnectVillageToken(parsed.villageToken, parsed.role || userRole);
-                          setBannerVillageInput('');
-                          if (!currentUser) {
-                            setIsAuthModalOpen(true);
-                          }
-                        }}
-                        className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black uppercase tracking-wider border-none cursor-pointer shrink-0"
-                      >
-                        Connect
-                      </button>
-                    </div>
-                  </>
-                )}
+                <div>
+                  <p className="font-black text-emerald-900">Ready to Join a Baby&apos;s Village?</p>
+                  <p className="text-[11px] text-emerald-800">Paste the Village invite link or token from the baby&apos;s parent to connect.</p>
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <input
+                    type="text"
+                    value={bannerVillageInput}
+                    onChange={(e) => setBannerVillageInput(e.target.value)}
+                    placeholder="Paste Village link or token..."
+                    className="flex-1 sm:w-52 bg-white border border-emerald-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-800 outline-none focus:border-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const parsed = extractVillageInviteFromInput(bannerVillageInput);
+                      if (!parsed.villageToken) {
+                        showAppToast('Please paste a valid Village invite link or token.', 'error');
+                        return;
+                      }
+                      handleConnectVillageToken(parsed.villageToken, parsed.role || userRole);
+                      setBannerVillageInput('');
+                      if (!currentUser) {
+                        setIsAuthModalOpen(true);
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black uppercase tracking-wider border-none cursor-pointer shrink-0"
+                  >
+                    Connect
+                  </button>
+                </div>
               </div>
             </div>
           );
