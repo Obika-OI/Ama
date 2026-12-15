@@ -18,7 +18,6 @@ import {
   doc,
   getDoc,
   setDoc,
-  updateDoc,
   deleteDoc,
   onSnapshot,
   query,
@@ -28,8 +27,9 @@ import {
   OperationType
 } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
-import { encryptString, decryptString } from '../utils/helpers';
-import { upsertVillageBabyLog } from '../utils/villageSync';
+import { upsertVillageBabyLog, deleteVillageBabyLog } from '../utils/villageSync';
+import { createSecureId } from '../utils/ids';
+import { decryptString } from '../utils/helpers';
 
 export interface CaregiverShiftRecord {
   id: string;
@@ -50,11 +50,12 @@ interface CaregiverShiftLoggerProps {
   caregiverName?: string;
   currentUser?: any;
   babyName?: string;
+  isSuperAdmin?: boolean;
 }
 
 export const CaregiverShiftLogger: React.FC<CaregiverShiftLoggerProps> = (props) => {
-  // Strictly restrict shift logging & handovers exclusively to nannies / caregivers
-  if (props.userRole !== 'nanny') {
+  // Strictly restrict shift logging & handovers exclusively to nannies / caregivers (never Super Admin)
+  if (props.isSuperAdmin || props.userRole !== 'nanny') {
     return null;
   }
   return <NannyShiftLoggerInner {...props} />;
@@ -124,17 +125,19 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
             });
           });
 
-          records.sort(
+          const sortedRecords = [...records].sort(
             (a, b) =>
               new Date(b.createdAt || b.endTime).getTime() -
               new Date(a.createdAt || a.endTime).getTime()
           );
-          setShifts(records);
+          setShifts(sortedRecords);
         },
         (err) => {
           try {
             handleFirestoreError(err, OperationType.LIST, 'caregiver_shifts');
-          } catch {}
+          } catch (loggedErr) {
+            console.warn('Caregiver shifts listener error:', loggedErr);
+          }
         }
       );
     });
@@ -151,7 +154,9 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
     setErrorMsg('');
     try {
       localStorage.setItem('ama_caregiver_active_shift_start', nowIso);
-    } catch {}
+    } catch (err) {
+      console.warn('Failed storing shift start time:', err);
+    }
   };
 
   const handleOpenEndShiftModal = () => {
@@ -199,7 +204,7 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
     }
 
     setIsSaving(true);
-    const shiftId = `shift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const shiftId = createSecureId('shift');
     const resolvedName = (
       activeUser.displayName ||
       currentUser?.displayName ||
@@ -228,17 +233,24 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
 
     if (validVillageToken && !villageOwnerRaw) {
       try {
-        const villageSnap = await getDoc(doc(db, 'villages', validVillageToken));
-        if (villageSnap.exists()) {
-          const vData = villageSnap.data();
-          if (typeof vData.ownerId === 'string' && vData.ownerId) {
-            villageOwnerRaw = vData.ownerId;
-            try {
-              localStorage.setItem('ama_village_owner_id', villageOwnerRaw);
-            } catch {}
+        const rawConns = localStorage.getItem('ama_village_connections');
+        if (rawConns) {
+          const parsedConns = JSON.parse(rawConns);
+          if (Array.isArray(parsedConns)) {
+            const match = parsedConns.find((c: any) => c?.villageToken === validVillageToken);
+            if (typeof match?.villageOwnerId === 'string' && match.villageOwnerId) {
+              villageOwnerRaw = match.villageOwnerId;
+              try {
+                localStorage.setItem('ama_village_owner_id', villageOwnerRaw);
+              } catch (storageErr) {
+                console.warn('Could not persist village owner id:', storageErr);
+              }
+            }
           }
         }
-      } catch {}
+      } catch (lookupErr) {
+        console.warn('Village owner lookup skipped:', lookupErr);
+      }
     }
 
     const validVillageOwnerId = /^[a-zA-Z0-9_-]{1,128}$/.test(villageOwnerRaw) ? villageOwnerRaw : '';
@@ -249,7 +261,9 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
       if (Array.isArray(parsedUids)) {
         cachedFamilyUids = parsedUids.filter((u) => typeof u === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(u));
       }
-    } catch {}
+    } catch (parseErr) {
+      console.warn('Could not parse cached family UIDs:', parseErr);
+    }
 
     const viewerUids = Array.from(
       new Set([activeUser.uid, validVillageOwnerId, ...cachedFamilyUids].filter((u) => /^[a-zA-Z0-9_-]{1,128}$/.test(u)))
@@ -288,41 +302,16 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
             viewerUids,
             payload: record
           });
-        } catch {}
-      }
-
-      // Mirror shift record into encrypted Village snapshot as secondary fallback
-      if (validVillageToken) {
-        try {
-          const vRef = doc(db, 'villages', validVillageToken);
-          const vSnap = await getDoc(vRef);
-          if (vSnap.exists()) {
-            const vData = vSnap.data();
-            let parsedPayload: any = {};
-            if (typeof vData.encryptedPayload === 'string' && vData.encryptedPayload) {
-              try {
-                parsedPayload = JSON.parse(decryptString(vData.encryptedPayload));
-              } catch {
-                parsedPayload = {};
-              }
-            }
-            const existingShifts: CaregiverShiftRecord[] = Array.isArray(parsedPayload.caregiverShifts)
-              ? parsedPayload.caregiverShifts
-              : [];
-            const nextShifts = [record, ...existingShifts.filter((s) => s.id !== record.id)].slice(0, 50);
-            parsedPayload.caregiverShifts = nextShifts;
-            await updateDoc(vRef, {
-              encryptedPayload: encryptString(JSON.stringify(parsedPayload)),
-              updatedBy: activeUser.uid,
-              updatedAt: new Date().toISOString()
-            });
-          }
-        } catch {}
+        } catch (mirrorErr) {
+          console.warn('Village granular shift mirror skipped:', mirrorErr);
+        }
       }
 
       try {
         localStorage.removeItem('ama_caregiver_active_shift_start');
-      } catch {}
+      } catch (storageErr) {
+        console.warn('Failed clearing shift start key:', storageErr);
+      }
       setActiveShiftStart(null);
       setSuccessMsg(`Shift saved to Firestore! Baby care handed over to ${record.handedOverTo}.`);
       setTimeout(() => {
@@ -332,21 +321,12 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
     } catch (fsErr: any) {
       try {
         handleFirestoreError(fsErr, OperationType.CREATE, `caregiver_shifts/${shiftId}`);
-      } catch {}
+      } catch (handledErr) {
+        console.warn('Caregiver shift write failed:', handledErr);
+      }
       setErrorMsg('Could not save shift to Firestore. Please ensure you are signed in and connected.');
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleDeleteShift = async (shiftId: string) => {
-    if (!auth.currentUser?.uid) return;
-    try {
-      await deleteDoc(doc(db, 'caregiver_shifts', shiftId));
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.DELETE, `caregiver_shifts/${shiftId}`);
-      } catch {}
     }
   };
 
@@ -373,6 +353,7 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           {activeShiftStart ? (
             <button
+              type="button"
               onClick={handleOpenEndShiftModal}
               className="px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer border-none shadow-md"
             >
@@ -381,6 +362,7 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
             </button>
           ) : (
             <button
+              type="button"
               onClick={handleStartShift}
               className="px-4 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer border-none shadow-md"
             >
@@ -389,6 +371,7 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
             </button>
           )}
           <button
+            type="button"
             onClick={handleOpenEndShiftModal}
             className="px-3.5 py-2.5 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer border-none"
             title="Log completed shift"
@@ -409,13 +392,14 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
       {activeShiftStart && (
         <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5 text-emerald-950 font-bold">
-            <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+            <span className="w-3 h-3 rounded-full bg-emerald-500 shrink-0" />
             <span>
               Active Shift in Progress • Started at{' '}
               {new Date(activeShiftStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
           <button
+            type="button"
             onClick={handleOpenEndShiftModal}
             className="text-emerald-800 hover:text-emerald-950 font-black underline cursor-pointer border-none bg-transparent text-xs"
           >
@@ -465,14 +449,6 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
                         <UserCheck className="w-3 h-3" />
                         <span>Handed Care To: {s.handedOverTo}</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteShift(s.id)}
-                        title="Delete shift record"
-                        className="p-1 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-none cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   </div>
 
@@ -507,6 +483,7 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
                   </h3>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setIsLogModalOpen(false)}
                   className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600 border-none cursor-pointer"
                 >
@@ -613,22 +590,44 @@ interface CaregiverShiftHistoryViewProps {
   userRole: 'admin' | 'family' | 'nanny';
   currentUser?: any;
   babyName?: string;
+  isSuperAdmin?: boolean;
 }
 
 export const CaregiverShiftHistoryView: React.FC<CaregiverShiftHistoryViewProps> = (props) => {
   // Strictly read-only overview for Parents (admin) and Family (family);
-  // Nannies use the interactive CaregiverShiftLogger on their Dashboard.
-  if (props.userRole === 'nanny') {
+  // Nannies use the interactive CaregiverShiftLogger on their Dashboard. Never active for Super Admin.
+  if (props.isSuperAdmin || props.userRole === 'nanny') {
     return null;
   }
   return <CaregiverShiftHistoryInner {...props} />;
 };
 
 const CaregiverShiftHistoryInner: React.FC<CaregiverShiftHistoryViewProps> = ({
+  userRole,
   babyName = 'Baby'
 }) => {
   const [shifts, setShifts] = useState<CaregiverShiftRecord[]>([]);
   const [authReadyUid, setAuthReadyUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+
+  const handleParentDeleteShift = async (record: CaregiverShiftRecord) => {
+    const activeUid = auth.currentUser?.uid;
+    if (userRole !== 'admin' || !activeUid) return;
+    if (record.villageOwnerId && record.villageOwnerId !== activeUid) return;
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(record.id)) return;
+    try {
+      await deleteDoc(doc(db, 'caregiver_shifts', record.id));
+      if (record.villageToken && /^[a-zA-Z0-9_-]{1,128}$/.test(record.villageToken)) {
+        await deleteVillageBabyLog(record.villageToken, `caregiver_shift_${record.id}`, record.villageOwnerId || activeUid).catch(() => {});
+      }
+      setShifts((prev) => prev.filter((item) => item.id !== record.id));
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `caregiver_shifts/${record.id}`);
+      } catch (handledErr) {
+        console.warn('Parent shift delete failed:', handledErr);
+      }
+    }
+  };
 
   useEffect(() => {
     let unsubOwn: (() => void) | null = null;
@@ -651,7 +650,7 @@ const CaregiverShiftHistoryInner: React.FC<CaregiverShiftHistoryViewProps> = ({
       for (const [k, v] of villageOwnerMap.entries()) merged.set(k, v);
       for (const [k, v] of ownMap.entries()) merged.set(k, v);
 
-      const list = Array.from(merged.values()).sort(
+      const list = [...merged.values()].sort(
         (a, b) =>
           new Date(b.createdAt || b.endTime).getTime() -
           new Date(a.createdAt || a.endTime).getTime()
@@ -708,7 +707,9 @@ const CaregiverShiftHistoryInner: React.FC<CaregiverShiftHistoryViewProps> = ({
         (err) => {
           try {
             handleFirestoreError(err, OperationType.LIST, 'caregiver_shifts');
-          } catch {}
+          } catch (handledErr) {
+            console.warn('Own caregiver shift listener error:', handledErr);
+          }
         }
       );
 
@@ -718,20 +719,24 @@ const CaregiverShiftHistoryInner: React.FC<CaregiverShiftHistoryViewProps> = ({
         (err) => {
           try {
             handleFirestoreError(err, OperationType.LIST, 'caregiver_shifts');
-          } catch {}
+          } catch (handledErr) {
+            console.warn('Village owner shift listener error:', handledErr);
+          }
         }
       );
 
       unsubViewer = onSnapshot(
         query(collection(db, 'caregiver_shifts'), where('viewerUids', 'array-contains', user.uid), limit(50)),
         (snap) => mapSnap(snap, viewerMap),
-        () => {}
+        (err) => console.warn('Viewer shift listener warning:', err)
       );
 
       let token = '';
       try {
         token = localStorage.getItem('ama_village_sync_token') || '';
-      } catch {}
+      } catch (storageErr) {
+        console.warn('Could not read village sync token:', storageErr);
+      }
       if (/^[a-zA-Z0-9_-]{1,128}$/.test(token)) {
         unsubVillageLogs = onSnapshot(
           query(collection(db, 'villages', token, 'logs'), where('viewerUids', 'array-contains', user.uid), limit(100)),
@@ -746,7 +751,7 @@ const CaregiverShiftHistoryInner: React.FC<CaregiverShiftHistoryViewProps> = ({
             });
             mergeAndPublish();
           },
-          () => {}
+          (err) => console.warn('Village logs listener warning:', err)
         );
 
         unsubVillageDoc = onSnapshot(
@@ -763,12 +768,14 @@ const CaregiverShiftHistoryInner: React.FC<CaregiverShiftHistoryViewProps> = ({
                       if (s?.id) villageDocMap.set(s.id, s);
                     });
                   }
-                } catch {}
+                } catch (decryptErr) {
+                  console.warn('Village doc shift decrypt skipped:', decryptErr);
+                }
               }
             }
             mergeAndPublish();
           },
-          () => {}
+          (err) => console.warn('Village doc listener warning:', err)
         );
       }
     });
@@ -831,9 +838,21 @@ const CaregiverShiftHistoryInner: React.FC<CaregiverShiftHistoryViewProps> = ({
                       {dateFormatted} · {startFormatted} – {endFormatted}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 bg-primary/10 text-primary px-2.5 py-1 rounded-full font-bold text-[10px] border border-primary/20">
-                    <UserCheck className="w-3 h-3 shrink-0" />
-                    <span>Handed Care To: {s.handedOverTo}</span>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 bg-primary/10 text-primary px-2.5 py-1 rounded-full font-bold text-[10px] border border-primary/20">
+                      <UserCheck className="w-3 h-3 shrink-0" />
+                      <span>Handed Care To: {s.handedOverTo}</span>
+                    </div>
+                    {userRole === 'admin' && authReadyUid && (!s.villageOwnerId || s.villageOwnerId === authReadyUid) && (
+                      <button
+                        type="button"
+                        onClick={() => handleParentDeleteShift(s)}
+                        title="Delete shift record (Primary Parent only)"
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-none cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 

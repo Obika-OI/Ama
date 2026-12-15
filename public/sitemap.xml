@@ -3,199 +3,335 @@
         xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"
         xmlns:xhtml="http://www.w3.org/1999/xhtml"
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
-  
+
   <!-- Main Landing Page -->
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/</loc>
-    <lastmod>2026-09-26</lastmod>
+    <loc>https://amababycare.com/</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
 
-  <!-- Blog Hub -->
+  <!-- Blog Hub & Integrated Guides / Feature Articles -->
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog</loc>
-    <lastmod>2026-09-26</lastmod>
+    <loc>https://amababycare.com/blog</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>daily</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/guilt-free-baby-care-without-tracking-anxiety</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/offline-shared-phone-baby-log-granny-mode</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/zero-fridge-local-tom-brown-weaning-guide</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/low-pressure-top-9-allergen-observation-log</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/2am-cry-cue-helper-calm-soothing</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/ama-baby-vs-surveillance-baby-trackers</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/ama-baby-vs-paid-cloud-locked-trackers</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/homemade-tom-brown-vs-imported-baby-cereals</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
 
   <!-- Privacy Policy & Legal Terms -->
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/privacy</loc>
-    <lastmod>2026-09-26</lastmod>
+    <loc>https://amababycare.com/privacy</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/terms</loc>
-    <lastmod>2026-09-26</lastmod>
+    <loc>https://amababycare.com/terms</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/legal</loc>
-    <lastmod>2026-09-26</lastmod>
+    <loc>https://amababycare.com/legal</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <!-- User Manual & App Guide -->
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/guide</loc>
-    <lastmod>2026-09-26</lastmod>
+    <loc>https://amababycare.com/guide</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/user-manual</loc>
-    <lastmod>2026-09-26</lastmod>
+    <loc>https://amababycare.com/user-manual</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
-  <!-- Safety Guides & PRN Protocol -->
+  <!-- Safety Guides -->
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/safety-guides</loc>
-    <lastmod>2026-09-26</lastmod>
+    <loc>https://amababycare.com/safety-guide</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
+    <priority>0.85</priority>
   </url>
-
-  <!-- About Us & Corporate Curation -->
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/about</loc>
-    <lastmod>2026-10-03</lastmod>
+    <loc>https://amababycare.com/safety-guides</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
 
-  <!-- Contact Us & Technical Help Desk -->
+  <!-- About Us & Contact Us -->
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/contact</loc>
-    <lastmod>2026-10-03</lastmod>
+    <loc>https://amababycare.com/about</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/contact</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
 
-  <!-- 20 Individual Blog Articles -->
+  <!-- Remaining 34 Blog Articles -->
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/understanding-infant-wake-windows-by-age</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/understanding-infant-wake-windows-by-age</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/the-4-month-sleep-regression-explained</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/the-4-month-sleep-regression-explained</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/creating-safe-sleep-environment-aap-guidelines</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/creating-safe-sleep-environment-aap-guidelines</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/toddler-nap-transitions-2-to-1</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/toddler-nap-transitions-2-to-1</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/baby-led-weaning-vs-traditional-purees</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/baby-led-weaning-vs-traditional-purees</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/top-9-infant-allergens-introduction-guide</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/top-9-infant-allergens-introduction-guide</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/iron-rich-foods-for-babies-after-6-months</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/iron-rich-foods-for-babies-after-6-months</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/baby-hydration-when-to-introduce-water-and-milk</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/baby-hydration-when-to-introduce-water-and-milk</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/choking-vs-gagging-infant-feeding-safety</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/choking-vs-gagging-infant-feeding-safety</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/tummy-time-milestones-and-exercise-guide</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/tummy-time-milestones-and-exercise-guide</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/infant-speech-and-language-development-0-12m</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/infant-speech-and-language-development-0-12m</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/teething-symptoms-timeline-and-remedies</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/teething-signs-timeline-and-remedies</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/fine-motor-milestones-pincer-grasp-development</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/fine-motor-milestones-pincer-grasp-development</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/infant-fever-management-when-to-see-a-doctor</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/infant-fever-management-when-to-see-a-care-provider</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/decoding-baby-poop-color-and-texture-chart</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/decoding-baby-poop-color-and-texture-chart</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/diaper-rash-causes-prevention-and-treatment</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/diaper-rash-causes-prevention-and-care</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/who-cdc-immunization-schedule-guide-for-parents</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/who-cdc-immunization-schedule-guide-for-parents</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/decoding-baby-cries-dunstan-reflex-guide</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/decoding-baby-cries-dunstan-reflex-guide</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/postpartum-recovery-and-maternal-mental-health</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/postpartum-recovery-and-maternal-mental-health</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://ais-pre-7hifb2cmfnntmnsrbzwsc2-272660763298.europe-west2.run.app/blog/screen-free-sensory-play-for-babies-0-12m</loc>
-    <lastmod>2026-09-22</lastmod>
+    <loc>https://amababycare.com/blog/screen-free-sensory-play-for-babies-0-12m</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/why-resourceful-parents-swap-rigid-ai-sleep-timers-for-local-weaning-wisdom</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/is-your-baby-app-selling-diaper-data-privacy</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/the-truth-about-pap-and-local-infant-weaning</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/migrating-from-huckleberry-to-ama-playbook</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/best-infant-trackers-shared-family-devices</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/how-to-calculate-tom-brown-weaning-proportions-in-three-steps</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/infant-tracking-roi-calculator-premium-vs-free</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/ama-technical-performance-benchmark-report</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/ama-interface-walkthrough-and-offline-sync-transcript</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/why-we-built-ama-the-real-story-behind-the-code</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/how-we-solved-a-severe-allergy-rash-nightmare</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/customer-switch-interview-leaving-baby-tracker-for-privacy</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/looking-for-a-baby-tracker-alternative-with-zero-ad-tracking</loc>
+    <lastmod>2026-11-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://amababycare.com/blog/10-best-baby-care-apps-for-modern-parents</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>

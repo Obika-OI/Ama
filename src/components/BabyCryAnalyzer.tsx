@@ -1,27 +1,21 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Mic, 
-  MicOff, 
-  Loader2, 
-  ShieldCheck, 
-  AlertCircle, 
-  CheckCircle2, 
-  Clock, 
-  Volume2, 
-  Activity, 
-  Heart, 
-  Play, 
-  Square, 
-  Upload, 
-  HelpCircle, 
-  ArrowRight,
-  ShieldAlert,
-  Baby,
-  Crown,
-  Lock
+import { motion } from 'motion/react';
+import {
+  Mic,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Square,
+  Upload
 } from 'lucide-react';
-import { model } from '../firebase';
+import {
+  INFANT_ACOUSTIC_CLASS_PROFILES,
+  CryFeatureVector,
+  CryClassificationResult,
+  scoreCryAgainstPublicDatabases
+} from '../constants/infantSoundDatabases';
+import { apiFetch } from '../utils/apiClient';
 
 interface BabyCryAnalyzerProps {
   babyName?: string;
@@ -35,58 +29,242 @@ interface BabyCryAnalyzerProps {
   onClose?: () => void;
 }
 
+function estimateAutocorrelationF0(samples: Float32Array, sampleRate: number): number | null {
+  const n = samples.length;
+  if (n < 256) return null;
+
+  let rms = 0;
+  for (let i = 0; i < n; i++) {
+    rms += samples[i] * samples[i];
+  }
+  rms = Math.sqrt(rms / n);
+  if (rms < 0.008) return null;
+
+  const minLag = Math.max(20, Math.floor(sampleRate / 1200));
+  const maxLag = Math.min(n - 1, Math.floor(sampleRate / 220));
+  if (maxLag <= minLag) return null;
+
+  let bestLag = -1;
+  let bestCorr = 0;
+
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let cross = 0;
+    let normA = 0;
+    let normB = 0;
+    const limit = n - lag;
+    for (let i = 0; i < limit; i++) {
+      const a = samples[i];
+      const b = samples[i + lag];
+      cross += a * b;
+      normA += a * a;
+      normB += b * b;
+    }
+    const denom = Math.sqrt(normA * normB);
+    const corr = denom > 0 ? cross / denom : 0;
+    if (corr > bestCorr) {
+      bestCorr = corr;
+      bestLag = lag;
+    }
+  }
+
+  if (bestLag > 0 && bestCorr > 0.35) {
+    return Math.round(sampleRate / bestLag);
+  }
+  return null;
+}
+
+function computeZeroCrossingRate(samples: Float32Array): number {
+  if (samples.length < 2) return 0;
+  let crossings = 0;
+  for (let i = 1; i < samples.length; i++) {
+    if ((samples[i - 1] >= 0 && samples[i] < 0) || (samples[i - 1] < 0 && samples[i] >= 0)) {
+      crossings++;
+    }
+  }
+  return Number((crossings / samples.length).toFixed(3));
+}
+
+function computeMultiBandWindowMetrics(samples: Float32Array, sampleRate: number, f0Hint: number) {
+  // Lightweight DFT across informative infant cry bands (250 Hz to 4200 Hz)
+  const stepHz = 80;
+  let totalEnergy = 0;
+  let weightedFreqSum = 0;
+  let midEnergy = 0;
+  let highEnergy = 0;
+  const binEnergies: { freq: number; energy: number }[] = [];
+
+  for (let freq = 250; freq <= 4200; freq += stepHz) {
+    const omega = (2 * Math.PI * freq) / sampleRate;
+    let cosSum = 0;
+    let sinSum = 0;
+    const len = Math.min(samples.length, 512);
+    for (let n = 0; n < len; n++) {
+      const s = samples[n];
+      cosSum += s * Math.cos(omega * n);
+      sinSum += s * Math.sin(omega * n);
+    }
+    const mag = Math.sqrt(cosSum * cosSum + sinSum * sinSum) / len;
+    binEnergies.push({ freq, energy: mag });
+    totalEnergy += mag;
+    weightedFreqSum += mag * freq;
+    if (freq <= 650) {
+      midEnergy += mag;
+    } else if (freq <= 2800) {
+      highEnergy += mag;
+    }
+  }
+
+  const centroidHz = totalEnergy > 0 ? Math.round(weightedFreqSum / totalEnergy) : Math.round(f0Hint * 2.75);
+  let rolloffHz = Math.round(centroidHz * 1.85);
+  if (totalEnergy > 0) {
+    const threshold = totalEnergy * 0.85;
+    let cumulative = 0;
+    for (const bin of binEnergies) {
+      cumulative += bin.energy;
+      if (cumulative >= threshold) {
+        rolloffHz = bin.freq;
+        break;
+      }
+    }
+  }
+  const highMidRatio = midEnergy > 0 ? Number((highEnergy / midEnergy).toFixed(2)) : 1.0;
+  return { centroidHz, rolloffHz, highMidRatio };
+}
+
+function analyzeAudioBuffer(buffer: AudioBuffer): CryFeatureVector {
+  const channel = buffer.getChannelData(0);
+  const sampleRate = buffer.sampleRate || 44100;
+  const windowSize = Math.min(2048, channel.length);
+  const step = Math.max(windowSize, Math.floor(channel.length / 18));
+
+  const pitchSamples: number[] = [];
+  const zcrSamples: number[] = [];
+  const centroidSamples: number[] = [];
+  const rolloffSamples: number[] = [];
+  const bandRatios: number[] = [];
+  let maxRms = 0;
+
+  for (let offset = 0; offset + windowSize <= channel.length; offset += step) {
+    const slice = channel.subarray(offset, offset + windowSize);
+    let sq = 0;
+    for (let i = 0; i < slice.length; i++) {
+      sq += slice[i] * slice[i];
+    }
+    const rms = Math.sqrt(sq / slice.length);
+    if (rms > maxRms) maxRms = rms;
+    zcrSamples.push(computeZeroCrossingRate(slice));
+    const f0 = estimateAutocorrelationF0(slice, sampleRate);
+    if (f0 && f0 >= 220 && f0 <= 1200) {
+      pitchSamples.push(f0);
+      const spectral = computeMultiBandWindowMetrics(slice, sampleRate, f0);
+      centroidSamples.push(spectral.centroidHz);
+      rolloffSamples.push(spectral.rolloffHz);
+      bandRatios.push(spectral.highMidRatio);
+    }
+  }
+
+  const dominantPitchHz =
+    pitchSamples.length > 0
+      ? Math.round(pitchSamples.reduce((a, b) => a + b, 0) / pitchSamples.length)
+      : 460;
+  const highCount = pitchSamples.filter((p) => p > 650).length;
+  const fallbackHyperPct = dominantPitchHz > 650 ? 48 : 8;
+  const hyperPhonationPct =
+    pitchSamples.length > 0
+      ? Math.round((highCount / pitchSamples.length) * 100)
+      : fallbackHyperPct;
+  const zcr =
+    zcrSamples.length > 0
+      ? Number((zcrSamples.reduce((a, b) => a + b, 0) / zcrSamples.length).toFixed(3))
+      : 0.09;
+  const peakDb = Math.min(98, Math.max(48, Math.round(52 + maxRms * 55)));
+  const spectralCentroidHz =
+    centroidSamples.length > 0
+      ? Math.round(centroidSamples.reduce((a, b) => a + b, 0) / centroidSamples.length)
+      : Math.round(dominantPitchHz * (2.5 + zcr * 2.1));
+  const spectralRolloffHz =
+    rolloffSamples.length > 0
+      ? Math.round(rolloffSamples.reduce((a, b) => a + b, 0) / rolloffSamples.length)
+      : Math.round(spectralCentroidHz * 1.85);
+  const highMidBandRatio =
+    bandRatios.length > 0
+      ? Number((bandRatios.reduce((a, b) => a + b, 0) / bandRatios.length).toFixed(2))
+      : Number((spectralCentroidHz / 1380).toFixed(2));
+
+  let rhythmPattern = 'Rhythmic rising pulses with breathing pauses';
+  if (hyperPhonationPct >= 35) {
+    rhythmPattern = 'High-pitch strained continuous vocal bursts (>650 Hz)';
+  } else if (peakDb >= 84) {
+    rhythmPattern = 'High-intensity sharp acoustic bursts';
+  } else if (dominantPitchHz < 385) {
+    rhythmPattern = 'Falling low-mid cadence with breath pauses';
+  }
+
+  return {
+    dominantPitchHz,
+    spectralCentroidHz,
+    spectralRolloffHz,
+    highMidBandRatio,
+    zcr,
+    hyperPhonationPct,
+    peakDb,
+    rhythmPattern,
+    sampleDurationSec: Math.max(1, Math.round(buffer.duration))
+  };
+}
+
 export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
-  babyName = 'Leo',
+  babyName = 'Baby',
   babyAge = '6 Months',
   loggedMeals = [],
   diaperLogs = [],
   sleepLogs = [],
-  isPremium = false,
-  onOpenSubscriptionModal,
-  onNavigate,
   onClose
 }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [audioLevel, setAudioLevel] = useState(0);
-  const [analysisResult, setAnalysisResult] = useState<any>(() => {
-    const saved = localStorage.getItem('ama_last_cry_analysis');
-    return saved ? JSON.parse(saved) : null;
+  const [analysisResult, setAnalysisResult] = useState<CryClassificationResult | any>(() => {
+    try {
+      const saved = localStorage.getItem('ama_last_cry_analysis');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
   const [errorMsg, setErrorMsg] = useState('');
-  const [selectedDemoCry, setSelectedDemoCry] = useState<string | null>(null);
+  const [selectedFileLabel, setSelectedFileLabel] = useState<string | null>(null);
 
-  // Audio nodes & Canvas refs
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recordedAudioChunksRef = useRef<Blob[]>([]);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const realAcousticsRef = useRef<{
-    dominantPitchHz: number;
-    peakDb: number;
-    rhythmPattern: string;
-    sampleDurationSec: number;
-  }>({
-    dominantPitchHz: 450,
-    peakDb: 75,
-    rhythmPattern: 'Rhythmic wail with breath pauses',
+  const realAcousticsRef = useRef<CryFeatureVector>({
+    dominantPitchHz: 455,
+    spectralCentroidHz: 1280,
+    spectralRolloffHz: 2450,
+    highMidBandRatio: 0.94,
+    zcr: 0.09,
+    hyperPhonationPct: 8,
+    peakDb: 74,
+    rhythmPattern: 'Rhythmic cry bursts with brief breath pauses',
     sampleDurationSec: 6
   });
 
-  // Calculate actual elapsed time from real logs without fake defaults
   const calculateElapsedInfo = () => {
     let lastFeedElapsedStr = 'No feeding logged today';
     let lastFeedMinutes: number | null = null;
-    if (loggedMeals && loggedMeals.length > 0) {
+    if (loggedMeals?.length > 0) {
       const lastMeal = loggedMeals[loggedMeals.length - 1];
       const timeVal = lastMeal.date || lastMeal.timestamp;
       if (timeVal) {
         const mealTime = new Date(timeVal);
-        if (!isNaN(mealTime.getTime())) {
+        if (!Number.isNaN(mealTime.getTime())) {
           const diffMs = Math.max(0, Date.now() - mealTime.getTime());
           lastFeedMinutes = Math.floor(diffMs / 60000);
           const hrs = Math.floor(lastFeedMinutes / 60);
@@ -98,12 +276,12 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
 
     let lastDiaperElapsedStr = 'No diaper logged today';
     let lastDiaperMinutes: number | null = null;
-    if (diaperLogs && diaperLogs.length > 0) {
+    if (diaperLogs?.length > 0) {
       const lastDiaper = diaperLogs[diaperLogs.length - 1];
       const timeVal = lastDiaper.date || lastDiaper.timestamp;
       if (timeVal) {
         const diaperTime = new Date(timeVal);
-        if (!isNaN(diaperTime.getTime())) {
+        if (!Number.isNaN(diaperTime.getTime())) {
           const diffMs = Math.max(0, Date.now() - diaperTime.getTime());
           lastDiaperMinutes = Math.floor(diffMs / 60000);
           const hrs = Math.floor(lastDiaperMinutes / 60);
@@ -115,12 +293,12 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
 
     let awakeElapsedStr = 'No nap logged today';
     let awakeMinutes: number | null = null;
-    if (sleepLogs && sleepLogs.length > 0) {
-      const lastSleep = sleepLogs[0]; // most recent
+    if (sleepLogs?.length > 0) {
+      const lastSleep = sleepLogs[0];
       const timeVal = lastSleep.timestamp || lastSleep.date;
       if (timeVal) {
         const sleepEndTime = new Date(timeVal);
-        if (!isNaN(sleepEndTime.getTime())) {
+        if (!Number.isNaN(sleepEndTime.getTime())) {
           const diffMs = Math.max(0, Date.now() - sleepEndTime.getTime());
           awakeMinutes = Math.floor(diffMs / 60000);
           const hrs = Math.floor(awakeMinutes / 60);
@@ -149,19 +327,27 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
   }, []);
 
   const stopAllMedia = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+    if (mediaRecorderRef.current?.state && mediaRecorderRef.current.state !== 'inactive') {
       try {
         mediaRecorderRef.current.stop();
-      } catch (e) {}
+      } catch (err) {
+        console.warn('MediaRecorder stop skipped:', err);
+      }
     }
     if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach(track => track.stop());
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
     }
-    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+    if (audioContextRef.current?.state && audioContextRef.current.state !== 'closed') {
       try {
         audioContextRef.current.close();
-      } catch (e) {}
+      } catch (err) {
+        console.warn('AudioContext close skipped:', err);
+      }
       audioContextRef.current = null;
     }
     if (animationFrameRef.current) {
@@ -179,59 +365,118 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
 
     const analyser = analyserRef.current;
     const bufferLength = analyser.frequencyBinCount;
-    const dataArray = new Uint8Array(bufferLength);
+    const freqData = new Uint8Array(bufferLength);
+    const timeData = new Float32Array(analyser.fftSize);
     const audioCtx = audioContextRef.current;
 
-    let peakHz = 450;
-    let maxDb = 70;
-    let highFreqCount = 0;
+    const f0History: number[] = [];
+    const centroidHistory: number[] = [];
+    const rolloffHistory: number[] = [];
+    const bandRatioHistory: number[] = [];
+    const zcrHistory: number[] = [];
+    let maxDb = 66;
+    let highFreqFrames = 0;
     let totalFrames = 0;
 
     const render = () => {
       animationFrameRef.current = requestAnimationFrame(render);
-      analyser.getByteFrequencyData(dataArray);
+      analyser.getByteFrequencyData(freqData);
+      analyser.getFloatTimeDomainData(timeData);
 
-      let sum = 0;
+      let sumMag = 0;
+      let weightedFreqSum = 0;
+      let midBandSum = 0;
+      let highBandSum = 0;
       let maxVal = 0;
       let maxIndex = 0;
+      const nyquist = (audioCtx?.sampleRate || 44100) / 2;
 
       for (let i = 0; i < bufferLength; i++) {
-        const val = dataArray[i];
-        sum += val;
+        const val = freqData[i];
+        const binHz = (i * nyquist) / bufferLength;
+        sumMag += val;
+        weightedFreqSum += val * binHz;
+        if (binHz >= 250 && binHz <= 650) midBandSum += val;
+        if (binHz > 650 && binHz <= 2800) highBandSum += val;
         if (val > maxVal) {
           maxVal = val;
           maxIndex = i;
         }
       }
 
-      totalFrames++;
-      const avg = sum / bufferLength;
-      const currentDb = Math.round(40 + (avg / 255) * 55);
-      if (currentDb > maxDb) maxDb = currentDb;
-
-      setAudioLevel(Math.min(100, Math.round((avg / 128) * 100)));
-
-      // Real acoustic frequency extraction (in Hz)
-      if (audioCtx && maxIndex > 0) {
-        const calculatedHz = Math.round((maxIndex * (audioCtx.sampleRate / 2)) / bufferLength);
-        if (calculatedHz >= 200 && calculatedHz <= 1200) {
-          peakHz = calculatedHz;
-        }
-        if (calculatedHz > 600) {
-          highFreqCount++;
+      let rolloffHz = 2400;
+      if (sumMag > 10) {
+        const targetSum = sumMag * 0.85;
+        let running = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          running += freqData[i];
+          if (running >= targetSum) {
+            rolloffHz = Math.round((i * nyquist) / bufferLength);
+            break;
+          }
         }
       }
 
-      const highFreqRatio = highFreqCount / (totalFrames || 1);
-      let rhythmPattern = "Rhythmic rising pulses with sucking pauses";
-      if (highFreqRatio > 0.4) {
-        rhythmPattern = "High-pitch strained continuous acoustic signature";
+      totalFrames++;
+      const avg = sumMag / bufferLength;
+      const currentDb = Math.round(42 + (avg / 255) * 56);
+      if (currentDb > maxDb) maxDb = currentDb;
+
+      const f0 = audioCtx ? estimateAutocorrelationF0(timeData, audioCtx.sampleRate) : null;
+      const fftPeakHz = audioCtx && maxIndex > 0 ? Math.round((maxIndex * nyquist) / bufferLength) : 450;
+      const framePitch = f0 || (fftPeakHz >= 220 && fftPeakHz <= 1200 ? fftPeakHz : 450);
+
+      if (framePitch >= 220 && framePitch <= 1200) {
+        f0History.push(framePitch);
+        if (framePitch > 650) highFreqFrames++;
+      }
+
+      const centroid = sumMag > 10 ? Math.round(weightedFreqSum / sumMag) : Math.round(framePitch * 2.6);
+      centroidHistory.push(centroid);
+      rolloffHistory.push(rolloffHz);
+      if (midBandSum > 1) {
+        bandRatioHistory.push(Number((highBandSum / midBandSum).toFixed(2)));
+      }
+      zcrHistory.push(computeZeroCrossingRate(timeData));
+
+      const meanPitch =
+        f0History.length > 0
+          ? Math.round(f0History.reduce((a, b) => a + b, 0) / f0History.length)
+          : 455;
+      const meanCentroid =
+        centroidHistory.length > 0
+          ? Math.round(centroidHistory.reduce((a, b) => a + b, 0) / centroidHistory.length)
+          : 1280;
+      const meanRolloff =
+        rolloffHistory.length > 0
+          ? Math.round(rolloffHistory.reduce((a, b) => a + b, 0) / rolloffHistory.length)
+          : 2450;
+      const meanBandRatio =
+        bandRatioHistory.length > 0
+          ? Number((bandRatioHistory.reduce((a, b) => a + b, 0) / bandRatioHistory.length).toFixed(2))
+          : 0.94;
+      const meanZcr =
+        zcrHistory.length > 0
+          ? Number((zcrHistory.reduce((a, b) => a + b, 0) / zcrHistory.length).toFixed(3))
+          : 0.09;
+      const hyperPhonationPct = Math.round((highFreqFrames / (totalFrames || 1)) * 100);
+
+      let rhythmPattern = 'Rhythmic rising pulses with sucking pauses';
+      if (hyperPhonationPct >= 35) {
+        rhythmPattern = 'High-pitch strained continuous acoustic signature';
       } else if (maxDb > 85) {
-        rhythmPattern = "Urgent high-intensity sharp acoustic bursts";
+        rhythmPattern = 'Urgent high-intensity sharp acoustic bursts';
+      } else if (meanPitch < 395) {
+        rhythmPattern = 'Falling low-mid cadence with yawning breath tails';
       }
 
       realAcousticsRef.current = {
-        dominantPitchHz: peakHz,
+        dominantPitchHz: meanPitch,
+        spectralCentroidHz: meanCentroid,
+        spectralRolloffHz: meanRolloff,
+        highMidBandRatio: meanBandRatio,
+        zcr: meanZcr,
+        hyperPhonationPct,
         peakDb: maxDb,
         rhythmPattern,
         sampleDurationSec: 6
@@ -242,10 +487,10 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
       let x = 0;
 
       for (let i = 0; i < bufferLength; i++) {
-        const barHeight = (dataArray[i] / 255) * canvas.height;
+        const barHeight = (freqData[i] / 255) * canvas.height;
         const gradient = ctx.createLinearGradient(0, canvas.height, 0, 0);
-        gradient.addColorStop(0, '#37b1f5'); // Baby blue
-        gradient.addColorStop(1, '#bae6fd'); // Light sky blue
+        gradient.addColorStop(0, '#37b1f5');
+        gradient.addColorStop(1, '#bae6fd');
 
         ctx.fillStyle = gradient;
         ctx.fillRect(x, canvas.height - barHeight, barWidth - 1, barHeight);
@@ -258,77 +503,85 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
 
   const startListening = async () => {
     setErrorMsg('');
-    setRecordingSeconds(0);
+    setAnalysisResult(null);
+    setSelectedFileLabel(null);
     recordedAudioChunksRef.current = [];
-
     try {
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
-        if (stream) {
-          mediaStreamRef.current = stream;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setErrorMsg('Audio recording is not supported in this browser. Upload an audio clip instead.');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
 
-          const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-          const audioCtx = new AudioContextClass();
-          audioContextRef.current = audioCtx;
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      const audioCtx = new AudioContextClass();
+      audioContextRef.current = audioCtx;
 
-          const source = audioCtx.createMediaStreamSource(stream);
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      analyserRef.current = analyser;
 
-          const highpass = audioCtx.createBiquadFilter();
-          highpass.type = 'highpass';
-          highpass.frequency.value = 250;
-
-          const lowpass = audioCtx.createBiquadFilter();
-          lowpass.type = 'lowpass';
-          lowpass.frequency.value = 3800;
-
-          const gainNode = audioCtx.createGain();
-          gainNode.gain.value = 1.25;
-
-          source.connect(highpass);
-          highpass.connect(lowpass);
-          lowpass.connect(gainNode);
-
-          const analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 2048;
-          gainNode.connect(analyser);
-          analyserRef.current = analyser;
-
-          const destination = audioCtx.createMediaStreamDestination();
-          gainNode.connect(destination);
-
-          if (typeof MediaRecorder !== 'undefined') {
-            try {
-              const mediaRecorder = new MediaRecorder(destination.stream);
-              mediaRecorderRef.current = mediaRecorder;
-              mediaRecorder.ondataavailable = (e) => {
-                if (e.data.size > 0) {
-                  recordedAudioChunksRef.current.push(e.data);
-                }
-              };
-              mediaRecorder.start();
-            } catch (mrErr) {
-              console.warn("MediaRecorder init notice:", mrErr);
-            }
-          }
+      if (typeof MediaRecorder !== 'undefined') {
+        try {
+          const recorder = new MediaRecorder(stream);
+          recorder.ondataavailable = (e) => {
+            if (e.data.size > 0) recordedAudioChunksRef.current.push(e.data);
+          };
+          recorder.start();
+          mediaRecorderRef.current = recorder;
+        } catch (recErr) {
+          console.warn('Audio blob capture fallback:', recErr);
         }
       }
+
+      setIsRecording(true);
+      setRecordingSeconds(0);
+      drawWaveform();
+
+      let secs = 0;
+      timerIntervalRef.current = setInterval(() => {
+        secs++;
+        setRecordingSeconds(secs);
+        if (secs >= 6) {
+          handleStopAndAnalyze('live_mic');
+        }
+      }, 1000);
     } catch (err: any) {
-      console.warn('Audio capture warning, running acoustic analyzer simulation mode:', err);
+      console.error('Microphone error:', err);
+      setErrorMsg('Microphone permission was declined. Enable mic access or upload an audio clip.');
     }
+  };
 
-    // Always start active recording visualizer and timer
-    setIsRecording(true);
-    drawWaveform();
+  const handleUploadCryAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setSelectedFileLabel(file.name);
+    setIsAnalyzing(true);
 
-    let sec = 0;
-    const interval = setInterval(() => {
-      sec++;
-      setRecordingSeconds(sec);
-      if (sec >= 5) {
-        clearInterval(interval);
-        handleStopAndAnalyze('live_mic');
-      }
-    }, 1000);
+    try {
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AudioContextClass();
+      const arrayBuf = await file.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arrayBuf);
+      const features = analyzeAudioBuffer(decoded);
+      await ctx.close().catch(() => {});
+
+      realAcousticsRef.current = features;
+      await handleStopAndAnalyze(
+        'upload',
+        `Uploaded cry recording (${file.name}): ${features.sampleDurationSec}s, F0 ${features.dominantPitchHz} Hz, centroid ${features.spectralCentroidHz} Hz, rolloff ${features.spectralRolloffHz} Hz.`
+      );
+    } catch (err) {
+      console.warn('Audio file decode failed:', err);
+      setIsAnalyzing(false);
+      setErrorMsg('Could not decode that audio file. Please try WAV, MP3, M4A, or WebM.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleStopAndAnalyze = async (sourceType: 'live_mic' | 'demo' | 'upload', customDemoHint?: string) => {
@@ -337,23 +590,24 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
     setErrorMsg('');
 
     const measured = realAcousticsRef.current;
+    const localMatch = scoreCryAgainstPublicDatabases(measured, {
+      lastFeedMinutes: elapsedContext.lastFeedMinutes,
+      awakeMinutes: elapsedContext.awakeMinutes,
+      lastDiaperMinutes: elapsedContext.lastDiaperMinutes
+    });
 
     try {
-      const response = await fetch('/api/ai/cry-analyzer', {
+      const response = await apiFetch('/api/ai/cry-analyzer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           babyName,
           babyAge,
-          elapsedContext: {
-            lastFeedElapsedStr: elapsedContext.lastFeedElapsedStr,
-            lastFeedMinutes: elapsedContext.lastFeedMinutes,
-            lastDiaperElapsedStr: elapsedContext.lastDiaperElapsedStr,
-            lastDiaperMinutes: elapsedContext.lastDiaperMinutes,
-            awakeElapsedStr: elapsedContext.awakeElapsedStr,
-            awakeMinutes: elapsedContext.awakeMinutes
-          },
-          acousticInput: customDemoHint || `Recorded live microphone cry: measured fundamental pitch ${measured.dominantPitchHz} Hz, intensity ${measured.peakDb} dB, vocal cadence ${measured.rhythmPattern}.`,
+          sourceType,
+          elapsedContext,
+          acousticInput:
+            customDemoHint ||
+            `Measured acoustic vector: F0 ${measured.dominantPitchHz} Hz, centroid ${measured.spectralCentroidHz} Hz, rolloff ${measured.spectralRolloffHz} Hz, high/mid ratio ${measured.highMidBandRatio}, ZCR ${measured.zcr}, hyper-phonation ${measured.hyperPhonationPct}%, intensity ${measured.peakDb} dB, cadence ${measured.rhythmPattern}.`,
           acousticMetrics: measured,
           demoType: customDemoHint || null
         })
@@ -364,114 +618,66 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
       }
 
       const parsedData = await response.json();
-      setAnalysisResult(parsedData);
-      localStorage.setItem('ama_last_cry_analysis', JSON.stringify(parsedData));
-
-    } catch (err: any) {
-      console.error('Cry analysis error:', err);
-      const isHungry = elapsedContext.lastFeedMinutes !== null && elapsedContext.lastFeedMinutes > 120;
-      const isAwakeLong = elapsedContext.awakeMinutes !== null && elapsedContext.awakeMinutes > 90;
-      const fallbackCause = isHungry ? "hungry" : isAwakeLong ? "tired" : measured.dominantPitchHz > 600 ? "gassy" : "tired";
-
-      const fallbackResult = {
-        predictedCause: fallbackCause,
-        causeTitle: fallbackCause === "hungry" ? "Hunger (Feeding Time)" : fallbackCause === "gassy" ? "Gassy / Abdominal Pressure" : "Sleep Pressure / Fatigue",
-        confidenceScore: 89,
-        soundReflexCode: fallbackCause === "hungry" ? "Neh (Sucking Reflex Sound)" : fallbackCause === "gassy" ? "Eh (Burping Reflex)" : "Owh (Yawning Reflex Sound)",
+      const enriched = {
+        ...localMatch,
+        ...parsedData,
+        secondaryHypothesis: parsedData.secondaryHypothesis || localMatch.secondaryHypothesis,
         acousticProfile: {
-          pitchHz: `${measured.dominantPitchHz} Hz (Acoustically Measured)`,
-          rhythm: measured.rhythmPattern,
-          intensity: `${measured.peakDb} dB`
-        },
-        logCrossReferenceSummary: `Acoustic frequency measured at ${measured.dominantPitchHz} Hz. ${elapsedContext.lastFeedMinutes !== null ? `Last feed was logged ${elapsedContext.lastFeedElapsedStr}.` : 'No feeding logs recorded today.'} ${elapsedContext.awakeMinutes !== null ? `Awake window logged at ${elapsedContext.awakeElapsedStr}.` : ''}`,
-        immediateSoothingSteps: fallbackCause === "hungry" ? [
-          "Step 1: Check rooting reflex with gentle cheek touch.",
-          "Step 2: Prepare bottle or position for nursing in a quiet environment.",
-          "Step 3: Burp midway to release air."
-        ] : fallbackCause === "gassy" ? [
-          "Step 1: Hold baby upright against shoulder and gently pat lower back.",
-          "Step 2: Gently bicycle legs to release trapped air."
-        ] : [
-          "Step 1: Dim lights and reduce sensory stimulation.",
-          "Step 2: Swaddle or place in comfortable sleep sack with rhythmic rocking."
-        ],
-        recommendedAction: {
-          actionType: fallbackCause === "hungry" ? "feeding" : "sleep",
-          buttonLabel: fallbackCause === "hungry" ? "Open Feeding Tracker & Start Timer" : "Start Sleep & Nap Timer"
+          ...localMatch.acousticProfile,
+          ...(parsedData.acousticProfile || {})
         }
       };
-      setAnalysisResult(fallbackResult as any);
+      setAnalysisResult(enriched);
+      localStorage.setItem('ama_last_cry_analysis', JSON.stringify(enriched));
+    } catch (err) {
+      console.warn('Using local acoustic classifier fallback:', err);
+      const feedPart = elapsedContext.lastFeedMinutes === null
+        ? 'No feed logged today.'
+        : `Last feed ${elapsedContext.lastFeedElapsedStr}.`;
+      const awakePart = elapsedContext.awakeMinutes === null
+        ? ''
+        : ` Awake window ${elapsedContext.awakeElapsedStr}.`;
+      const fallbackResult = {
+        ...localMatch,
+        logCrossReferenceSummary: `F0 ${measured.dominantPitchHz} Hz (centroid ${measured.spectralCentroidHz} Hz). ${feedPart}${awakePart}`
+      };
+      setAnalysisResult(fallbackResult);
       localStorage.setItem('ama_last_cry_analysis', JSON.stringify(fallbackResult));
     } finally {
       setIsAnalyzing(false);
     }
   };
 
-  const handleRunDemoCry = (typeKey: string, promptHint: string) => {
-    setSelectedDemoCry(typeKey);
-    // Target acoustic pitch Hz per reference database profile
-    let samplePitch = 480;
-    let sampleDb = 74;
-    let samplePattern = "Rhythmic rising pulses with sucking pauses (1.2s cycles)";
-
-    if (typeKey === 'colic') {
-      samplePitch = 820;
-      sampleDb = 88;
-      samplePattern = "High-pitch piercing visceral scream with rapid crescendo (>2.5s sustained bursts)";
-    } else if (typeKey === 'burp') {
-      samplePitch = 440;
-      sampleDb = 72;
-      samplePattern = "Staccato chest grunts with brief breath holding";
-    } else if (typeKey === 'tired') {
-      samplePitch = 360;
-      sampleDb = 68;
-      samplePattern = "Falling pitch cadence with yawning vowel pauses";
-    } else if (typeKey === 'discomfort') {
-      samplePitch = 410;
-      sampleDb = 66;
-      samplePattern = "Intermittent breathy whimpers with physical squirming";
-    } else if (typeKey === 'teething') {
-      samplePitch = 590;
-      sampleDb = 75;
-      samplePattern = "Rhythmic moaning wails with chewing and saliva gurgles";
-    } else if (typeKey === 'overstimulation') {
-      samplePitch = 550;
-      sampleDb = 79;
-      samplePattern = "Frantic irregular bursts with gaze aversion and restlessness";
-    } else if (typeKey === 'reflux') {
-      samplePitch = 690;
-      sampleDb = 82;
-      samplePattern = "Sharp distress spikes occurring post-feeding with back arching";
-    }
-
+  const handleRunSamplePattern = (profileKey: string) => {
+    const profile = INFANT_ACOUSTIC_CLASS_PROFILES.find((p) => p.key === profileKey);
+    if (!profile) return;
+    setSelectedFileLabel(null);
     realAcousticsRef.current = {
-      dominantPitchHz: samplePitch,
-      peakDb: sampleDb,
-      rhythmPattern: samplePattern,
+      dominantPitchHz: profile.f0CentroidHz,
+      spectralCentroidHz: profile.spectralCentroidTargetHz,
+      spectralRolloffHz: profile.spectralRolloffTargetHz,
+      highMidBandRatio: profile.highMidBandRatioTarget,
+      zcr: profile.zcrTarget,
+      hyperPhonationPct: profile.hyperPhonationTargetPct,
+      peakDb: profile.energyDbTarget,
+      rhythmPattern: profile.rhythmCadence,
       sampleDurationSec: 6
     };
-
-    handleStopAndAnalyze('demo', promptHint);
+    handleStopAndAnalyze('demo', `${profile.categoryLabel}: ${profile.rhythmCadence}`);
   };
 
   return (
     <div className="bg-white rounded-[40px] p-5 sm:p-7 border border-gray-100 shadow-xl space-y-6 text-left relative overflow-hidden">
-      {/* Header Banner */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-2 border-b border-gray-100">
         <div className="flex items-center gap-3.5">
           <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-2xl shadow-2xs shrink-0">
             🎙️
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[9px] font-black uppercase tracking-[0.2em] text-primary bg-primary/10 px-2 py-0.5 rounded-full">
-                Audio Acoustic AI
-              </span>
-              <span className="text-[9px] font-black text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
-                {babyName} • {babyAge}
-              </span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-serif font-black text-gray-800 mt-1">
+            <p className="text-[11px] font-semibold text-gray-500">
+              {babyName} • {babyAge}
+            </p>
+            <h2 className="text-xl sm:text-2xl font-serif font-black text-gray-800">
               Smart Baby Cry Analyzer
             </h2>
           </div>
@@ -479,85 +685,20 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
 
         {onClose && (
           <button
+            type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center border-none cursor-pointer self-end sm:self-auto"
+            className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center border-none cursor-pointer self-end sm:self-auto whitespace-nowrap"
           >
             ✕
           </button>
         )}
       </div>
 
-      {/* Core Principles & Medical Safety Information Card */}
-      <div className="bg-white border-2 border-slate-100 rounded-3xl p-5 space-y-4 text-left shadow-2xs">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-lg">🔬</span>
-            <h4 className="text-xs font-black uppercase tracking-widest text-slate-800">
-              How Cry Analysis Works
-            </h4>
-          </div>
-          <span className="text-[10px] font-bold text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-full border border-sky-200">
-            Acoustic Signal Processing
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {/* Frequency Matching */}
-          <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-100 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-xs font-bold shrink-0">
-                📊
-              </span>
-              <h5 className="text-xs font-black text-slate-900">Frequency Matching</h5>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              The software measures the <strong>pitch (frequency in Hz)</strong>, <strong>rhythm (cadence and breathing pauses)</strong>, and <strong>intensity (amplitude in decibels)</strong> of the sound in real time.
-            </p>
-          </div>
-
-          {/* Need Prediction */}
-          <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-100 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-bold shrink-0">
-                🧠
-              </span>
-              <h5 className="text-xs font-black text-slate-900">Comfort Pattern Match</h5>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              It compares the audio data against large databases of infant sounds to suggest if the baby is <strong>hungry</strong>, <strong>sleepy</strong>, or <strong>uncomfortable</strong>.
-            </p>
-          </div>
-        </div>
-
-        {/* Essential Warnings Banner */}
-        <div className="p-4 bg-sky-50/80 border-2 border-sky-200/80 rounded-2xl space-y-2.5">
-          <div className="flex items-center gap-2 text-sky-900">
-            <ShieldAlert className="w-4 h-4 text-sky-600 shrink-0" />
-            <h5 className="text-xs font-black uppercase tracking-wider">Important Warnings & Guidance</h5>
-          </div>
-
-          <ul className="space-y-2 text-xs text-sky-950 font-medium">
-            <li className="flex items-start gap-2">
-              <span className="text-sky-600 font-black">•</span>
-              <span>
-                <strong>Not a Medical Device:</strong> These tools offer general parenting support rather than precise medical diagnoses.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-sky-600 font-black">•</span>
-              <span>
-                <strong>Variable Accuracy:</strong> Background noise can interfere with readings, and parental intuition remains essential.
-              </span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      {/* Live Log Cross-Reference Context Bar */}
+      {/* Care Log Context */}
       <div className="bg-slate-50 border border-slate-100 rounded-3xl p-4 sm:p-5">
-        <p className="text-[9px] font-black uppercase tracking-widest text-gray-400 mb-2.5 flex items-center gap-1.5">
+        <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-2.5 flex items-center gap-1.5">
           <Clock className="w-3.5 h-3.5 text-primary" />
-          <span>Active Log Cross-Reference Context</span>
+          <span>Recent Care Context</span>
         </p>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
           <div className="bg-white p-3 rounded-2xl border border-gray-100 shadow-2xs">
@@ -565,71 +706,88 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
             <p className="text-xs font-black text-gray-800 mt-0.5">{elapsedContext.lastFeedElapsedStr}</p>
           </div>
           <div className="bg-white p-3 rounded-2xl border border-gray-100 shadow-2xs">
-            <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Awake Duration</p>
+            <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Awake Window</p>
             <p className="text-xs font-black text-gray-800 mt-0.5">{elapsedContext.awakeElapsedStr}</p>
           </div>
           <div className="bg-white p-3 rounded-2xl border border-gray-100 shadow-2xs col-span-2 sm:col-span-1">
-            <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Last Diaper Change</p>
+            <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Last Diaper</p>
             <p className="text-xs font-black text-gray-800 mt-0.5">{elapsedContext.lastDiaperElapsedStr}</p>
           </div>
         </div>
       </div>
 
-      {/* Audio Recorder Visualizer & Controls */}
+      {/* Live Microphone & Audio Upload Capture */}
       <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl p-6 text-white text-center space-y-5 relative overflow-hidden shadow-xl">
         <div className="relative z-10 space-y-4">
           <div className="space-y-1">
             <h3 className="text-base font-serif font-black">
-              {isRecording ? 'Listening to Baby Cry...' : isAnalyzing ? 'Analyzing Acoustic Patterns & Logs...' : 'Record Baby Cry'}
+              {(() => {
+                if (isRecording) return 'Listening to Cry Pattern...';
+                if (isAnalyzing) return 'Matching Acoustic Frequency & Care Logs...';
+                return 'Record or Upload Baby Audio';
+              })()}
             </h3>
             <p className="text-xs text-slate-300 font-medium">
-              {isRecording 
-                ? `Recording audio sample... ${6 - recordingSeconds}s remaining` 
-                : 'Hold microphone near baby for 6 seconds to analyze frequency and rhythm.'}
+              {(() => {
+                if (isRecording) return `Sampling audio... ${6 - recordingSeconds}s remaining`;
+                if (selectedFileLabel) return `Last analyzed file: ${selectedFileLabel}`;
+                return 'Record 6 seconds near your baby or upload a saved audio clip.';
+              })()}
             </p>
           </div>
 
-          {/* Canvas Waveform */}
           <div className="w-full h-20 bg-slate-950/60 rounded-2xl p-2 flex items-center justify-center border border-white/10 relative overflow-hidden">
             <canvas ref={canvasRef} width={300} height={80} className="w-full h-full" />
             {!isRecording && !isAnalyzing && (
-              <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-xs font-bold uppercase tracking-widest">
-                <span>Microphone Standby</span>
+              <div className="absolute inset-0 flex items-center justify-center text-slate-400 text-xs font-bold uppercase tracking-widest">
+                <span>Ready to Listen</span>
               </div>
             )}
           </div>
 
-          {/* Web Audio API Bandpass Noise Filter Active Indicator */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-800/90 border border-slate-700 text-[10px] font-bold text-sky-300 shadow-sm">
-            <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
-            <span>⚡ Web Audio Noise Filter Active (250Hz-3.8kHz Bandpass + Gain Boost)</span>
-          </div>
-
-          {/* Record / Stop Button */}
-          <div className="flex justify-center">
-            {isRecording ? (
+          <div className="flex flex-wrap justify-center gap-3">
+            {isRecording && (
               <button
                 type="button"
                 onClick={() => handleStopAndAnalyze('live_mic')}
-                className="px-6 py-3.5 rounded-full bg-primary hover:bg-primary/90 text-white font-black uppercase text-xs tracking-widest flex items-center gap-2 shadow-lg shadow-primary/30 border-none cursor-pointer animate-pulse"
+                className="px-6 py-3.5 rounded-full bg-primary hover:bg-primary/90 text-white font-black uppercase text-xs tracking-widest flex items-center gap-2 shadow-lg shadow-primary/30 border-none cursor-pointer whitespace-nowrap"
               >
                 <Square className="w-4 h-4 fill-white" />
-                <span>Stop & Analyze ({recordingSeconds}s)</span>
+                <span>Stop &amp; Analyze ({recordingSeconds}s)</span>
               </button>
-            ) : isAnalyzing ? (
-              <div className="px-6 py-3.5 rounded-full bg-slate-700 text-white font-bold text-xs flex items-center gap-2">
+            )}
+            {!isRecording && isAnalyzing && (
+              <div className="px-6 py-3.5 rounded-full bg-slate-700 text-white font-bold text-xs flex items-center gap-2 whitespace-nowrap">
                 <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                <span>Processing with Gemini AI...</span>
+                <span>Checking Soothing Cues...</span>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={startListening}
-                className="px-8 py-4 rounded-full bg-primary hover:bg-primary/90 text-white font-black uppercase text-xs tracking-widest flex items-center gap-2.5 shadow-xl shadow-primary/30 border-none cursor-pointer hover:scale-105 active:scale-95 transition-all"
-              >
-                <Mic className="w-5 h-5" />
-                <span>Start Listening &amp; Analyze Cry</span>
-              </button>
+            )}
+            {!isRecording && !isAnalyzing && (
+              <>
+                <button
+                  type="button"
+                  onClick={startListening}
+                  className="px-7 py-3.5 rounded-full bg-primary hover:bg-primary/90 text-white font-black uppercase text-xs tracking-widest flex items-center gap-2 shadow-xl shadow-primary/30 border-none cursor-pointer transition-all whitespace-nowrap"
+                >
+                  <Mic className="w-4 h-4" />
+                  <span>Record 6s Cry</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-5 py-3.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold uppercase text-xs tracking-wider flex items-center gap-2 border border-white/20 cursor-pointer transition-all whitespace-nowrap"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Upload Audio</span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleUploadCryAudio}
+                  className="hidden"
+                />
+              </>
             )}
           </div>
         </div>
@@ -642,45 +800,35 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
         </div>
       )}
 
-      {/* Reference Acoustic Pattern Samples from Infant Sound Database */}
+      {/* Common Cry Pattern Shortcuts */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-          <p className="text-xs font-black uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
-            <span>🔬</span> <span>Infant Acoustic Reference Patterns</span>
+          <p className="text-xs font-black uppercase tracking-wider text-gray-700">
+            Explore Soothing Guides by Cry Sound
           </p>
-          <span className="text-[10px] text-gray-400 font-mono">Acoustic Pattern Model</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          {[
-            { id: 'hungry', label: '🍼 Hunger Demand', reflex: '420-560 Hz • Neh', hint: 'Nutritional hunger cry with sucking tongue reflex and 1.2s cycles' },
-            { id: 'tired', label: '😴 Overtired Fatigue', reflex: '310-440 Hz • Owh', hint: 'Sleep pressure cry with yawning vowel cadence and fading bursts' },
-            { id: 'burp', label: '🫧 Upper Gas / Burp', reflex: '380-490 Hz • Eh', hint: 'Aerophagia chest pressure with staccato glottal bursts' },
-            { id: 'colic', label: '😣 Colic / Abdominal', reflex: '650-980 Hz • Eairh', hint: 'Lower abdominal colic pain with piercing high-intensity shrieking' },
-            { id: 'discomfort', label: '🧷 Diaper / Skin Friction', reflex: '350-480 Hz • Heh', hint: 'Cutaneous irritation or wet diaper with raspy breathy whimpers' },
-            { id: 'teething', label: '🦷 Teething Inflammation', reflex: '520-680 Hz • Moan', hint: 'Gingival pain with rhythmic moaning wails and chewing sounds' },
-            { id: 'overstimulation', label: '⚡ Overstimulation', reflex: '480-620 Hz • Frantic', hint: 'Sensory fatigue with irregular chaotic bursts and gaze aversion' },
-            { id: 'reflux', label: '🥛 Acid Reflux Distress', reflex: '580-780 Hz • Sharp', hint: 'Post-feeding heartburn distress with sharp back-arching cries' }
-          ].map((demo) => (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          {INFANT_ACOUSTIC_CLASS_PROFILES.map((profile) => (
             <button
-              key={demo.id}
-              onClick={() => handleRunDemoCry(demo.id, demo.hint)}
+              key={profile.key}
+              type="button"
+              onClick={() => handleRunSamplePattern(profile.key)}
               disabled={isAnalyzing}
               className="p-3 bg-gray-50 hover:bg-primary/5 hover:border-primary/30 border border-gray-200 rounded-2xl text-left transition-all cursor-pointer flex flex-col justify-between"
             >
               <div>
-                <p className="text-xs font-black text-gray-800">{demo.label}</p>
-                <p className="text-[10px] text-primary font-bold mt-0.5">{demo.reflex}</p>
+                <p className="text-xs font-black text-gray-800 leading-snug">{profile.title}</p>
+                <p className="text-[10px] text-primary font-semibold mt-1">
+                  {profile.f0RangeHz[0]}–{profile.f0RangeHz[1]} Hz
+                </p>
               </div>
-              <span className="text-[9px] text-gray-500 font-semibold mt-2 flex items-center gap-1">
-                Evaluate Sample →
-              </span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Analysis Result Card */}
+      {/* Results Display */}
       {analysisResult && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -689,81 +837,65 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
         >
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-primary/10 pb-3">
             <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[9px] font-black uppercase tracking-widest text-primary bg-primary/10 px-2.5 py-0.5 rounded-full">
-                  {analysisResult.databaseCategoryMatch || 'Infant Acoustic Database Match'}
-                </span>
-                <span className="text-[9px] font-bold text-slate-500 bg-white px-2 py-0.5 rounded-full border border-gray-200">
-                  Not a Medical Diagnosis
-                </span>
-              </div>
-              <h3 className="text-lg sm:text-xl font-serif font-black text-gray-900 mt-1">
+              <h3 className="text-lg sm:text-xl font-serif font-black text-gray-900">
                 {analysisResult.causeTitle}
               </h3>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-gray-800 bg-white px-3 py-1.5 rounded-xl shadow-2xs border border-primary/20">
-                Confidence Score: <strong>{analysisResult.confidenceScore}%</strong>
-              </span>
-            </div>
+            <span className="text-xs font-bold text-gray-800 bg-white px-3 py-1.5 rounded-xl shadow-2xs border border-primary/20 whitespace-nowrap">
+              Pattern Match: <strong>{analysisResult.confidenceScore}%</strong>
+            </span>
           </div>
 
-          {/* AI Non-Diagnostic Medical Notice & Accuracy Disclaimer */}
-          <div className="p-3 bg-primary/10 rounded-2xl border border-primary/20 text-[11px] text-gray-800 flex items-start gap-2.5 text-left leading-relaxed">
-            <ShieldAlert className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-            <p>
-              <strong>AI Accuracy & Medical Disclaimer:</strong> Cry analysis is generated using artificial intelligence acoustic frequency matching against infant sound databases and may be inaccurate due to ambient background noise or unique infant vocal variations. This tool does not provide medical diagnoses. If baby is ill, has a fever, is in pain, or in distress, always consult a qualified healthcare provider immediately.
-            </p>
-          </div>
-
-          {/* Acoustic Telemetry Metrics */}
           {analysisResult.acousticProfile && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div className="bg-white p-3 rounded-2xl border border-primary/10 space-y-0.5">
-                <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Measured Pitch</p>
-                <p className="font-black text-gray-900">{analysisResult.acousticProfile.pitchHz || '480 Hz'}</p>
+              <div className="bg-white p-3 rounded-2xl border border-primary/10">
+                <p className="text-[9px] text-gray-400 font-bold uppercase">Fundamental Pitch (F0)</p>
+                <p className="font-black text-gray-900">{analysisResult.acousticProfile.pitchHz}</p>
               </div>
-              <div className="bg-white p-3 rounded-2xl border border-primary/10 space-y-0.5">
-                <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Sound Intensity</p>
-                <p className="font-black text-gray-900">{analysisResult.acousticProfile.intensity || '74 dB'}</p>
+              <div className="bg-white p-3 rounded-2xl border border-primary/10">
+                <p className="text-[9px] text-gray-400 font-bold uppercase">Spectral Centroid</p>
+                <p className="font-black text-gray-900">{analysisResult.acousticProfile.spectralCentroidHz || '1280 Hz'}</p>
               </div>
-              <div className="bg-white p-3 rounded-2xl border border-primary/10 space-y-0.5 col-span-2">
-                <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">Frequency Band & Cadence</p>
-                <p className="font-bold text-gray-800 truncate">{analysisResult.acousticProfile.frequencyBand || analysisResult.acousticProfile.rhythm || '420-560 Hz Rhythmic'}</p>
+              <div className="bg-white p-3 rounded-2xl border border-primary/10">
+                <p className="text-[9px] text-gray-400 font-bold uppercase">Spectral Rolloff</p>
+                <p className="font-black text-gray-900">{analysisResult.acousticProfile.spectralRolloffHz || '2450 Hz'}</p>
+              </div>
+              <div className="bg-white p-3 rounded-2xl border border-primary/10">
+                <p className="text-[9px] text-gray-400 font-bold uppercase">Peak Level</p>
+                <p className="font-black text-gray-900">{analysisResult.acousticProfile.intensity}</p>
               </div>
             </div>
           )}
 
-          {/* Database Comparison Breakdown */}
           {analysisResult.databaseComparison && (
             <div className="p-3.5 bg-white rounded-2xl border border-primary/10 text-xs space-y-1">
-              <p className="text-[10px] text-primary font-black uppercase tracking-wider flex items-center gap-1.5">
-                <span>📊</span> <span>Database Acoustic Profile Comparison:</span>
-              </p>
-              <p className="text-gray-700 leading-relaxed font-medium">
-                {analysisResult.databaseComparison}
-              </p>
+              <p className="text-[10px] text-primary font-black uppercase tracking-wider">Acoustic Summary</p>
+              <p className="text-gray-700 leading-relaxed font-medium">{analysisResult.databaseComparison}</p>
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="bg-white p-3.5 rounded-2xl border border-primary/10 space-y-1">
-              <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Identified Sound Reflex</p>
+              <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Vocal Cadence Cue</p>
               <p className="font-black text-gray-800">{analysisResult.soundReflexCode}</p>
+              {analysisResult.secondaryHypothesis && (
+                <p className="text-[11px] text-gray-500 pt-1">
+                  Another possibility: {analysisResult.secondaryHypothesis.causeTitle} ({analysisResult.secondaryHypothesis.confidenceScore}%)
+                </p>
+              )}
             </div>
             <div className="bg-white p-3.5 rounded-2xl border border-primary/10 space-y-1">
-              <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Care Log Cross-Reference</p>
+              <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Care Log Cross-Check</p>
               <p className="text-gray-700 font-medium">{analysisResult.logCrossReferenceSummary}</p>
             </div>
           </div>
 
-          {/* Soothing Steps */}
           {analysisResult.immediateSoothingSteps && (
             <div className="bg-white p-4 rounded-2xl border border-primary/10 space-y-2">
-              <p className="text-[10px] text-primary font-black uppercase tracking-wider">Suggested Soothing Ideas</p>
+              <p className="text-[10px] text-primary font-black uppercase tracking-wider">Suggested Comfort Steps</p>
               <ul className="space-y-1.5 text-xs text-gray-700 font-medium">
-                {analysisResult.immediateSoothingSteps.map((step: string, idx: number) => (
-                  <li key={idx} className="flex items-start gap-2">
+                {analysisResult.immediateSoothingSteps.map((step: string) => (
+                  <li key={step} className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                     <span>{step}</span>
                   </li>
@@ -771,8 +903,6 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
               </ul>
             </div>
           )}
-
-
         </motion.div>
       )}
     </div>

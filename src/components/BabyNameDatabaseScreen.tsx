@@ -1,17 +1,20 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Search, Plus, Filter, Heart, Compass, Globe, BookOpen, ChevronLeft,
-  CheckCircle2, X, Volume2, User, Tag, ArrowUpDown, RotateCcw, Loader2, Trash2, Sparkles
+  Search, Plus, Filter, Heart, Compass, ChevronLeft,
+  X, Volume2, User, Loader2, Trash2, Sparkles, Edit3
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { INITIAL_GLOBAL_BABY_NAMES, BabyNameEntry } from '../constants/babyNamesData';
 import { useSEO } from '../utils/seo';
+import { createSecureId } from '../utils/ids';
+import { apiFetch } from '../utils/apiClient';
 import {
   auth,
   db,
   collection,
   doc,
   setDoc,
+  updateDoc,
   deleteDoc,
   onSnapshot,
   query,
@@ -22,6 +25,13 @@ import {
   OperationType
 } from '../firebase';
 
+function withTimeout<T>(promise: Promise<T>, ms = 4500): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Request timed out')), ms)),
+  ]);
+}
+
 interface BabyNameDatabaseScreenProps {
   onBack: () => void;
   parentName?: string;
@@ -30,6 +40,7 @@ interface BabyNameDatabaseScreenProps {
   initialOriginFilter?: string;
   initialSearchQuery?: string;
   onOpenAuthModal?: () => void;
+  isSuperAdmin?: boolean;
 }
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
@@ -50,14 +61,32 @@ const MEANING_SIGNIFICANCE_THEMES = [
   'Victory'
 ];
 
+const GENDER_SHORT_LABEL: Record<'Female' | 'Male' | 'Unisex', string> = {
+  Female: 'Girl',
+  Male: 'Boy',
+  Unisex: 'Unisex'
+};
+
+const GENDER_FULL_LABEL: Record<'Female' | 'Male' | 'Unisex', string> = {
+  Female: '👧 Girl Name',
+  Male: '👦 Boy Name',
+  Unisex: '🌟 Unisex Name'
+};
+
+const GENDER_BADGE_STYLE: Record<'Female' | 'Male' | 'Unisex', string> = {
+  Female: 'bg-sky-50 text-sky-700 border-sky-200',
+  Male: 'bg-sky-50 text-sky-700 border-sky-200',
+  Unisex: 'bg-purple-50 text-purple-700 border-purple-200'
+};
+
 export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
   onBack,
   parentName = 'Parent',
-  userLocation = '',
   embedded = false,
   initialOriginFilter = 'All',
   initialSearchQuery = '',
-  onOpenAuthModal
+  onOpenAuthModal,
+  isSuperAdmin = false
 }) => {
   useSEO({
     title: 'Global Baby Name Database - Search & Filter Names by Meaning, Origin & Language | Ama Baby',
@@ -72,7 +101,9 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch {}
+    } catch (cacheErr) {
+      console.warn('Could not read baby names cache:', cacheErr);
+    }
     return INITIAL_GLOBAL_BABY_NAMES;
   });
 
@@ -100,8 +131,9 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(true);
   const [currentAuthUid, setCurrentAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
 
-  // Add Name Modal states
+  // Add / Edit Name Modal states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<BabyNameEntry | null>(null);
   const [newName, setNewName] = useState('');
   const [newMeaning, setNewMeaning] = useState('');
   const [newSignificance, setNewSignificance] = useState('');
@@ -120,12 +152,42 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
   const [discoveryNotice, setDiscoveryNotice] = useState('');
   const [selectedNameDetail, setSelectedNameDetail] = useState<BabyNameEntry | null>(null);
 
+  const openAddNameModal = (prefillName = '') => {
+    setEditingEntry(null);
+    setNewName(prefillName);
+    setNewMeaning('');
+    setNewSignificance('');
+    setNewGender('Unisex');
+    setNewOrigin('');
+    setNewLanguage('');
+    setNewPronunciation('');
+    setContributor(auth.currentUser?.displayName || parentName || 'Parent');
+    setAddError('');
+    setAddSuccess('');
+    setIsAddModalOpen(true);
+  };
+
+  const openEditNameModal = (entry: BabyNameEntry) => {
+    setEditingEntry(entry);
+    setNewName(entry.name);
+    setNewMeaning(entry.meaning);
+    setNewSignificance(entry.significance || '');
+    setNewGender(entry.gender || 'Unisex');
+    setNewOrigin(entry.origin || '');
+    setNewLanguage(entry.language || '');
+    setNewPronunciation(entry.pronunciation || '');
+    setContributor(entry.contributedBy || auth.currentUser?.displayName || parentName || 'Parent');
+    setAddError('');
+    setAddSuccess('');
+    setIsAddModalOpen(true);
+  };
+
   const mergeBabyNameLists = (existingList: BabyNameEntry[], incomingList: BabyNameEntry[]): BabyNameEntry[] => {
     const map = new Map<string, BabyNameEntry>();
     INITIAL_GLOBAL_BABY_NAMES.forEach(n => map.set(n.id, n));
     existingList.forEach(n => map.set(n.id, n));
     incomingList.forEach(n => {
-      if (n && n.id && n.name) map.set(n.id, n);
+      if (n?.id && n.name) map.set(n.id, n);
     });
     return Array.from(map.values());
   };
@@ -134,7 +196,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
   useEffect(() => {
     let mounted = true;
 
-    fetch('/api/baby-names')
+    apiFetch('/api/baby-names')
       .then(res => res.json())
       .then(data => {
         if (mounted && data?.names && Array.isArray(data.names)) {
@@ -142,7 +204,9 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
             const merged = mergeBabyNameLists(prev, data.names);
             try {
               localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(merged));
-            } catch {}
+            } catch (cacheErr) {
+              console.warn('Could not cache baby names:', cacheErr);
+            }
             return merged;
           });
         }
@@ -155,14 +219,17 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
       limit(500)
     );
 
+    const seenFsNameIds = new Set<string>();
     const attachListener = () =>
       onSnapshot(
         babyNamesQuery,
         (snapshot) => {
           if (!mounted) return;
           const firestoreEntries: BabyNameEntry[] = [];
+          const currentFsIds = new Set<string>();
           snapshot.forEach((d) => {
             const data = d.data();
+            currentFsIds.add(d.id);
             firestoreEntries.push({
               id: d.id,
               name: String(data.name || ''),
@@ -179,18 +246,30 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
             });
           });
 
+          const removedFsIds = new Set<string>();
+          seenFsNameIds.forEach((id) => {
+            if (!currentFsIds.has(id)) removedFsIds.add(id);
+          });
+          seenFsNameIds.clear();
+          currentFsIds.forEach((id) => seenFsNameIds.add(id));
+
           setNamesList(prev => {
-            const merged = mergeBabyNameLists(prev, firestoreEntries);
+            const basePrev = removedFsIds.size > 0 ? prev.filter(n => !removedFsIds.has(n.id)) : prev;
+            const merged = mergeBabyNameLists(basePrev, firestoreEntries);
             try {
               localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(merged));
-            } catch {}
+            } catch (cacheErr) {
+              console.warn('Could not cache baby names:', cacheErr);
+            }
             return merged;
           });
         },
         (err) => {
           try {
             handleFirestoreError(err, OperationType.LIST, 'baby_names');
-          } catch {}
+          } catch (handledErr) {
+            console.warn('Baby names Firestore listener notice:', handledErr);
+          }
         }
       );
 
@@ -240,7 +319,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
     namesList.forEach(n => {
       if (n.origin) set.add(n.origin.trim());
     });
-    return ['All', ...Array.from(set).sort()];
+    return ['All', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
   }, [namesList]);
 
   const availableLanguages = useMemo(() => {
@@ -248,7 +327,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
     namesList.forEach(n => {
       if (n.language) set.add(n.language.trim());
     });
-    return ['All', ...Array.from(set).sort()];
+    return ['All', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
   }, [namesList]);
 
   // Filtered & Sorted Names
@@ -396,7 +475,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
     setIsEnrichingName(true);
     setAddError('');
     try {
-      const res = await fetch('/api/baby-names/enrich', {
+      const res = await apiFetch('/api/baby-names/enrich', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -438,11 +517,12 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
     }
 
     const activeUser = auth.currentUser;
-    if (!activeUser) {
-      setAddError('Please sign in first so your baby name submission can be permanently saved to the shared Firestore catalog.');
+    if (!activeUser && !isSuperAdmin) {
+      setAddError('Please sign in first so your baby name submission can be permanently saved under your account.');
       return;
     }
 
+    const activeUid = activeUser?.uid || 'super-admin';
     setIsSubmittingName(true);
     const cleanName = newName.trim();
     const formattedName = (cleanName.charAt(0).toUpperCase() + cleanName.slice(1)).slice(0, 80);
@@ -451,7 +531,89 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
     const cleanOrigin = (newOrigin.trim() || 'Global').slice(0, 80);
     const cleanLanguage = (newLanguage.trim() || 'Universal').slice(0, 80);
     const cleanPronunciation = newPronunciation.trim().slice(0, 100);
-    const cleanContributor = (contributor.trim() || activeUser.displayName || parentName || 'Parent').slice(0, 80);
+    const cleanContributor = (contributor.trim() || activeUser?.displayName || (isSuperAdmin ? 'Super Admin' : parentName) || 'Parent').slice(0, 80);
+
+    if (editingEntry) {
+      if (editingEntry.authorId && editingEntry.authorId !== activeUid && !isSuperAdmin) {
+        setAddError('Only the author can edit this baby name entry.');
+        setIsSubmittingName(false);
+        return;
+      }
+
+      const ownerUid = editingEntry.authorId || activeUid;
+      const updatedEntry: BabyNameEntry = {
+        ...editingEntry,
+        meaning: cleanMeaning,
+        significance: cleanSignificance,
+        gender: newGender,
+        origin: cleanOrigin,
+        language: cleanLanguage,
+        pronunciation: cleanPronunciation,
+        contributedBy: cleanContributor,
+      };
+
+      try {
+        let updatedViaFirestore = false;
+        if (activeUser && ownerUid !== 'super-admin') {
+          try {
+            await withTimeout(
+              updateDoc(doc(db, 'baby_names', editingEntry.id), {
+                meaning: cleanMeaning,
+                significance: cleanSignificance,
+                gender: newGender,
+                origin: cleanOrigin,
+                language: cleanLanguage,
+                pronunciation: cleanPronunciation,
+                contributedBy: cleanContributor,
+              }),
+              4000
+            );
+            updatedViaFirestore = true;
+          } catch (fsErr) {
+            console.warn('Baby name Firestore edit fallback to Express:', fsErr);
+          }
+        }
+
+        let updatedViaExpress = false;
+        try {
+          const res = await withTimeout(
+            apiFetch(`/api/baby-names/${encodeURIComponent(editingEntry.id)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(updatedEntry),
+            }),
+            6000
+          );
+          if (res.ok) updatedViaExpress = true;
+        } catch {
+          // Offline or timeout
+        }
+
+        if (!updatedViaFirestore && !updatedViaExpress) {
+          setAddError('Could not update baby name right now. Please check your connection.');
+          return;
+        }
+
+        const updatedList = namesList.map((n) => (n.id === editingEntry.id ? updatedEntry : n));
+        setNamesList(updatedList);
+        if (selectedNameDetail?.id === editingEntry.id) {
+          setSelectedNameDetail(updatedEntry);
+        }
+        try {
+          localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(updatedList));
+        } catch (cacheErr) {
+          console.warn('Could not update baby names cache:', cacheErr);
+        }
+
+        setEditingEntry(null);
+        setIsAddModalOpen(false);
+      } catch {
+        setAddError('Could not update baby name right now. Please try again.');
+      } finally {
+        setIsSubmittingName(false);
+      }
+      return;
+    }
 
     // Check duplicate by name + language
     const existingDup = namesList.find(
@@ -463,7 +625,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
       return;
     }
 
-    const newDocId = `bn-user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const newDocId = createSecureId('bn-user');
     const createdAt = new Date().toISOString();
 
     const firestorePayload = {
@@ -476,62 +638,101 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
       language: cleanLanguage,
       pronunciation: cleanPronunciation,
       contributedBy: cleanContributor,
-      authorId: activeUser.uid,
+      authorId: activeUid,
       isPublic: true,
       createdAt
     };
 
     try {
-      await setDoc(doc(db, 'baby_names', newDocId), firestorePayload);
+      let savedViaFirestore = false;
+      if (activeUser) {
+        try {
+          await withTimeout(setDoc(doc(db, 'baby_names', newDocId), firestorePayload), 4000);
+          savedViaFirestore = true;
+        } catch (fsErr) {
+          try {
+            handleFirestoreError(fsErr, OperationType.WRITE, `baby_names/${newDocId}`);
+          } catch (handledErr) {
+            console.warn('Baby name Firestore write fallback to Express:', handledErr);
+          }
+        }
+      }
 
-      // Keep local server store warm as well
-      fetch('/api/baby-names', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(firestorePayload)
-      }).catch(() => {});
+      let savedViaExpress = false;
+      try {
+        const res = await withTimeout(
+          apiFetch('/api/baby-names', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(firestorePayload)
+          }),
+          6000
+        );
+        if (res.ok) {
+          savedViaExpress = true;
+        }
+      } catch {
+        // Ignore if network offline while Firestore succeeded
+      }
+
+      if (!savedViaFirestore && !savedViaExpress) {
+        setAddError('Could not publish baby name right now. Please sign in and check your connection.');
+        return;
+      }
 
       const updatedList = mergeBabyNameLists(namesList, [firestorePayload]);
       setNamesList(updatedList);
       try {
         localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(updatedList));
-      } catch {}
+      } catch (cacheErr) {
+        console.warn('Could not update baby names cache:', cacheErr);
+      }
 
-      setAddSuccess(`"${formattedName}" has been saved to Firestore! All users can now view its details and your attribution (${cleanContributor}).`);
       setNewName('');
       setNewMeaning('');
       setNewSignificance('');
       setNewOrigin('');
       setNewLanguage('');
       setNewPronunciation('');
-      setTimeout(() => {
-        setIsAddModalOpen(false);
-        setAddSuccess('');
-      }, 1300);
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `baby_names/${newDocId}`);
-      } catch {}
-      setAddError('Could not publish baby name to Firestore right now. Please check your connection or sign in and try again.');
+      setAddSuccess('');
+      setIsAddModalOpen(false);
+    } catch {
+      setAddError('Could not publish baby name right now. Please check your connection or sign in and try again.');
     } finally {
       setIsSubmittingName(false);
     }
   };
 
   const handleDeleteContributedName = async (entry: BabyNameEntry) => {
-    if (!currentAuthUid || entry.authorId !== currentAuthUid) return;
+    const canDeleteAsOwner = Boolean(currentAuthUid && entry.authorId === currentAuthUid);
+    if (!canDeleteAsOwner && !isSuperAdmin) return;
     try {
-      await deleteDoc(doc(db, 'baby_names', entry.id));
+      if (entry.authorId || isSuperAdmin) {
+        try {
+          await withTimeout(deleteDoc(doc(db, 'baby_names', entry.id)), 4000);
+        } catch (fsErr) {
+          try {
+            handleFirestoreError(fsErr, OperationType.DELETE, `baby_names/${entry.id}`);
+          } catch (handledErr) {
+            console.warn('Baby name Firestore delete fallback:', handledErr);
+          }
+        }
+      }
+      if (isSuperAdmin) {
+        await apiFetch(`/api/admin/baby-names/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }).catch(() => {});
+      } else {
+        await apiFetch(`/api/baby-names/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }).catch(() => {});
+      }
       const updated = namesList.filter(n => n.id !== entry.id);
       setNamesList(updated);
       try {
         localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(updated));
-      } catch {}
+      } catch (cacheErr) {
+        console.warn('Could not update baby names cache:', cacheErr);
+      }
       setSelectedNameDetail(null);
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.DELETE, `baby_names/${entry.id}`);
-      } catch {}
+      console.warn('Baby name delete failed:', err);
     }
   };
 
@@ -539,7 +740,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
     setIsDiscovering(true);
     setDiscoveryNotice('');
     try {
-      const res = await fetch('/api/baby-names/discover', {
+      const res = await apiFetch('/api/baby-names/discover', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -586,6 +787,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card p-6 rounded-[36px] border border-white shadow-lg shadow-card/20">
           <div className="flex items-start sm:items-center gap-4">
             <button
+              type="button"
               onClick={onBack}
               className="w-10 h-10 rounded-2xl bg-white hover:bg-gray-50 flex items-center justify-center text-gray-700 shadow-xs border border-gray-100 cursor-pointer shrink-0"
               title="Back"
@@ -612,6 +814,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
           <div className="flex items-center gap-2.5 self-start sm:self-center shrink-0">
             <button
+              type="button"
               onClick={() => setSortOrder(sortOrder === 'favorites' ? 'az' : 'favorites')}
               className={`px-3.5 py-2.5 rounded-2xl text-xs font-black flex items-center gap-1.5 border transition-all cursor-pointer ${
                 sortOrder === 'favorites'
@@ -624,6 +827,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={() => setIsAddModalOpen(true)}
               className="px-4 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-primary/20 border-none cursor-pointer transition-all"
             >
@@ -650,6 +854,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
               />
               {searchQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchQuery('')}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer"
                 >
@@ -660,6 +865,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
             <div className="flex items-center gap-2 shrink-0">
               <button
+                type="button"
                 onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
                 className={`px-4 py-3 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 border cursor-pointer transition-all ${
                   showAdvancedFilters
@@ -672,6 +878,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
               </button>
 
               <button
+                type="button"
                 onClick={handleDiscoverMoreNames}
                 disabled={isDiscovering}
                 className="px-4 py-3 rounded-2xl bg-gradient-to-r from-primary to-accent text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-sm hover:opacity-95 disabled:opacity-60 cursor-pointer border-none transition-all"
@@ -694,13 +901,15 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
             </div>
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setIsAddModalOpen(true)}
+                type="button"
+                onClick={() => openAddNameModal()}
                 className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-xs border-none cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Name</span>
               </button>
               <button
+                type="button"
                 onClick={handleDiscoverMoreNames}
                 disabled={isDiscovering}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-xs border-none cursor-pointer"
@@ -714,12 +923,13 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
         {/* Meaning / Significance Quick Theme Chips */}
         <div className="space-y-1.5">
-          <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 block">
+          <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 block">
             Filter by Meaning / Significance Theme
-          </label>
+          </p>
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
             {MEANING_SIGNIFICANCE_THEMES.map(theme => (
               <button
+                type="button"
                 key={theme}
                 onClick={() => setSelectedMeaningTheme(theme)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer border transition-all ${
@@ -886,6 +1096,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
           </div>
           <div className="flex items-center gap-1 overflow-x-auto pb-1 no-scrollbar">
             <button
+              type="button"
               onClick={() => setActiveLetter('All')}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black shrink-0 cursor-pointer border transition-all ${
                 activeLetter === 'All'
@@ -899,6 +1110,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
               const isSelected = activeLetter === letter;
               return (
                 <button
+                  type="button"
                   key={letter}
                   onClick={() => setActiveLetter(isSelected ? 'All' : letter)}
                   className={`w-7 h-7 rounded-lg text-[11px] font-black shrink-0 flex items-center justify-center cursor-pointer border transition-all ${
@@ -918,6 +1130,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
           <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between">
             <span>✨ {discoveryNotice}</span>
             <button
+              type="button"
               onClick={() => setDiscoveryNotice('')}
               className="text-emerald-700 hover:text-emerald-900 bg-transparent border-none cursor-pointer"
             >
@@ -932,12 +1145,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredNames.map(entry => {
             const isFav = favorites.includes(entry.id);
-            const genderBadgeStyle =
-              entry.gender === 'Female'
-                ? 'bg-sky-50 text-sky-700 border-sky-200'
-                : entry.gender === 'Male'
-                ? 'bg-sky-50 text-sky-700 border-sky-200'
-                : 'bg-purple-50 text-purple-700 border-purple-200';
+            const genderBadgeStyle = GENDER_BADGE_STYLE[entry.gender] || GENDER_BADGE_STYLE.Unisex;
 
             return (
               <motion.div
@@ -945,7 +1153,15 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                 layout
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
+                role="button"
+                tabIndex={0}
                 onClick={() => setSelectedNameDetail(entry)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedNameDetail(entry);
+                  }
+                }}
                 className="bg-white rounded-[28px] p-5 border border-gray-100 hover:border-primary/40 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-3 cursor-pointer group text-left"
               >
                 <div className="space-y-2.5">
@@ -978,7 +1194,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${genderBadgeStyle}`}>
-                        {entry.gender === 'Female' ? 'Girl' : entry.gender === 'Male' ? 'Boy' : 'Unisex'}
+                        {GENDER_SHORT_LABEL[entry.gender] || 'Unisex'}
                       </span>
                       <button
                         type="button"
@@ -1055,6 +1271,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
+              type="button"
               onClick={handleDiscoverMoreNames}
               disabled={isDiscovering}
               className="px-5 py-2.5 rounded-2xl bg-primary text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-md border-none cursor-pointer"
@@ -1063,16 +1280,15 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
               <span>{isDiscovering ? 'Searching Global Names...' : 'Discover Matching Names with AI'}</span>
             </button>
             <button
-              onClick={() => {
-                if (searchQuery.trim()) setNewName(searchQuery.trim());
-                setIsAddModalOpen(true);
-              }}
+              type="button"
+              onClick={() => openAddNameModal(searchQuery.trim())}
               className="px-5 py-2.5 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-black uppercase tracking-wider flex items-center gap-1.5 border-none cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add This Name</span>
             </button>
             <button
+              type="button"
               onClick={resetAllFilters}
               className="px-4 py-2.5 rounded-2xl bg-white border border-gray-200 text-gray-600 text-xs font-bold cursor-pointer"
             >
@@ -1099,6 +1315,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                       {selectedNameDetail.name}
                     </h2>
                     <button
+                      type="button"
                       onClick={() => speakPronunciation(selectedNameDetail)}
                       className="p-2 rounded-full bg-primary/10 text-primary hover:bg-primary/20 border-none cursor-pointer"
                       title="Listen to pronunciation"
@@ -1113,6 +1330,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                   )}
                 </div>
                 <button
+                  type="button"
                   onClick={() => setSelectedNameDetail(null)}
                   className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center border-none cursor-pointer"
                 >
@@ -1122,7 +1340,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
               <div className="flex flex-wrap gap-2">
                 <span className="px-3 py-1 rounded-full text-xs font-black bg-primary/10 text-primary">
-                  {selectedNameDetail.gender === 'Female' ? '👧 Girl Name' : selectedNameDetail.gender === 'Male' ? '👦 Boy Name' : '🌟 Unisex Name'}
+                  {GENDER_FULL_LABEL[selectedNameDetail.gender] || '🌟 Unisex Name'}
                 </span>
                 <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                   🌍 Origin: {selectedNameDetail.origin}
@@ -1166,8 +1384,9 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                 </div>
               )}
 
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
+              <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                 <button
+                  type="button"
                   onClick={() => toggleFavorite(selectedNameDetail.id)}
                   className={`flex-1 py-3 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 border cursor-pointer transition-all ${
                     favorites.includes(selectedNameDetail.id)
@@ -1180,15 +1399,29 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                 </button>
                 {currentAuthUid && selectedNameDetail.authorId === currentAuthUid && (
                   <button
+                    type="button"
+                    onClick={() => openEditNameModal(selectedNameDetail)}
+                    className="px-4 py-3 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-black uppercase tracking-wider border border-amber-200 cursor-pointer flex items-center gap-1.5"
+                    title="Edit your submitted baby name"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                )}
+                {((currentAuthUid && selectedNameDetail.authorId === currentAuthUid) ||
+                  (isSuperAdmin && (selectedNameDetail.authorId || selectedNameDetail.id.startsWith('bn-user-')))) && (
+                  <button
+                    type="button"
                     onClick={() => handleDeleteContributedName(selectedNameDetail)}
                     className="px-4 py-3 rounded-2xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-black uppercase tracking-wider border border-red-200 cursor-pointer flex items-center gap-1.5"
-                    title="Remove your submitted baby name"
+                    title="Remove baby name entry"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Delete</span>
                   </button>
                 )}
                 <button
+                  type="button"
                   onClick={() => setSelectedNameDetail(null)}
                   className="px-6 py-3 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-black uppercase tracking-wider border-none cursor-pointer"
                 >
@@ -1200,7 +1433,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Add a Baby Name Modal */}
+      {/* Add / Edit a Baby Name Modal */}
       <AnimatePresence>
         {isAddModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
@@ -1213,14 +1446,18 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
               <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-widest text-primary">
-                    Community Contribution
+                    {editingEntry ? 'Edit Your Submission' : 'Community Contribution'}
                   </span>
                   <h2 className="text-xl font-serif font-black text-gray-900">
-                    Add a Baby Name to the Global Database
+                    {editingEntry ? `Edit Baby Name: ${editingEntry.name}` : 'Add a Baby Name to the Global Database'}
                   </h2>
                 </div>
                 <button
-                  onClick={() => setIsAddModalOpen(false)}
+                  type="button"
+                  onClick={() => {
+                    setEditingEntry(null);
+                    setIsAddModalOpen(false);
+                  }}
                   className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center border-none cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -1230,26 +1467,30 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
               <form onSubmit={handleAddBabyName} className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-500">
+                    <label htmlFor="contribute-baby-name" className="text-[10px] font-black uppercase tracking-widest text-gray-500">
                       Baby Name *
                     </label>
-                    <button
-                      type="button"
-                      onClick={handleAutoEnrichName}
-                      disabled={isEnrichingName}
-                      className="text-[10px] font-black text-primary hover:underline flex items-center gap-1 bg-transparent border-none cursor-pointer"
-                    >
-                      {isEnrichingName ? <Loader2 className="w-3 h-3 animate-spin" /> : <Compass className="w-3 h-3" />}
-                      <span>{isEnrichingName ? 'Looking up etymology...' : 'Auto-Fill Meaning & Origin with AI'}</span>
-                    </button>
+                    {!editingEntry && (
+                      <button
+                        type="button"
+                        onClick={handleAutoEnrichName}
+                        disabled={isEnrichingName}
+                        className="text-[10px] font-black text-primary hover:underline flex items-center gap-1 bg-transparent border-none cursor-pointer"
+                      >
+                        {isEnrichingName ? <Loader2 className="w-3 h-3 animate-spin" /> : <Compass className="w-3 h-3" />}
+                        <span>{isEnrichingName ? 'Looking up etymology...' : 'Auto-Fill Meaning & Origin with AI'}</span>
+                      </button>
+                    )}
                   </div>
                   <input
+                    id="contribute-baby-name"
                     type="text"
                     required
+                    disabled={Boolean(editingEntry)}
                     value={newName}
                     onChange={e => setNewName(e.target.value)}
                     placeholder="e.g. Chimamanda, Tariq, Amani..."
-                    className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-4 py-2.5 text-sm font-bold text-gray-900 outline-none focus:border-primary"
+                    className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-4 py-2.5 text-sm font-bold text-gray-900 outline-none focus:border-primary disabled:opacity-60"
                   />
                 </div>
 
@@ -1351,7 +1592,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                   </div>
                 </div>
 
-                {!currentAuthUid && (
+                {!currentAuthUid && !isSuperAdmin && (
                   <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-between gap-2 text-xs text-sky-900">
                     <span>Sign in to save this name permanently so all community parents can view it.</span>
                     {onOpenAuthModal && (
@@ -1384,7 +1625,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setIsAddModalOpen(false)}
+                    onClick={() => {
+                      setEditingEntry(null);
+                      setIsAddModalOpen(false);
+                    }}
                     className="px-5 py-2.5 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold border-none cursor-pointer"
                   >
                     Cancel
@@ -1394,7 +1638,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                     disabled={isSubmittingName}
                     className="px-6 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white text-xs font-black uppercase tracking-wider shadow-md border-none cursor-pointer"
                   >
-                    {isSubmittingName ? 'Saving...' : 'Publish Baby Name'}
+                    {isSubmittingName ? 'Saving...' : (editingEntry ? 'Save Changes' : 'Publish Baby Name')}
                   </button>
                 </div>
               </form>

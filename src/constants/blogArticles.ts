@@ -24,8 +24,8 @@ export const BLOG_ARTICLES: BlogArticle[] = [
   {
     id: 'art-1',
     slug: 'understanding-infant-wake-windows-by-age',
-    title: 'The Complete Guide to Baby Wake Windows: 0 to 12 Months',
-    seoTitle: 'Baby Wake Windows by Age (0-12 Months): Infant Care Sleep Guide',
+    title: 'Why Babies Get a "Second Wind" at 8 PM: Understanding Wake Windows (0–12 Months)',
+    seoTitle: 'Baby Wake Windows by Age (0-12 Months): Sleep Timing Explained',
     metaDescription: 'Master your baby’s wake windows from newborn to 12 months. Comprehensive chart, subtle sleepy cues, and tips to prevent overtired sleep meltdowns.',
     category: 'Sleep',
     readTime: '7 min read',
@@ -178,8 +178,8 @@ Under-tired babies fight bedtime with intense vigor, while overtired babies wake
   {
     id: 'art-3',
     slug: 'creating-safe-sleep-environment-aap-guidelines',
-    title: 'Infant Safe Sleep Guidelines: Creating a Safe Sleep Space & Nursery',
-    seoTitle: 'Infant Safe Sleep Guidelines 2026: Safe Sleep Checklist & Nursery Setup',
+    title: 'The ABCs of Peaceful Infant Sleep: Designing a Safe, Cozy Nursery',
+    seoTitle: 'Infant Safe Sleep Checklist 2026: Crib Safety & Nursery Setup',
     metaDescription: 'Complete parenting wellness organizations safe sleep checklist. Back-to-sleep rules, crib safety standards, room-sharing, and sleep-safety guidelines.',
     category: 'Health & Safety',
     readTime: '6 min read',
@@ -405,8 +405,8 @@ Once an allergen is tolerated, keep it in the weekly rotation (at least 1 to 2 t
   {
     id: 'art-7',
     slug: 'iron-rich-foods-for-babies-after-6-months',
-    title: 'Iron-Rich Foods for Babies (6-12 Months): Recipes & Bioavailability Guide',
-    seoTitle: 'Best Iron-Rich Foods for Babies: 6 to 12 Month Weaning Guide',
+    title: 'Tiny Spoons, Big Energy: Why Iron Becomes the Star Nutrient at 6 Months',
+    seoTitle: 'Best Iron-Rich Foods for Babies: 6 to 12 Month Weaning Nutrition',
     metaDescription: 'Discover why infant iron stores deplete by 6 months. High-iron purees, finger foods, and Vitamin C pairings to support early development.',
     category: 'Nutrition',
     readTime: '6 min read',
@@ -837,7 +837,7 @@ Commonly, a fever is defined as **100.4°F (38.0°C) or above**, measured with a
   {
     id: 'art-15',
     slug: 'decoding-baby-poop-color-and-texture-chart',
-    title: 'The Ultimate Baby Diaper & Stool Guide: Color, Texture & Health Signs',
+    title: 'Diaper Detective: Decoding Every Baby Poop Color & Texture Without the Panic',
     seoTitle: 'Baby Poop Color & Consistency Chart: What is Normal vs Red Flag?',
     metaDescription: 'Complete visual color guide to baby stools. Decipher yellow, green, brown, black, white, and red diaper changes with infant care stool scale guidance.',
     category: 'Health & Safety',
@@ -1302,7 +1302,7 @@ Ama Baby helps mothers track these nutritional additions easily. Our localized m
   {
     id: 'art-comp-migration',
     slug: 'migrating-from-huckleberry-to-ama-playbook',
-    title: 'The Clean Migration Guide: How to Move Your Baby Logs From Bloated Apps to Ama Safely',
+    title: 'Leaving Bloated Baby Apps Behind: How Parents Safely Rescue Their Care History',
     seoTitle: 'How to Migrate Baby Logs and Sleep History to Ama Baby',
     metaDescription: 'Frustrated with premium baby app subscription limits? Here is the step by step playbook to migrate your sleep and feeding history to Ama Baby.',
     category: 'Parenting',
@@ -1865,5 +1865,387 @@ Every app on this list brings a distinct strength. If you want an ad-free, offli
       }
     ],
     relatedSlugs: ['why-resourceful-parents-swap-rigid-ai-sleep-timers-for-local-weaning-wisdom', 'is-your-baby-app-selling-diaper-data-privacy']
+  },
+  {
+    id: 'art-comp-surveillance',
+    slug: 'ama-baby-vs-surveillance-baby-trackers',
+    title: 'Ama Baby vs. Rigid Surveillance & Milestone-Obsessed Baby Apps',
+    seoTitle: 'Ama Baby vs Conventional Baby Tracking Apps (Zero-Guilt Guide)',
+    metaDescription: 'How Ama Baby avoids streak anxiety, late-night back-fill guilt, and percentile comparison stress compared to conventional quantified baby trackers.',
+    category: 'Parenting',
+    readTime: '5 min read',
+    publishedDate: 'November 30, 2026',
+    updatedDate: 'November 30, 2026',
+    excerpt: 'Qualitative research shows rigid baby trackers can leave parents anxious and guilty. Here is how Ama Baby offers gentle 2 AM structure without surveillance fatigue.',
+    tags: ['Calm Parenting', 'Baby Apps', 'No-Guilt Tracking', 'Ama Baby'],
+    keyTakeaways: [
+      'Provides precision notes during medical recovery or allergy checks without everyday scorecard fatigue.',
+      'Removes broken streaks, XP points, and back-fill nudges when you enjoy quiet days offline.',
+      'Keeps community spaces free of baby age badges and competitive milestone comparisons.'
+    ],
+    content: `
+## Why Parents Quit Rigid Baby Trackers
+
+Qualitative parenting technology research presented at the British Sociological Association (Dr. Kate Orton-Johnson, University of Edinburgh) showed a consistent paradox: parents appreciate structure during chaotic newborn nights, yet frequently abandon conventional trackers after feeling trapped by surveillance pressure, social comparison, and 11 PM back-fill guilt.
+
+Choosing a baby companion should never lock you into a quantified-baby mindset or make you delete the app just to reclaim joy and intuition.
+
+## Side-by-Side Comparison
+
+| What Matters | Ama Baby Approach | Conventional Apps |
+| --- | --- | --- |
+| **Skipped Days & Back-Fill Pressure** | Zero penalty; skip days freely whenever you are simply enjoying your baby. | Broken charts, warning gaps, and pressure to back-fill missed naps late at night. |
+| **Streaks & Daily Targets** | No deficit alerts or completion scorecards blocking your calm daily overview. | Fixed target rings, strict averages, and red/amber behind-goal prompts. |
+| **Milestones & Growth Charts** | Gentle observation notes tucked neatly for clinic checkups. | Front-screen percentile badges and ahead/behind alarms. |
+| **Community Culture** | Age-free post defaults and circles dedicated to honest, judgment-free support. | Competitive routine debates and unsolicited comparison advice. |
+| **Offline & Shared Phone Support** | 100% offline-first core logs plus high-contrast Granny Mode on shared devices. | Cloud-dependent sync assuming every caregiver has reliable Wi-Fi and a separate phone. |
+
+## Built to Help at 2 AM and Get Out of Your Way All Day
+
+With optional tools ready when tired—like the 5-second cry cue helper, 3-day allergen check, and clean JSON/CSV export—Ama Baby supports real family rhythms without grading your parenting.
+    `,
+    faq: [
+      {
+        question: 'Can I import my old history from another baby tracker without bringing over streak stress?',
+        answer: 'Yes. Settings includes a local JSON/CSV importer so your past records stay accessible without streak penalties or daily percentage targets.'
+      },
+      {
+        question: 'Who is Ama Baby best suited for?',
+        answer: 'Parents who want practical 2 AM reassurance, offline local weaning guides, and multi-caregiver coordination without feeling graded or surveilled.'
+      }
+    ],
+    relatedSlugs: ['why-we-built-ama-the-real-story-behind-the-code', 'ama-baby-vs-paid-cloud-locked-trackers']
+  },
+  {
+    id: 'art-comp-subscriptions',
+    slug: 'ama-baby-vs-paid-cloud-locked-trackers',
+    title: 'Ama Baby vs. Paid Cloud-Locked & Subscription Baby Apps',
+    seoTitle: 'Free Offline Baby App vs Paid Subscription Trackers | Ama Baby',
+    metaDescription: 'See how Ama Baby delivers feeding, cry cues, immunizations, and caregiver sync free and offline compared to recurring paid parenting subscriptions.',
+    category: 'Parenting',
+    readTime: '4 min read',
+    publishedDate: 'November 30, 2026',
+    updatedDate: 'November 30, 2026',
+    excerpt: 'Why Ama Baby keeps cry cues, feeding timers, multi-caregiver sync, and data export open to every family without monthly paywalls or third-party ad brokers.',
+    tags: ['Privacy', 'Offline First', 'Free Baby App', 'Data Ownership'],
+    keyTakeaways: [
+      'No trial expiration trap mid-way through your baby’s first year.',
+      'Your baby’s feeding, sleep, and diaper history stays local-first with zero third-party ad tracking.',
+      'One-click JSON, CSV, and printable clinic summaries anytime.'
+    ],
+    content: `
+## Parenting Support Without Monthly Subscriptions
+
+Parents already budget carefully for diapers, whole foods, clinic checkups, and childcare. Paying recurring subscription fees simply to share logs with a grandparent or export growth notes to show a nurse creates unnecessary barriers.
+
+Local-first browser storage eliminates heavy server dependency so core features run smoothly even on modest devices and offline households at zero cost.
+
+## Side-by-Side Comparison
+
+| What Matters | Ama Baby Approach | Typical Paid Subscription Apps |
+| --- | --- | --- |
+| **Monthly Paywalls** | Open access across cry cues, feeding, sleep, vaccines, recipes, and community. | Insights, partner sharing, and PDF/CSV exports locked behind recurring plans. |
+| **Data Privacy Default** | Local-first browser storage; zero behavioral ad SDKs or data brokers. | Mandatory commercial profiling and ad-supported free tiers. |
+| **Connectivity Requirement** | Core logs, recipes, and timers work offline right after initial load. | Frequent loading spinners, session timeouts, or blocked tools offline. |
+| **Data Portability** | One-click JSON, CSV spreadsheet, and printable clinic summaries. | Proprietary formats or paywalled export buttons. |
+
+## Village Sharing Under One Free Hub
+
+Primary parents can invite partners, relatives, or nannies under one shared care hub—complete with role-scoped access—or hand over a single household phone using one-tap Granny Mode.
+    `,
+    faq: [
+      {
+        question: 'How does Village Sharing work without forcing everyone to pay?',
+        answer: 'Primary parents generate a role-scoped Family or Caregiver invite link from Settings so relatives and nannies sync live on their own devices at no charge.'
+      },
+      {
+        question: 'Is there any hidden fee for the acoustic cry cue helper?',
+        answer: 'No. The acoustic cry analyzer, local weaning recipe library, and immunization checklists are freely available without paywalls.'
+      }
+    ],
+    relatedSlugs: ['is-your-baby-app-selling-diaper-data-privacy', 'ama-baby-vs-surveillance-baby-trackers']
+  },
+  {
+    id: 'art-comp-tom-brown',
+    slug: 'homemade-tom-brown-vs-imported-baby-cereals',
+    title: 'Homemade Shelf-Stable Tom Brown vs. Expensive Imported Baby Cereals',
+    seoTitle: 'Homemade Tom Brown vs Commercial Imported Infant Cereals | Ama Baby',
+    metaDescription: 'Nutritional, cost, and fridge-free storage breakdown comparing whole-grain roasted Tom Brown weaning flour against commercial boxed infant cereals.',
+    category: 'Nutrition',
+    readTime: '5 min read',
+    publishedDate: 'November 30, 2026',
+    updatedDate: 'November 30, 2026',
+    excerpt: 'Whole-grain roasted Tom Brown blends yellow corn, millet, sorghum, and dehulled soybeans into shelf-stable nutrition without refrigeration or imported cereal markups.',
+    tags: ['Tom Brown', 'Weaning', 'Nutrition', 'Local Foods', 'Budget Friendly'],
+    keyTakeaways: [
+      'Full control over sweetness and salt—zero refined sugar or artificial flavorings.',
+      'Stays shelf-stable for weeks in an airtight jar without electricity or refrigeration.',
+      'Costs a fraction per bowl compared to imported commercial infant cereal tins.'
+    ],
+    content: `
+## Nutrient-Dense Weaning From Everyday Market Grains
+
+Store-bought infant cereals market convenience, yet rising prices and added refined sugars often push families to stretch small tins with plain, low-protein starch porridge. Homemade Tom Brown combines local yellow corn, sorghum, millet, and dehulled soybeans to deliver whole-grain fiber and balanced plant protein at a fraction of the cost.
+
+## Side-by-Side Breakdown
+
+| Criterion | Homemade Shelf-Stable Tom Brown | Commercial Imported Cereals |
+| --- | --- | --- |
+| **Ingredient Transparency** | 100% whole grains + legumes you wash, roast, and mill yourself; zero added sugar. | Often contain refined sugars, maltodextrin, and synthetic flavorings. |
+| **Cost Per Bowl** | Affordable local market grains yield weeks of dense meals from one batch. | High recurring tin cost strains monthly household grocery budgets. |
+| **Storage Without Electricity** | Dry-roasted flour stays fresh for weeks in an airtight jar at room temperature. | Spoils rapidly if exposed to humidity; fresh purees require cold storage. |
+| **Allergy Control** | Adjust ratios or omit soy/nuts based on your baby’s 3-day observation log. | Fixed factory blends make isolating individual sensitivities harder. |
+
+## Enriching Every Bowl Simply
+
+Always test soybeans individually over 3 days when starting solids around 6 months. Once tolerated, whisk roasted flour smoothly into water, simmer until silky, and enrich with steamed mashed pumpkin leaves, avocado, banana, or a drop of red palm oil when age-appropriate.
+    `,
+    faq: [
+      {
+        question: 'When can babies start eating smooth Tom Brown porridge?',
+        answer: 'Typically around 6 months when baby sits with minimal support and shows readiness cues, cooked completely smooth and thinned safely.'
+      },
+      {
+        question: 'Does homemade Tom Brown replace iron-rich animal foods or breastmilk?',
+        answer: 'It complements breastmilk or formula alongside iron- and vitamin-C-rich whole foods such as mashed beans, egg yolk, flaked fish, or leafy greens after 6 months.'
+      }
+    ],
+    relatedSlugs: ['why-resourceful-parents-swap-rigid-ai-sleep-timers-for-local-weaning-wisdom', '10-best-baby-care-apps-for-modern-parents']
+  },
+  {
+    id: 'art-guide-guilt-free',
+    slug: 'guilt-free-baby-care-without-tracking-anxiety',
+    title: 'The 11 PM App Confession: Why Parents Are Breaking Up With Baby Scorecards',
+    seoTitle: 'Why Parents Are Breaking Up With Stressful Baby Trackers | Ama Baby',
+    metaDescription: 'Why did so many loving parents delete their baby trackers? Explore the surprising sociology behind back-fill guilt and the joyful return to calmer, present parenting.',
+    category: 'Parenting',
+    readTime: '5 min read',
+    publishedDate: 'November 30, 2026',
+    updatedDate: 'November 30, 2026',
+    excerpt: 'Picture a tired parent at 11:15 PM frantically typing in a nap from 10 AM just to keep a digital streak alive. Sound familiar? Here is the fascinating story of why parenting apps went too far—and how calm tech wins.',
+    tags: ['Guilt-Free Parenting', 'Parenting Culture', 'Calm Tech', 'Real Stories', 'Ama Baby'],
+    keyTakeaways: [
+      'University of Edinburgh interviews revealed parents often quit trackers due to comparison pressure and 11 PM back-fill guilt.',
+      'Your baby’s joyful grin cannot be measured by a green streak ring or a completion percentage.',
+      'Technology works best as a quiet flashlight at 2 AM—not an all-day referee judging your intuition.'
+    ],
+    content: `
+## The Curious Case of the Midnight Spreadsheet
+
+If you have ever caught yourself sitting on the edge of the bed at 11:20 PM squinting at your phone, desperately trying to remember whether your baby’s morning nap ended at 10:14 or 10:22 so your chart would not look "broken," take a deep breath—you are in remarkably good company.
+
+When sociologist Dr. Kate Orton-Johnson of the University of Edinburgh interviewed parents who had enthusiastically downloaded baby-tracking apps and then abruptly deleted them, she uncovered a hilariously relatable secret. Parents were not ditching apps because they stopped loving data. They were walking away because their phones had quietly turned loving chaos into a performance review.
+
+## When Good Helpers Turn Into Tiny Bosses
+
+One mother confessed to Dr. Orton-Johnson that she realized something had gone sideways the night she caught herself filling in yesterday’s missed feeds from memory—not to help her baby, who was already fast asleep, but simply to keep her app dashboard happy. Another father summed up the relief of stepping back: he went from obsessing over gadgets to finally enjoying the wiggle of the baby in his arms.
+
+> "A parenting app should feel like a kind aunt holding a warm cup of tea at 2 AM—never a stern auditor tapping a clipboard at noon."
+
+## Reclaiming Presence Without Losing Sanity
+
+The funny irony is that tired parents *do* appreciate structure when their brains feel like mashed potatoes at 3 AM. You genuinely want to remember which side baby nursed on last, or what new vegetable caused those suspicious cheeks yesterday. What nobody signed up for was a guilt trip when you spent all afternoon singing, bouncing, and forgetting your phone in another room.
+
+That is why calm, presence-first tools skip broken streaks, deficit rings, and age-comparison scoreboard badges. Take the notes that genuinely lighten your mental load, leave the screen dark on happy messy days, and let your baby be a delightfully unpredictable human instead of a spreadsheet.
+    `,
+    faq: [
+      {
+        question: 'Does skipping days make a calm baby journal less useful?',
+        answer: 'Not at all! Memories and patterns remain right where you left them, with zero punitive gaps or overdue warnings waiting to greet you.'
+      },
+      {
+        question: 'How does stepping away from streaks help exhausted new parents?',
+        answer: 'Removing daily quotas turns phone check-ins back into an optional relief tool during tired moments rather than another chore competing for your attention.'
+      },
+      {
+        question: 'Why does Ama hide baby age labels in community conversations by default?',
+        answer: 'Because comparing two six-month-olds side by side rarely creates calm—hearing honest, funny, lived stories from fellow parents brings real relief.'
+      }
+    ],
+    relatedSlugs: ['2am-cry-cue-helper-calm-soothing', 'offline-shared-phone-baby-log-granny-mode', 'ama-baby-vs-surveillance-baby-trackers']
+  },
+  {
+    id: 'art-guide-offline-granny',
+    slug: 'offline-shared-phone-baby-log-granny-mode',
+    title: 'One Household Phone, Three Generations: How Granny Mode Saved Care Handovers',
+    seoTitle: 'The Secret to Peaceful Shared-Phone Care With Grandparents | Ama Baby',
+    metaDescription: 'A warm, entertaining look at what happens when grandma, dad, and nanny share care duties—and how big buttons, voice notes, and offline logs keep everyone smiling.',
+    category: 'Parenting',
+    readTime: '4 min read',
+    publishedDate: 'November 30, 2026',
+    updatedDate: 'November 30, 2026',
+    excerpt: 'Tiny dropdown menus, missing glasses, and spotty Wi-Fi turn simple baby handovers into a comedy of errors. Discover how shared-phone design brings grandparents right into the circle.',
+    tags: ['Granny Mode', 'Shared Care', 'Family Humor', 'Offline First', 'Village Life'],
+    keyTakeaways: [
+      'Real families pass one phone across the sofa, not five shiny tablets over fiber Wi-Fi.',
+      'Oversized, high-contrast buttons and voice notes turn intimidating apps into effortless tools for visiting elders.',
+      'Role-scoped views keep private parent reflections tucked away while keeping vital feeding handovers crystal clear.'
+    ],
+    content: `
+## The Tale of the Missing Glasses & the Tiny Dropdown
+
+There is a classic moment in almost every multi-generational home: Mother rushes out to the market, leaving baby safely in Grandma’s capable, loving arms. Two hours later she calls home: *"Mama, did she finish the porridge bottle?"* Silence on the line. Grandma is holding the baby on one hip, squinting at a cramped phone screen full of microscopic pastel icons, muttering something about young people designing buttons for ants.
+
+If software engineers spent one weekend watching grandmothers, aunties, and busy nannies actually take turns caring for a wriggling six-month-old, half the baby apps on the internet would be redesigned overnight.
+
+## Why Offline Beats Fancy Cloud Tricks
+
+In real households—especially where data bundles run low or three caregivers trade updates around the kitchen table—an app that spins forever waiting for a server might as well be a paperweight. When logs live right inside your browser locally first, tapping in a bottle feed takes one second whether you have five bars of LTE or zero bars in a rural compound.
+
+> "True innovation in baby care is not another blinking sensor—it is a button big enough for Grandma to tap cleanly without putting down her teacup."
+
+## How One-Tap Granny Mode Changes the Vibe
+
+Instead of asking elders to navigate nested tabs, high-contrast oversized tap cards turn daily handovers into an instant breeze. Plus, hands-free voice logging lets anyone holding a squirming toddler simply speak what happened out loud while keeping both hands free. Meanwhile, parent-only reflections remain neatly scoped away so everybody gets exactly the clarity they need—and zero awkwardness at the dinner table.
+    `,
+    faq: [
+      {
+        question: 'Can a visiting grandparent use the app without creating a separate email account?',
+        answer: 'Yes! On a shared household device, Granny Mode works right from the browser, or invited relatives can connect smoothly with role-scoped village links.'
+      },
+      {
+        question: 'What happens if the household Wi-Fi drops in the middle of the afternoon?',
+        answer: 'Everything stays responsive locally on the device and catches up cleanly once connectivity returns.'
+      }
+    ],
+    relatedSlugs: ['guilt-free-baby-care-without-tracking-anxiety', '2am-cry-cue-helper-calm-soothing', 'best-infant-trackers-shared-family-devices']
+  },
+  {
+    id: 'art-guide-zero-fridge-tom-brown',
+    slug: 'zero-fridge-local-tom-brown-weaning-guide',
+    title: 'No Fridge, No Problem: Why Roasted Market Grains Are Quietly Outperforming Pricey Tins',
+    seoTitle: 'The Kitchen Genius Behind Shelf-Stable Tom Brown Cereal | Ama Baby',
+    metaDescription: 'From the warm aroma of dry-roasted soybeans to weeks of fridge-free nutrition, discover the fascinating science and budget smarts behind homemade Tom Brown baby cereal.',
+    category: 'Nutrition',
+    readTime: '6 min read',
+    publishedDate: 'November 30, 2026',
+    updatedDate: 'November 30, 2026',
+    excerpt: 'Walk past the imported cereal aisle and listen to the sizzle of yellow corn, millet, sorghum, and soybeans in a dry pot—the timeless kitchen wisdom beating electricity bills and inflation.',
+    tags: ['Tom Brown', 'Local Wisdom', 'Infant Nutrition', 'Food Science', 'Budget Parenting'],
+    keyTakeaways: [
+      'Plain watery corn pap fills tummies temporarily but leaves growing muscles hungry for amino acids.',
+      'Dry roasting transforms humble market grains and soybeans into an aromatic flour that lasts weeks without electricity.',
+      'Pairing traditional blends with vitamin-rich leafy greens or red palm oil builds powerhouse bowls on a budget.'
+    ],
+    content: `
+## The Supermarket Sticker Shock Every Mother Knows
+
+Walk down any baby aisle today and pick up a bright imported cereal tin. Turn it around, read the eye-watering price tag, and check the ingredient list: sweetened starch, artificial vanillin, and just enough scoops inside to vanish before month-end. Meanwhile, plain cornstarch pap (*ogi* or *akamu*) may stretch the budget, yet nutritionists have known for decades that watery starch alone leaves fast-growing babies short on muscle-building protein and iron.
+
+Long before glossy advertising arrived, grandmothers across West African markets had already cracked the code—combining ordinary market staples into a toasted, nutty powerhouse fondly called **Tom Brown**.
+
+## The Savory Food Science Inside Your Cooking Pot
+
+Watch what happens when yellow corn, sorghum, millet, and peeled soybeans hit a dry heated pan. First, gentle heat drives out hidden moisture—the exact culprit that spoils refrigerated purees whenever power blinks out. Next, dry toasting unlocks complex nutty aromas babies instinctively love and helps pre-break stubborn starches so tiny bellies digest every spoonful smoothly.
+
+> "When yellow corn meets millet, sorghum, and toasted soybeans, four modest market bags suddenly become a complete amino-acid orchestra."
+
+## Shelf-Stable Gold on a Real Household Budget
+
+Stored inside a clean, dry airtight jar away from kitchen steam, freshly milled Tom Brown flour stays ready on your shelf for weeks with **zero refrigeration**. Scoop a little into cool water first so it cooks velvety smooth without lumps, simmer gently, and finish a tiny bowl with mashed steamed pumpkin leaves, Moringa, or a single drop of red palm oil when age-appropriate. It is affordable, deeply nourishing culinary heritage that respects your electricity realities and your baby’s appetite alike.
+    `,
+    faq: [
+      {
+        question: 'Why does dry-roasting soybeans make such a big difference for babies?',
+        answer: 'Toasting neutralizes tough raw bean factors and removing the loose hulls softens fiber, making soy gentle enough for infants ready for solids around 6 months.'
+      },
+      {
+        question: 'Why test soybeans alone before blending a big multi-grain batch?',
+        answer: 'Testing single legumes calmly over a few days makes spotting mild sensitivities effortless before combining grains together.'
+      }
+    ],
+    relatedSlugs: ['low-pressure-top-9-allergen-observation-log', 'homemade-tom-brown-vs-imported-baby-cereals', 'the-truth-about-pap-and-local-infant-weaning']
+  },
+  {
+    id: 'art-guide-top9-allergens',
+    slug: 'low-pressure-top-9-allergen-observation-log',
+    title: 'First Bites Without the Fear: Turning the Top-9 Food Mystery Into Calm Curiosity',
+    seoTitle: 'The Drama-Free Way Parents Navigate First Food Allergens | Ama Baby',
+    metaDescription: 'Egg yolk, peanut paste, soy, dairy—why do first bites feel so intimidating? Read how calm daytime tasting and a 3-day notebook take the guesswork out of starting solids.',
+    category: 'Health & Safety',
+    readTime: '4 min read',
+    publishedDate: 'November 30, 2026',
+    updatedDate: 'November 30, 2026',
+    excerpt: 'Starting solids does not have to feel like a courtroom cross-examination of every tiny spoonful. Here is how calm curiosity helps families spot patterns cleanly.',
+    tags: ['First Solids', 'Food Allergens', 'Calm Parenting', 'Nutrition Stories', 'Baby Safety'],
+    keyTakeaways: [
+      'Offering one new food earlier in the day keeps nights peaceful and observations crystal clear.',
+      'Separating new ingredients across three calm days eliminates midnight mystery guessing games.',
+      'Simple skin and tummy notes give community clinic nurses exact answers when it counts.'
+    ],
+    content: `
+## The Funny Face vs. The Real Reaction
+
+The first time a six-month-old tastes mashed egg yolk or thinned peanut paste, they usually make an unforgettable cinematic grimace—eyes squinting, tongue sticking straight out—as if you personally betrayed them. Ten seconds later, they lunge right back at the spoon!
+
+Most parents laugh at the theatrics, yet a quiet worry often lingers underneath: *how on earth do you tell what caused a pink cheek later that evening when five ingredients went into the same bowl?*
+
+## The Art of Peaceful Detective Work
+
+Pediatric nutrition research in recent years flipped old anxiety on its head: rather than delaying common foods like egg, fish, soy, or thinned peanut indefinitely, introducing them gently and calmly after readiness around six months helps immune systems get acquainted early. The trick to keeping parents sane? **Don’t throw a surprise party of brand-new foods all on Tuesday morning.**
+
+> "Giving one new ingredient its own calm three-day spotlight turns terrifying guesswork into effortless clarity."
+
+## Daytime Curiosity, Restful Nights
+
+Serving a tiny taste earlier at breakfast or lunch means everyone is wide awake and relaxed to notice if baby’s skin, mood, and tummy stay completely cheerful. Three days later, it graduates into your family’s trusted favorites list. Keep urgent warning signs (like facial swelling, wheezing, or repeated vomiting) firmly on your radar for immediate medical care—and let the rest of mealtime return to messy giggles and proud sticky fingers.
+    `,
+    faq: [
+      {
+        question: 'Do I have to weigh every spoonful or write an essay after meals?',
+        answer: 'Not at all! Noting the ingredient date and a quick cheerful thumbs-up—or brief rash observation—is plenty.'
+      },
+      {
+        question: 'When should parents skip waiting and get urgent medical help immediately?',
+        answer: 'Any swelling of the lips or face, noisy breathing, coughing or wheezing, widespread hives, or sudden limpness calls for immediate emergency evaluation.'
+      }
+    ],
+    relatedSlugs: ['zero-fridge-local-tom-brown-weaning-guide', 'top-9-infant-allergens-introduction-guide', 'how-we-solved-a-severe-allergy-rash-nightmare']
+  },
+  {
+    id: 'art-guide-2am-cry-cue',
+    slug: '2am-cry-cue-helper-calm-soothing',
+    title: 'Notes From the 2 AM Club: What Baby Cries Reveal When Coffee Hasn’t Kicked In',
+    seoTitle: 'Inside the 2 AM Club: Decoding Cries Without Gadget Panic | Ama Baby',
+    metaDescription: 'At 2 AM even seasoned parents blank out on hungry versus gassy cries. Explore the science of infant vocal cues and why calm comfort beats over-monitoring.',
+    category: 'Sleep',
+    readTime: '4 min read',
+    publishedDate: 'November 30, 2026',
+    updatedDate: 'November 30, 2026',
+    excerpt: 'There is no lonelier comedic club than whispering "what do you want?!" to a tiny human at 2:17 AM. Here is the fascinating acoustic science behind soothing late-night tears.',
+    tags: ['Night Parenting', 'Acoustic Science', 'Cry Cues', 'Soothing', 'Newborn Humor'],
+    keyTakeaways: [
+      'A hungry cry often carries a steady rhythmic pulse, while trapped tummy air bursts out sharper and tenser.',
+      'A 5-second acoustic cue gives foggy 2 AM brains a calm starting point—never a cold medical label.',
+      'Close the phone as soon as baby settles back down; your warm shoulder beats any midnight graph.'
+    ],
+    content: `
+## Welcome to the Unofficial 2 AM Shift
+
+Ask any sleep-deprived parent what happens around 2:17 AM when a newborn starts wailing, and they will describe the exact same frantic dance: sniff the diaper, check the clock, offer a feed, pace the hallway humming off-key, gently bicycle tiny legs, and wonder why human babies do not ship with indicator lights.
+
+Decades of acoustic infant research—from Priscilla Dunstan’s early vocal reflex observations to international neonatal sound corpora—found something genuinely fascinating hidden inside those dramatic lung exercises: **not all baby cries sound alike.**
+
+## Listening Beneath the Noise
+
+Before babies learn words, physical tension shapes their breath. A stomach bubble pushes air rapidly past tight vocal cords, creating sharper, higher-pitched bursts. Exhaustion draws out softer, falling sighs (*owh*) mixed with yawns. Everyday hunger settles into a rhythmic, pleading beat asking steadily for milk.
+
+> "Your instincts still hold the crown—acoustic pitch hints simply hand foggy midnight brains a calm place to start checking."
+
+## Help When Tired, Quiet When Settled
+
+At 2 AM you are not looking to study frequency spectrums for an exam; you just want a quick hint so you try a burp hold before boiling kettle water needlessly. Once baby lets out a heroic midnight burp and curls contentedly onto your chest, the smartest thing technology can do is get out of the way so both of you go right back to sleep.
+    `,
+    faq: [
+      {
+        question: 'Can a cry analyzer replace my own instincts or a pediatrician?',
+        answer: 'Never. It offers gentle informational pattern hints to help tired caregivers run everyday comfort checks alongside healthcare advice.'
+      },
+      {
+        question: 'What if baby still seems unusually uncomfortable or feverish?',
+        answer: 'Trust your instincts right away—check temperature, watch breathing and wet diapers, and reach out to a doctor or pediatric clinic whenever something feels off.'
+      }
+    ],
+    relatedSlugs: ['guilt-free-baby-care-without-tracking-anxiety', 'decoding-baby-cries-dunstan-reflex-guide', 'offline-shared-phone-baby-log-granny-mode']
   }
 ];

@@ -1,11 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Search, ChevronLeft, Plus, Clock, Star, Heart, Flame, Shield, Info, Edit3, Trash2, MapPin, AlertCircle, PlusCircle, Globe, Loader2, Utensils, CheckCircle2, ChevronDown, ChevronUp, BookOpen, Volume2, VolumeX } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Search, ChevronLeft, Plus, Clock, Star, Heart, AlertCircle, PlusCircle, Loader2, Utensils, CheckCircle2, ChevronDown, ChevronUp, Volume2, VolumeX } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { MOCK_MEALS, THEME } from '../constants';
+import { MOCK_MEALS } from '../constants';
 import { Meal } from '../types';
-import { formatCost } from '../utils/helpers';
+import { formatCost, getIngredientImage } from '../utils/helpers';
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
-import { TRADITIONAL_POSTPARTUM_RECIPES } from '../constants/omugwoData';
+import { apiFetch } from '../utils/apiClient';
+import { geocodeAddressList, reverseGeocodeCoords } from '../utils/googleMaps';
 
 interface LocalSuggestedRecipe {
   id: string;
@@ -22,7 +23,11 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
   const [globalLoc, setGlobalLoc] = useState<GlobalLocation>(() => {
     const saved = localStorage.getItem('ama_global_location');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.warn('Failed reading ama_global_location:', e);
+      }
     }
     return POPULAR_GLOBAL_LOCATIONS[0];
   });
@@ -35,7 +40,6 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
   const [gpsError, setGpsError] = useState('');
   const [, setLocationSuggestions] = useState<string[]>([]);
   const [suggestedRecipes, setSuggestedRecipes] = useState<LocalSuggestedRecipe[]>([]);
-  const [, setSelectedRecipeDetail] = useState<LocalSuggestedRecipe | null>(null);
   const [expandedRecipeId, setExpandedRecipeId] = useState<string | null>(null);
   const [localSalesInfo, setLocalSalesInfo] = useState<string>('');
   const [isLoadingLocation, setIsLoadingLocation] = useState(false);
@@ -80,32 +84,8 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
       setIsSearchingWorld(true);
       try {
         const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
-        const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(dropdownSearch)}&key=${apiKey}`;
-        const res = await fetch(url);
-        const data = await res.json();
-        if (data.results && Array.isArray(data.results)) {
-          const formatted: GlobalLocation[] = data.results.map((r: any) => {
-            const addressComp = r.address_components || [];
-            let city = '';
-            let country = '';
-            addressComp.forEach((c: any) => {
-              if (c.types.includes('locality') || c.types.includes('administrative_area_level_2')) city = c.long_name;
-              if (c.types.includes('country')) country = c.long_name;
-            });
-            const locName = city ? `${city}, ${country}` : r.formatted_address.split(',').slice(-2).join(', ').trim();
-            const lat = r.geometry.location.lat;
-            const lng = r.geometry.location.lng;
-
-            return {
-              name: locName || r.formatted_address,
-              lat,
-              lng,
-              country: country || 'Global',
-              currency: country.toLowerCase().includes('nigeria') ? '₦' : country.toLowerCase().includes('ghana') ? 'GH₵' : country.toLowerCase().includes('kenya') ? 'KSh' : '$',
-              currencyCode: country.toLowerCase().includes('nigeria') ? 'NGN' : country.toLowerCase().includes('ghana') ? 'GHS' : country.toLowerCase().includes('kenya') ? 'KES' : 'USD',
-              flag: country.toLowerCase().includes('nigeria') ? '🇳🇬' : country.toLowerCase().includes('ghana') ? '🇬🇭' : country.toLowerCase().includes('kenya') ? '🇰🇪' : country.toLowerCase().includes('united kingdom') ? '🇬🇧' : country.toLowerCase().includes('united states') ? '🇺🇸' : '🌍'
-            };
-          });
+        const formatted = await geocodeAddressList(dropdownSearch, apiKey);
+        if (formatted.length > 0) {
           setWorldSearchResults(formatted);
         }
       } catch (err) {
@@ -121,7 +101,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
   const fetchRealitiesForLocation = async (loc: GlobalLocation) => {
     setIsLoadingLocation(true);
     try {
-      const res = await fetch('/api/ai/location-realities', {
+      const res = await apiFetch('/api/ai/location-realities', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -352,24 +332,13 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
         } else {
           try {
             const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
-            if (apiKey) {
-              const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${apiKey}`;
-              const res = await fetch(url);
-              const data = await res.json();
-              if (data.results && data.results[0]) {
-                const addressComp = data.results[0].address_components || [];
-                let city = '';
-                let countryName = '';
-                addressComp.forEach((c: any) => {
-                  if (c.types.includes('locality') || c.types.includes('administrative_area_level_2')) city = c.long_name;
-                  if (c.types.includes('country')) countryName = c.long_name;
-                });
-                foundName = city ? `${city}, ${countryName}` : data.results[0].formatted_address.split(',').slice(-2).join(', ').trim();
-                country = countryName || 'Global';
-                currency = country.toLowerCase().includes('nigeria') ? '₦' : country.toLowerCase().includes('ghana') ? 'GH₵' : country.toLowerCase().includes('kenya') ? 'KSh' : country.toLowerCase().includes('uk') ? '£' : '$';
-                currencyCode = country.toLowerCase().includes('nigeria') ? 'NGN' : country.toLowerCase().includes('ghana') ? 'GHS' : country.toLowerCase().includes('kenya') ? 'KES' : country.toLowerCase().includes('uk') ? 'GBP' : 'USD';
-                flag = country.toLowerCase().includes('nigeria') ? '🇳🇬' : country.toLowerCase().includes('ghana') ? '🇬🇭' : country.toLowerCase().includes('kenya') ? '🇰🇪' : country.toLowerCase().includes('uk') ? '🇬🇧' : country.toLowerCase().includes('united states') ? '🇺🇸' : '📍';
-              }
+            const resolved = await reverseGeocodeCoords(lat, lng, apiKey);
+            if (resolved) {
+              foundName = resolved.name;
+              country = resolved.country;
+              currency = resolved.currency;
+              currencyCode = resolved.currencyCode || 'USD';
+              flag = resolved.flag || '📍';
             } else {
               foundName = closest.name;
               country = closest.country;
@@ -400,7 +369,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
         setIsLocatingGps(false);
         setIsDropdownOpen(false);
       },
-      (err) => {
+      () => {
         setIsLocatingGps(false);
         setGpsError("Please allow GPS access or search using the dropdown.");
       },
@@ -432,6 +401,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
           <p className="text-xs text-gray-500 font-medium">Culturally authentic weaning foods & local ingredients</p>
         </div>
         <button 
+          type="button"
           onClick={() => onNavigate('add-recipe')}
           className="w-11 h-11 rounded-full bg-primary text-white shadow-lg shadow-primary/20 flex items-center justify-center cursor-pointer border-none hover:scale-105 transition-transform"
           title="Add Custom Family Recipe"
@@ -441,7 +411,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
       </header>
 
       {loggedToast && (
-        <div className="p-4 bg-emerald-600 text-white text-xs font-bold rounded-2xl shadow-lg flex items-center gap-2 animate-bounce">
+        <div className="p-4 bg-emerald-600 text-white text-xs font-bold rounded-2xl shadow-lg flex items-center gap-2">
           <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>{loggedToast}</span>
         </div>
@@ -451,7 +421,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
       <div className="bg-white p-5 rounded-[36px] shadow-sm border border-gray-100 space-y-4 text-left">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <p className="text-[9px] font-black text-emerald-800 uppercase tracking-widest block">
               Google Maps Grounded • Local Market Realities
             </p>
@@ -506,7 +476,6 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                         value={dropdownSearch}
                         onChange={(e) => setDropdownSearch(e.target.value)}
                         className="w-full pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-semibold text-gray-800 outline-none focus:border-emerald-500"
-                        autoFocus
                       />
                     </div>
 
@@ -522,7 +491,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                         worldSearchResults.length > 0 ? (
                           worldSearchResults.map((preset, idx) => (
                             <button
-                              key={`world-${idx}`}
+                              key={`${preset.name}-${idx}`}
                               type="button"
                               onClick={() => {
                                 handleSelectLocation(preset);
@@ -548,9 +517,9 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                         POPULAR_GLOBAL_LOCATIONS.filter(l =>
                           l.name.toLowerCase().includes(dropdownSearch.toLowerCase()) ||
                           l.country.toLowerCase().includes(dropdownSearch.toLowerCase())
-                        ).map((preset, idx) => (
+                        ).map((preset) => (
                           <button
-                            key={`preset-${idx}`}
+                            key={preset.name}
                             type="button"
                             onClick={() => {
                               handleSelectLocation(preset);
@@ -685,8 +654,8 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                       <span>Local Ingredients Needed:</span>
                     </p>
                     <ul className="text-xs text-gray-700 space-y-0.5 pl-1">
-                      {recipe.ingredients.map((ing, i) => (
-                        <li key={i} className="flex items-start gap-1.5">
+                      {recipe.ingredients.map((ing) => (
+                        <li key={ing} className="flex items-start gap-1.5">
                           <span className="text-emerald-600 font-bold">•</span>
                           <span>{ing}</span>
                         </li>
@@ -706,7 +675,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                       </p>
                       <ol className="text-xs text-gray-700 space-y-1.5 pl-4 list-decimal">
                         {recipe.instructions.map((step, idx) => (
-                          <li key={idx} className="leading-snug">
+                          <li key={`${recipe.id}-step-${idx + 1}`} className="leading-snug">
                             {step}
                           </li>
                         ))}
@@ -718,6 +687,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                 {/* Card Action Buttons */}
                 <div className="pt-2 border-t border-gray-100 flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => speakRecipe(recipe)}
                     className={`p-2.5 rounded-xl border flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                       speakingRecipeId === recipe.id
@@ -731,6 +701,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setExpandedRecipeId(isExpanded ? null : recipe.id)}
                     className="flex-1 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer border border-gray-200 flex items-center justify-center gap-1"
                   >
@@ -739,6 +710,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => handleLogLocalRecipe(recipe)}
                     className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer border-none shadow-xs flex items-center justify-center gap-1 active:scale-95"
                   >
@@ -756,6 +728,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
       <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
         {['All', 'Purees', 'Solids', 'Finger Foods', 'Snacks'].map((cat) => (
           <button 
+            type="button"
             key={cat}
             onClick={() => setActiveCategory(cat)}
             className={`px-6 py-2.5 rounded-full text-xs font-black uppercase tracking-widest whitespace-nowrap transition-all ${
@@ -780,19 +753,20 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
         <h2 className="text-lg font-bold text-gray-800 text-left">Nutritious Favorites Library</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredMeals.map(meal => (
-            <motion.div 
+            <motion.button
+              type="button"
               key={meal.id}
               onClick={() => onNavigate('recipe-detail', meal)}
               whileTap={{ scale: 0.98 }}
-              className="bg-card rounded-[40px] overflow-hidden shadow-xl shadow-card/20 border border-white cursor-pointer group"
+              className="bg-card rounded-[40px] overflow-hidden shadow-xl shadow-card/20 border border-white cursor-pointer group text-left w-full p-0 block"
             >
-              <div className="relative h-56">
+              <div className="relative h-56 w-full">
                 <img src={meal.image} alt={meal.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" referrerPolicy="no-referrer" />
                 <div className="absolute top-4 right-4 bg-white/80 backdrop-blur-md px-3 py-1 rounded-full text-[10px] font-black text-primary uppercase">
                   {formatCost(meal.costPerServe || '$0.45', globalLoc.currency)} / Serve
                 </div>
               </div>
-              <div className="p-6 space-y-3">
+              <div className="p-6 space-y-3 w-full">
                 <div className="flex justify-between items-start">
                   <div className="text-left">
                     <p className="text-[10px] font-black text-muted uppercase tracking-widest mb-1">{meal.stage}</p>
@@ -805,13 +779,13 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
                 </div>
                 <div className="flex gap-2">
                   {meal.nutrients.slice(0, 3).map((n, i) => (
-                    <span key={i} className="text-[10px] font-bold text-primary bg-primary/5 px-2 py-1 rounded-lg flex items-center gap-1">
+                    <span key={`${meal.id}-nut-${n.label}-${i}`} className="text-[10px] font-bold text-primary bg-primary/5 px-2 py-1 rounded-lg flex items-center gap-1">
                       {n.icon} {n.label}
                     </span>
                   ))}
                 </div>
               </div>
-            </motion.div>
+            </motion.button>
           ))}
         </div>
       </div>
@@ -819,69 +793,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
   );
 };
 
-const getIngredientImage = (name: string): string => {
-  const n = name.toLowerCase();
-  if (n.includes('plantain') || n.includes('banana')) {
-    return 'https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('carrot')) {
-    return 'https://images.unsplash.com/photo-1590865507245-51368572167e?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('milk') || n.includes('formula') || n.includes('yogurt') || n.includes('breastmilk')) {
-    return 'https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('oat') || n.includes('powder') || n.includes('brown') || n.includes('cereal') || n.includes('flour')) {
-    return 'https://images.unsplash.com/photo-1586444248902-2f64eddc13df?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('water')) {
-    return 'https://images.unsplash.com/photo-1548839140-29a8c1f930c1?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('bean') || n.includes('beans')) {
-    return 'https://images.unsplash.com/photo-1551462147-ff29053bfc14?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('onion')) {
-    return 'https://images.unsplash.com/photo-1508747703725-719777637510?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('oil')) {
-    return 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('fish') || n.includes('salmon')) {
-    return 'https://images.unsplash.com/photo-1534604973900-c43ab4c2e0ab?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('crayfish') || n.includes('shrimp')) {
-    return 'https://images.unsplash.com/photo-1565680018434-b513d5e5fd47?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('yam') || n.includes('potato') || n.includes('sweet potato')) {
-    return 'https://images.unsplash.com/photo-1596003906949-67221c377f6c?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('ugu') || n.includes('leaf') || n.includes('leaves') || n.includes('spinach') || n.includes('mint')) {
-    return 'https://images.unsplash.com/photo-1576045057995-568f588f82fb?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('egg') || n.includes('eggy')) {
-    return 'https://images.unsplash.com/photo-1506976785307-8732e854ad03?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('corn')) {
-    return 'https://images.unsplash.com/photo-1551754625-7fc5b94523fd?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('avocado')) {
-    return 'https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('apple')) {
-    return 'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('pear')) {
-    return 'https://images.unsplash.com/photo-1514801115160-5807755866ef?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('blueberry') || n.includes('blueberries') || n.includes('berry') || n.includes('berries')) {
-    return 'https://images.unsplash.com/photo-1601004890684-d8cbf643f5f2?auto=format&fit=crop&w=150&q=80';
-  }
-  if (n.includes('pea') || n.includes('peas')) {
-    return 'https://images.unsplash.com/photo-1587334206596-f00e572097e1?auto=format&fit=crop&w=150&q=80';
-  }
-  return 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=150&q=80';
-};
-
-export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = false, babyName }: { meal: Meal; onBack: () => void; onLog: (details: any) => void; onSchedule: (meal: Meal) => void; autoOpenLog?: boolean; babyName: string }) => {
+export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = false }: { meal: Meal; onBack: () => void; onLog: (details: any) => void; onSchedule: (meal: Meal) => void; autoOpenLog?: boolean; babyName: string }) => {
   const [showLogModal, setShowLogModal] = useState(autoOpenLog);
   const [mealType, setMealType] = useState('Lunch');
   const [mealTime, setMealTime] = useState('12:30');
@@ -910,12 +822,13 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
         <img src={meal.image} alt={meal.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
         <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent" />
         <button 
+          type="button"
           onClick={onBack}
           className="absolute top-6 left-6 w-12 h-12 bg-white/80 backdrop-blur-md rounded-full flex items-center justify-center shadow-sm"
         >
           <ChevronLeft className="w-6 h-6 text-gray-800" />
         </button>
-        <button className="absolute top-6 right-6 w-12 h-12 bg-white/80 backdrop-blur-md rounded-full flex items-center justify-center shadow-sm">
+        <button type="button" className="absolute top-6 right-6 w-12 h-12 bg-white/80 backdrop-blur-md rounded-full flex items-center justify-center shadow-sm">
           <Heart className="w-5 h-5 text-gray-400" />
         </button>
         
@@ -960,7 +873,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
           <h2 className="text-xl font-bold text-gray-800">Nutrients</h2>
           <div className="grid grid-cols-2 gap-3">
             {meal.nutrients.map((n, i) => (
-              <div key={i} className="bg-card p-4 rounded-[24px] shadow-sm border border-white flex items-center gap-3">
+              <div key={`${n.label}-${i}`} className="bg-card p-4 rounded-[24px] shadow-sm border border-white flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-xl">
                   {n.icon || '✨'}
                   
@@ -985,7 +898,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
               {meal.ingredients.map((ing, i) => {
                 const matchedImage = getIngredientImage(ing.name);
                 return (
-                  <div key={i} className="bg-white p-4 rounded-[24px] shadow-sm border border-gray-100 flex items-center gap-3">
+                  <div key={`${ing.name}-${i}`} className="bg-white p-4 rounded-[24px] shadow-sm border border-gray-100 flex items-center gap-3">
                     <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-gray-50 flex items-center justify-center">
                       <img src={matchedImage} alt={ing.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                       
@@ -1009,7 +922,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
           <h2 className="text-xl font-bold text-gray-800">Step-by-Step</h2>
           <div className="space-y-8">
             {meal.steps.map((step, i) => (
-              <div key={i} className="flex gap-6">
+              <div key={`step-${i + 1}`} className="flex gap-6">
                 <div className="w-10 h-10 rounded-2xl bg-primary text-white flex items-center justify-center font-black shrink-0 shadow-lg shadow-primary/20">
                   {i + 1}
                   
@@ -1025,12 +938,14 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
 
         <div className="pb-32 pt-8 space-y-4">
           <button 
+            type="button"
             onClick={() => setShowLogModal(true)}
             className="w-full bg-primary text-white py-5 rounded-[32px] font-black uppercase tracking-widest shadow-xl shadow-primary/20"
           >
             Log This Meal
           </button>
           <button 
+            type="button"
             onClick={() => onSchedule(meal)}
             className="w-full bg-white text-primary py-5 rounded-[32px] font-black uppercase tracking-widest shadow-sm border border-primary/20"
           >
@@ -1044,12 +959,14 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
       <AnimatePresence>
         {showLogModal && (
           <div className="fixed inset-0 z-[60] flex items-end justify-center p-4">
-            <motion.div 
+            <motion.button
+              type="button"
+              aria-label="Close meal log modal"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowLogModal(false)}
-              className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+              className="absolute inset-0 bg-black/40 backdrop-blur-sm border-none w-full h-full cursor-default"
             />
             <motion.div 
               initial={{ y: '100%' }}
@@ -1068,6 +985,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
                 <div className="grid grid-cols-2 gap-4">
                   {['Breakfast', 'Lunch', 'Dinner', 'Snack'].map(type => (
                     <button 
+                      type="button"
                       key={type}
                       onClick={() => setMealType(type)}
                       className={`py-4 rounded-[24px] font-black uppercase tracking-widest text-xs transition-all ${
@@ -1109,6 +1027,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
                   <div className="flex justify-center gap-4">
                     {['Puree', 'Mashed', 'Chunks', 'Solid'].map(c => (
                       <button 
+                        type="button"
                         key={c}
                         onClick={() => setConsistency(c)}
                         className={`text-xs font-bold uppercase tracking-widest py-2 px-4 rounded-full transition-all ${consistency === c ? 'bg-primary text-white' : 'bg-gray-100 text-gray-500'}`}
@@ -1121,6 +1040,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
                   <div className="flex justify-center gap-4 overflow-x-auto pb-2 px-2">
                     {FOODS.map(f => (
                       <button 
+                        type="button"
                         key={f}
                         onClick={() => setNewFood(f)}
                         className={`text-2xl transition-all shrink-0 ${newFood === f ? 'scale-125 drop-shadow-md' : 'opacity-30 grayscale'}`}
@@ -1146,6 +1066,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
                         <div className="flex gap-1">
                           {[1, 2, 3, 4, 5].map((star) => (
                             <button 
+                              type="button"
                               key={star}
                               onClick={() => setRatings(prev => ({ ...prev, [item.key]: star }))}
                               className="focus:outline-none"
@@ -1169,6 +1090,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
                     <span className="text-xs font-bold text-gray-800">Allergy Reaction?</span>
                   </div>
                   <button 
+                    type="button"
                     onClick={() => setAllergyReaction(!allergyReaction)}
                     className={`w-12 h-6 rounded-full transition-all relative ${allergyReaction ? 'bg-primary' : 'bg-gray-200'}`}
                   >
@@ -1205,6 +1127,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
               </div>
 
               <button 
+                type="button"
                 onClick={() => {
                   onLog({ 
                     type: mealType, 
@@ -1253,7 +1176,7 @@ export const AddRecipeScreen = ({ onBack, onSave }: { onBack: () => void; onSave
     >
       <div className="max-w-4xl mx-auto space-y-8">
         <header className="flex justify-between items-center pt-3 sm:pt-4 pb-2 px-1">
-          <button onClick={onBack} className="w-11 h-11 rounded-full bg-white shadow-sm flex items-center justify-center cursor-pointer border-none hover:scale-105 transition-transform">
+          <button type="button" onClick={onBack} className="w-11 h-11 rounded-full bg-white shadow-sm flex items-center justify-center cursor-pointer border-none hover:scale-105 transition-transform">
             <ChevronLeft className="w-6 h-6 text-gray-800" />
           </button>
           <h1 className="font-serif text-2xl font-black text-gray-800 uppercase tracking-widest">New Recipe</h1>
@@ -1274,8 +1197,9 @@ export const AddRecipeScreen = ({ onBack, onSave }: { onBack: () => void; onSave
             
     </div>
           <div className="space-y-2">
-            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Description</label>
+            <label htmlFor="recipe-desc-input" className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Description</label>
             <textarea 
+              id="recipe-desc-input"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Tell us about this recipe..."
@@ -1284,7 +1208,7 @@ export const AddRecipeScreen = ({ onBack, onSave }: { onBack: () => void; onSave
             
     </div>
           <div className="space-y-3 pt-2">
-            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">Recipe Category</label>
+            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">Recipe Category</p>
             <div className="flex gap-2 flex-wrap">
               {(['Purees', 'Solids', 'Finger Foods', 'Snacks'] as const).map((cat) => (
                 <button
@@ -1308,14 +1232,14 @@ export const AddRecipeScreen = ({ onBack, onSave }: { onBack: () => void; onSave
         <div className="space-y-6">
           <div className="flex justify-between items-center px-2">
             <h2 className="text-xl font-bold text-gray-800">Ingredients</h2>
-            <button onClick={handleAddIngredient} className="text-primary">
+            <button type="button" onClick={handleAddIngredient} className="text-primary">
               <PlusCircle className="w-6 h-6" />
             </button>
             
     </div>
           <div className="space-y-4">
             {ingredients.map((ing, i) => (
-              <div key={i} className="bg-white p-6 rounded-[32px] shadow-sm border border-gray-50 flex gap-4">
+              <div key={`new-ing-${i + 1}`} className="bg-white p-6 rounded-[32px] shadow-sm border border-gray-50 flex gap-4">
                 <input 
                   type="text" 
                   placeholder="Item"
@@ -1349,14 +1273,14 @@ export const AddRecipeScreen = ({ onBack, onSave }: { onBack: () => void; onSave
         <div className="space-y-6">
           <div className="flex justify-between items-center px-2">
             <h2 className="text-xl font-bold text-gray-800">Steps</h2>
-            <button onClick={handleAddStep} className="text-primary">
+            <button type="button" onClick={handleAddStep} className="text-primary">
               <PlusCircle className="w-6 h-6" />
             </button>
             
     </div>
           <div className="space-y-4">
             {steps.map((step, i) => (
-              <div key={i} className="bg-white p-6 rounded-[32px] shadow-sm border border-gray-50 flex gap-4">
+              <div key={`new-step-${i + 1}`} className="bg-white p-6 rounded-[32px] shadow-sm border border-gray-50 flex gap-4">
                 <span className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-black shrink-0">{i + 1}</span>
                 <textarea 
                   placeholder="Instructions..."
@@ -1377,6 +1301,7 @@ export const AddRecipeScreen = ({ onBack, onSave }: { onBack: () => void; onSave
     </div>
 
         <button 
+          type="button"
           onClick={() => {
             if (title) {
               onSave({ title, description, category, prepTime: '15m', ingredients, instructions: steps });
@@ -1393,7 +1318,3 @@ export const AddRecipeScreen = ({ onBack, onSave }: { onBack: () => void; onSave
     </motion.div>
   );
 };
-
-// --- Main App ---
-
-

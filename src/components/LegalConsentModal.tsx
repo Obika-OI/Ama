@@ -98,51 +98,57 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
             {/* Interactive Consent Checkboxes */}
             <div className="space-y-3 pt-1 border-t border-gray-100">
               <label
-                onClick={() => setAgreedTerms(!agreedTerms)}
+                htmlFor="consent-terms-checkbox"
                 className="flex items-start gap-3 p-3 rounded-2xl bg-gray-50/80 hover:bg-gray-100/80 cursor-pointer transition-colors select-none"
               >
                 <input
+                  id="consent-terms-checkbox"
                   type="checkbox"
                   checked={agreedTerms}
-                  onChange={() => {}}
+                  onChange={(e) => setAgreedTerms(e.target.checked)}
                   className="w-4 h-4 rounded mt-0.5 text-primary accent-primary cursor-pointer"
                 />
                 <span className="text-xs text-gray-700 leading-snug">
                   I agree to the{' '}
-                  <span
+                  <button
+                    type="button"
                     onClick={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
                       setActiveDocView('terms');
                     }}
-                    className="text-primary font-bold underline cursor-pointer"
+                    className="text-primary font-bold underline cursor-pointer bg-transparent border-none p-0 inline"
                   >
                     Terms of Use
-                  </span>
+                  </button>
                   .
                 </span>
               </label>
 
               <label
-                onClick={() => setAgreedPrivacy(!agreedPrivacy)}
+                htmlFor="consent-privacy-checkbox"
                 className="flex items-start gap-3 p-3 rounded-2xl bg-gray-50/80 hover:bg-gray-100/80 cursor-pointer transition-colors select-none"
               >
                 <input
+                  id="consent-privacy-checkbox"
                   type="checkbox"
                   checked={agreedPrivacy}
-                  onChange={() => {}}
+                  onChange={(e) => setAgreedPrivacy(e.target.checked)}
                   className="w-4 h-4 rounded mt-0.5 text-primary accent-primary cursor-pointer"
                 />
                 <span className="text-xs text-gray-700 leading-snug">
                   I agree to the{' '}
-                  <span
+                  <button
+                    type="button"
                     onClick={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
                       setActiveDocView('privacy');
                     }}
-                    className="text-primary font-bold underline cursor-pointer"
+                    className="text-primary font-bold underline cursor-pointer bg-transparent border-none p-0 inline"
                   >
                     Privacy Policy
-                  </span>
+                  </button>
                   .
                 </span>
               </label>

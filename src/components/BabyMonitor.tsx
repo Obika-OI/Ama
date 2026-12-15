@@ -1,24 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Video, 
   VideoOff, 
-  Mic, 
-  MicOff, 
   ChevronLeft, 
   Camera, 
   Monitor as MonitorIcon, 
-  Settings, 
   Circle, 
   Square, 
-  Download, 
   ShieldCheck, 
   Info,
   Loader2,
   Wifi,
-  WifiOff,
-  AlertCircle,
-  Clock,
-  Heart
+  AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -26,7 +18,6 @@ import {
   db, 
   doc, 
   setDoc, 
-  getDoc, 
   updateDoc, 
   onSnapshot, 
   collection, 
@@ -42,17 +33,27 @@ interface BabyMonitorProps {
   onBack: () => void;
   villageToken?: string;
   babyName?: string;
+  userRole?: 'admin' | 'family' | 'nanny';
+  isSuperAdmin?: boolean;
 }
 
 export const BabyMonitor: React.FC<BabyMonitorProps> = ({ 
   onBack, 
-  villageToken = localStorage.getItem('ama_village_sync_token') || 'DEMO_VILLAGE',
-  babyName = 'Baby'
+  villageToken = localStorage.getItem('ama_village_sync_token') || '',
+  babyName = 'Baby',
+  userRole = 'admin',
+  isSuperAdmin = false
 }) => {
+  const normalizedToken = (villageToken || '').trim();
+  const hasValidVillageToken =
+    /^[a-zA-Z0-9_-]{1,128}$/.test(normalizedToken) &&
+    normalizedToken !== 'DEMO_VILLAGE' &&
+    normalizedToken !== 'demo-village';
+
   const [mode, setMode] = useState<'selection' | 'camera' | 'monitor'>('selection');
   const [isActive, setIsActive] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [connectionStatus, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'disconnected'>('idle');
+  const [connectionStatus, setConnectionStatus] = useState<'idle' | 'connecting' | 'connected' | 'disconnected'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
   const [cameraPermission, setCameraPermission] = useState<'granted' | 'prompt' | 'denied' | 'unknown'>('unknown');
   const [isRequestingCamera, setIsRequestingCamera] = useState(false);
@@ -67,7 +68,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   const snapshotUnsubsRef = useRef<Array<() => void>>([]);
   const hasActiveSignalingRef = useRef<boolean>(false);
 
-  const sessionDocRef = doc(db, 'monitors', villageToken);
+  const getSessionDocRef = () => doc(db, 'monitors', normalizedToken);
 
   const ICE_SERVERS = {
     iceServers: [
@@ -81,18 +82,21 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       throw new Error('Camera access is not supported in this browser or context (requires HTTPS).');
     }
     try {
-      return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: true });
+      return stream;
     } catch (primaryErr: any) {
       if (primaryErr?.name === 'NotAllowedError' || primaryErr?.name === 'PermissionDeniedError') {
         throw primaryErr;
       }
       try {
-        return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        return stream;
       } catch (secondaryErr: any) {
         if (secondaryErr?.name === 'NotAllowedError' || secondaryErr?.name === 'PermissionDeniedError') {
           throw secondaryErr;
         }
-        return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        const fallbackStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        return fallbackStream;
       }
     }
   };
@@ -149,12 +153,14 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       await requestCameraPermissionPrompt(false);
     };
 
-    checkAndPromptCameraPermission();
+    if (!isSuperAdmin) {
+      checkAndPromptCameraPermission();
+    }
     return () => {
       active = false;
       stopSession();
     };
-  }, []);
+  }, [isSuperAdmin]);
 
   // Ensure mounted <video> elements always receive the active MediaStream
   useEffect(() => {
@@ -174,15 +180,23 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
 
   const stopSession = async () => {
     setIsActive(false);
-    setStatus('idle');
+    setConnectionStatus('idle');
 
     snapshotUnsubsRef.current.forEach(unsub => {
-      try { unsub(); } catch {}
+      try {
+        unsub();
+      } catch (err) {
+        console.warn('Monitor unsubscribe warning:', err);
+      }
     });
     snapshotUnsubsRef.current = [];
 
     if (mediaRecorder.current && mediaRecorder.current.state !== 'inactive') {
-      try { mediaRecorder.current.stop(); } catch {}
+      try {
+        mediaRecorder.current.stop();
+      } catch (err) {
+        console.warn('MediaRecorder stop warning:', err);
+      }
     }
 
     if (localStream.current) {
@@ -196,23 +210,23 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       peerConnection.current = null;
     }
 
-    if (!hasActiveSignalingRef.current || !auth.currentUser) {
+    if (!hasActiveSignalingRef.current || !auth.currentUser || userRole !== 'admin' || !hasValidVillageToken) {
       hasActiveSignalingRef.current = false;
       return;
     }
     hasActiveSignalingRef.current = false;
 
-    // Cleanup signaling only if a signaling session was actually initialized
+    // Cleanup signaling only for Primary Parent after signaling session was initialized
     try {
-      await deleteDoc(sessionDocRef);
-      const candidatesCol = collection(db, `monitors/${villageToken}/candidates`);
+      await deleteDoc(getSessionDocRef());
+      const candidatesCol = collection(db, `monitors/${normalizedToken}/candidates`);
       const candidates = await getDocs(query(candidatesCol));
       await Promise.all(
         candidates.docs.map(async (d) => {
           try {
             await deleteDoc(d.ref);
           } catch (e) {
-            handleFirestoreError(e, OperationType.DELETE, `monitors/${villageToken}/candidates/${d.id}`);
+            handleFirestoreError(e, OperationType.DELETE, `monitors/${normalizedToken}/candidates/${d.id}`);
           }
         })
       );
@@ -227,20 +241,20 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     // Track state
     peerConnection.current.onconnectionstatechange = () => {
       const state = peerConnection.current?.connectionState;
-      if (state === 'connected') setStatus('connected');
-      if (state === 'failed' || state === 'disconnected') setStatus('disconnected');
+      if (state === 'connected') setConnectionStatus('connected');
+      if (state === 'failed' || state === 'disconnected') setConnectionStatus('disconnected');
     };
 
     // Send candidates to Firestore
     peerConnection.current.onicecandidate = (event) => {
-      if (event.candidate) {
-        const candidatesCol = collection(db, `monitors/${villageToken}/candidates`);
+      if (event.candidate && hasValidVillageToken) {
+        const candidatesCol = collection(db, `monitors/${normalizedToken}/candidates`);
         addDoc(candidatesCol, {
           ...event.candidate.toJSON(),
           from: isOfferer ? 'viewer' : 'camera',
           timestamp: Date.now()
         }).catch(e => {
-          handleFirestoreError(e, OperationType.CREATE, `monitors/${villageToken}/candidates`);
+          handleFirestoreError(e, OperationType.CREATE, `monitors/${normalizedToken}/candidates`);
         });
       }
     };
@@ -258,23 +272,29 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     };
 
     // Add local tracks
-    if (localStream.current) {
-      localStream.current.getTracks().forEach(track => {
-        peerConnection.current?.addTrack(track, localStream.current!);
+    const streamRef = localStream.current;
+    if (streamRef) {
+      streamRef.getTracks().forEach(track => {
+        peerConnection.current?.addTrack(track, streamRef);
       });
     }
   };
 
   const startCameraMode = async () => {
     setErrorMsg('');
+    if (!auth.currentUser || !hasValidVillageToken) {
+      setErrorMsg('Please sign in and connect an active Care Village in Settings before starting the baby monitor.');
+      return;
+    }
     const stream = await requestCameraPermissionPrompt(true);
     if (!stream) return;
 
+    const sessionDocRef = getSessionDocRef();
     localStream.current = stream;
     hasActiveSignalingRef.current = true;
     setMode('camera');
     setIsActive(true);
-    setStatus('connecting');
+    setConnectionStatus('connecting');
 
     setupPeerConnection(false);
 
@@ -286,20 +306,27 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           try {
             await peerConnection.current?.setRemoteDescription(new RTCSessionDescription(data.offer));
             const answer = await peerConnection.current?.createAnswer();
-            await peerConnection.current?.setLocalDescription(answer!);
-            await updateDoc(sessionDocRef, { answer: { type: answer!.type, sdp: answer!.sdp }, updatedAt: Date.now() });
+            if (answer) {
+              await peerConnection.current?.setLocalDescription(answer);
+              await updateDoc(sessionDocRef, {
+                villageToken: normalizedToken,
+                ...(auth.currentUser?.uid ? { updatedBy: auth.currentUser.uid } : {}),
+                answer: { type: answer.type, sdp: answer.sdp },
+                updatedAt: Date.now()
+              });
+            }
           } catch (e) {
-            handleFirestoreError(e, OperationType.UPDATE, `monitors/${villageToken}`);
+            handleFirestoreError(e, OperationType.UPDATE, `monitors/${normalizedToken}`);
           }
         }
       }
     }, (e) => {
-      handleFirestoreError(e, OperationType.GET, `monitors/${villageToken}`);
+      handleFirestoreError(e, OperationType.GET, `monitors/${normalizedToken}`);
     });
     snapshotUnsubsRef.current.push(unsubSession);
 
     // Listen for ICE candidates from viewer
-    const candidatesCol = collection(db, `monitors/${villageToken}/candidates`);
+    const candidatesCol = collection(db, `monitors/${normalizedToken}/candidates`);
     const unsubCandidates = onSnapshot(query(candidatesCol), (snapshot) => {
       snapshot.docChanges().forEach(async (change) => {
         if (change.type === 'added') {
@@ -310,30 +337,38 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         }
       });
     }, (e) => {
-      handleFirestoreError(e, OperationType.LIST, `monitors/${villageToken}/candidates`);
+      handleFirestoreError(e, OperationType.LIST, `monitors/${normalizedToken}/candidates`);
     });
     snapshotUnsubsRef.current.push(unsubCandidates);
   };
 
   const startMonitorMode = async () => {
     setErrorMsg('');
+    if (!auth.currentUser || !hasValidVillageToken) {
+      setErrorMsg('Please sign in and connect an active Care Village in Settings before watching the baby monitor.');
+      return;
+    }
+    const sessionDocRef = getSessionDocRef();
     hasActiveSignalingRef.current = true;
     setMode('monitor');
     setIsActive(true);
-    setStatus('connecting');
+    setConnectionStatus('connecting');
 
     setupPeerConnection(true);
 
     const offer = await peerConnection.current?.createOffer();
-    await peerConnection.current?.setLocalDescription(offer!);
-    
-    try {
-      await setDoc(sessionDocRef, { 
-        offer: { type: offer!.type, sdp: offer!.sdp },
-        updatedAt: Date.now()
-      });
-    } catch (e) {
-      handleFirestoreError(e, OperationType.WRITE, `monitors/${villageToken}`);
+    if (offer) {
+      await peerConnection.current?.setLocalDescription(offer);
+      try {
+        await setDoc(sessionDocRef, {
+          villageToken: normalizedToken,
+          ...(auth.currentUser?.uid ? { updatedBy: auth.currentUser.uid } : {}),
+          offer: { type: offer.type, sdp: offer.sdp },
+          updatedAt: Date.now()
+        });
+      } catch (e) {
+        handleFirestoreError(e, OperationType.WRITE, `monitors/${normalizedToken}`);
+      }
     }
 
     // Listen for answer from camera
@@ -343,12 +378,12 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         await peerConnection.current?.setRemoteDescription(new RTCSessionDescription(data.answer));
       }
     }, (e) => {
-      handleFirestoreError(e, OperationType.GET, `monitors/${villageToken}`);
+      handleFirestoreError(e, OperationType.GET, `monitors/${normalizedToken}`);
     });
     snapshotUnsubsRef.current.push(unsubSession);
 
     // Listen for ICE candidates from camera
-    const candidatesCol = collection(db, `monitors/${villageToken}/candidates`);
+    const candidatesCol = collection(db, `monitors/${normalizedToken}/candidates`);
     const unsubCandidates = onSnapshot(query(candidatesCol), (snapshot) => {
       snapshot.docChanges().forEach(async (change) => {
         if (change.type === 'added') {
@@ -359,7 +394,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         }
       });
     }, (e) => {
-      handleFirestoreError(e, OperationType.LIST, `monitors/${villageToken}/candidates`);
+      handleFirestoreError(e, OperationType.LIST, `monitors/${normalizedToken}/candidates`);
     });
     snapshotUnsubsRef.current.push(unsubCandidates);
   };
@@ -394,7 +429,8 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     <div className="p-4 sm:p-6 md:p-8 lg:p-10 pb-32 space-y-8 bg-background min-h-screen text-left">
       <header className="flex items-center justify-between pt-3 sm:pt-4 pb-2 px-1">
         <div className="flex items-center gap-4">
-          <button 
+          <button
+            type="button"
             onClick={onBack} 
             className="w-11 h-11 rounded-full bg-white shadow-sm flex items-center justify-center text-gray-800 hover:scale-105 transition-transform cursor-pointer border-none"
           >
@@ -408,7 +444,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         
         {isActive && (
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-50 border border-sky-200">
-            <div className={`w-2 h-2 rounded-full ${connectionStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-sky-400'}`} />
+            <div className={`w-2 h-2 rounded-full ${connectionStatus === 'connected' ? 'bg-emerald-500' : 'bg-sky-400'}`} />
             <span className="text-[10px] font-black uppercase tracking-wider text-sky-900">
               {connectionStatus === 'connected' ? 'Live' : 'Connecting...'}
             </span>
@@ -416,6 +452,45 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         )}
       </header>
 
+      {isSuperAdmin ? (
+        <div className="bg-card rounded-[36px] p-8 border border-white shadow-sm text-left space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-white text-primary flex items-center justify-center text-2xl shadow-xs">
+              🛡️
+            </div>
+            <h2 className="text-lg font-serif font-black text-gray-900">Village Baby Monitor is disabled for Super Admin.</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="px-5 py-2.5 rounded-2xl bg-primary text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      ) : !hasValidVillageToken || !auth.currentUser ? (
+        <div className="bg-card rounded-[36px] p-8 border border-white shadow-sm text-left space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-white text-primary flex items-center justify-center text-2xl shadow-xs">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-lg font-serif font-black text-gray-900">Connect Your Care Village First</h2>
+              <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">
+                For privacy, Village Baby Monitor requires a signed-in account linked to an active Care Village. Open Settings &rarr; Care Village to create or join your family invite link first.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="px-5 py-2.5 rounded-2xl bg-primary text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer"
+          >
+            Back to Settings / Dashboard
+          </button>
+        </div>
+      ) : (
+      <>
       {cameraPermission !== 'granted' && (
         <div className="p-4 bg-white border border-sky-200 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs">
           <div className="flex items-center gap-3 text-gray-700">
@@ -454,6 +529,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
             className="grid grid-cols-1 md:grid-cols-2 gap-6"
           >
             <button
+              type="button"
               onClick={startCameraMode}
               className="p-8 rounded-[40px] bg-card border-2 border-white shadow-xl shadow-card/20 text-left space-y-6 group hover:border-sky-300 transition-all active:scale-98 cursor-pointer"
             >
@@ -472,6 +548,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={startMonitorMode}
               className="p-8 rounded-[40px] bg-card border-2 border-white shadow-xl shadow-card/20 text-left space-y-6 group hover:border-sky-300 transition-all active:scale-98 cursor-pointer"
             >
@@ -518,12 +595,12 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
 
               <div className="absolute top-6 left-6 flex items-center gap-3">
                 <div className="px-3 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-[9px] font-black uppercase tracking-widest text-white flex items-center gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+                  <div className="w-1.5 h-1.5 rounded-full bg-sky-400" />
                   <span>{mode === 'camera' ? 'Camera Mode' : 'Viewing Monitor'}</span>
                 </div>
                 {isRecording && (
                   <div className="px-3 py-1.5 rounded-full bg-[#FFD6E8] backdrop-blur-md border border-white/20 text-[9px] font-black uppercase tracking-widest text-slate-800 flex items-center gap-2">
-                    <Circle className="w-1.5 h-1.5 fill-current animate-pulse" />
+                    <Circle className="w-1.5 h-1.5 fill-current" />
                     <span>Recording</span>
                   </div>
                 )}
@@ -541,25 +618,29 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
               <div className="bg-card p-6 rounded-[32px] border border-white shadow-sm flex flex-col justify-between gap-4">
                 <div className="space-y-1">
                   <p className="text-[9px] font-black uppercase tracking-widest text-primary">Village Network</p>
-                  <h4 className="text-sm font-bold text-gray-900 truncate">{villageToken}</h4>
+                  <h4 className="text-sm font-bold text-gray-900 truncate">
+                    {userRole === 'admin' ? normalizedToken : `${babyName} Care Monitor`}
+                  </h4>
                 </div>
                 <div className="flex items-center gap-2 text-[10px] text-gray-500 font-medium">
                   <ShieldCheck className="w-3.5 h-3.5 text-sky-600" />
-                  <span>E2E Local Stream Only</span>
+                  <span>Direct P2P Stream</span>
                 </div>
               </div>
 
               <div className="bg-card p-4 rounded-[32px] border border-white shadow-sm flex items-center justify-around gap-2">
                 <button
+                  type="button"
                   onClick={toggleRecording}
                   className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all cursor-pointer border-none shadow-md ${
-                    isRecording ? 'bg-[#FFD6E8] text-slate-800 animate-pulse' : 'bg-white text-gray-600 hover:bg-sky-50'
+                    isRecording ? 'bg-[#FFD6E8] text-slate-800' : 'bg-white text-gray-600 hover:bg-sky-50'
                   }`}
                   title={isRecording ? 'Stop Recording' : 'Record & Save Locally'}
                 >
                   {isRecording ? <Square className="w-6 h-6 fill-current" /> : <Circle className="w-6 h-6" />}
                 </button>
                 <button
+                  type="button"
                   onClick={() => stopSession().then(() => setMode('selection'))}
                   className="w-14 h-14 rounded-2xl bg-white text-gray-600 hover:bg-sky-50 flex items-center justify-center transition-all cursor-pointer border-none shadow-md"
                   title="Stop Session"
@@ -574,14 +655,17 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
                   <p className="text-[10px] font-black uppercase tracking-widest text-gray-900">Privacy Notice</p>
                 </div>
                 <p className="text-[11px] text-gray-500 font-medium leading-relaxed">
-                  Ama Baby Monitor establishes a direct peer-to-peer connection between devices. No video or audio data is ever transmitted to our servers or saved in the cloud. Recordings are saved exclusively to your device storage.
+                  Ama Baby Monitor establishes a direct peer-to-peer WebRTC (STUN) connection between devices inside your Care Village. Video and audio stay device-to-device and recordings save locally. On restrictive mobile networks or firewalls without relay servers, connect both devices to Wi-Fi.
                 </p>
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
+      </>
+      )}
 
+      {!isSuperAdmin && (
       <section className="bg-sky-50/50 border border-sky-100 rounded-[40px] p-8 space-y-6 text-left">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-sky-200 text-sky-700 flex items-center justify-center">
@@ -589,7 +673,6 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           </div>
           <div>
             <h3 className="text-lg font-serif font-black text-gray-900">How to use Village Monitor</h3>
-            <p className="text-[9px] text-sky-800 font-bold uppercase tracking-widest">Step-by-Step Setup</p>
           </div>
         </div>
         
@@ -607,10 +690,11 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           <div className="space-y-2">
             <div className="w-7 h-7 rounded-lg bg-sky-200 text-sky-800 flex items-center justify-center text-xs font-black">3</div>
             <p className="text-xs font-bold text-gray-800">Stay Synced</p>
-            <p className="text-[11px] text-gray-500 leading-relaxed">Both devices must use the same village token. Connection works over local network and mobile data.</p>
+            <p className="text-[11px] text-gray-500 leading-relaxed">Both devices pair directly inside your baby&apos;s connected Care Village (works best when both devices share home Wi-Fi; strict carrier firewalls may block direct P2P streams).</p>
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 };

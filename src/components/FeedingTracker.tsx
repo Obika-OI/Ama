@@ -1,11 +1,54 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Droplet, Timer, Play, Pause, RotateCcw, Plus, Calendar, Clock, ChevronLeft, AlertCircle, Info, Check, Trash2, Edit3, Heart, PlusCircle, Award, CheckCircle2, Lock, Flame, Dna, Shield, Search, ChevronRight } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Timer, ChevronLeft, AlertCircle, Info, Check, Heart, PlusCircle, CheckCircle2, Lock, Flame, Dna, Shield, Search, ChevronRight, Edit3 } from 'lucide-react';
 import { CircularProgress } from './CircularProgress';
 import { motion, AnimatePresence } from 'motion/react';
 import { COMMON_INGREDIENTS } from '../constants/babyData';
 import { RICH_FOOD_ARTICLES } from '../constants/richFoodArticles';
-import { MOCK_MEALS, THEME } from '../constants';
-import { Meal } from '../types';
+import { THEME } from '../constants';
+import { createSecureId } from '../utils/ids';
+import {
+  getCmsSection,
+  parseCmsLines,
+  parseCmsParagraphs,
+  resolveCmsPage,
+  type CmsPageOverride,
+} from '../utils/cms';
+import { buildCanonicalUrl, useSEO } from '../utils/seo';
+
+const FOOD_BADGE_CLASS: Record<string, string> = {
+  green: 'bg-primary/10 text-primary border-primary/20',
+  amber: 'bg-gray-100 text-gray-700 border-gray-200',
+  red: 'bg-sky-100 text-gray-800 border-sky-200'
+};
+
+const FOOD_BADGE_LABEL: Record<string, string> = {
+  green: 'Safe to Serve',
+  amber: 'Prepare with Caution',
+  red: 'Avoid Under 12m'
+};
+
+const FOOD_ALERT_CLASS: Record<string, string> = {
+  red: 'bg-sky-50 text-gray-800 border-sky-100',
+  amber: 'bg-gray-50 text-gray-700 border-gray-200',
+  green: 'bg-primary/5 text-primary border-primary/10'
+};
+
+const FOOD_DOT_CLASS: Record<string, string> = {
+  green: 'bg-primary',
+  amber: 'bg-sky-400',
+  red: 'bg-sky-500'
+};
+
+const FOOD_ICON_CLASS: Record<string, string> = {
+  green: 'text-emerald-500',
+  amber: 'text-sky-500',
+  red: 'text-sky-500'
+};
+
+const MEAL_ICON_BY_TYPE: Record<string, string> = {
+  Breakfast: '🥣',
+  Lunch: '🍲'
+};
 
 export const FeedingTracker = ({ 
   fluidMl, 
@@ -21,7 +64,12 @@ export const FeedingTracker = ({
   feedingLogs: propFeedingLogs,
   setFeedingLogs: propSetFeedingLogs,
   userRole = 'admin',
-  initialTab
+  initialTab,
+  onTabChange,
+  isAuthenticated = true,
+  foodSafetyOverride,
+  isSuperAdmin = false,
+  onEditFoodSafety,
 }: { 
   fluidMl: number; 
   fluidTarget: number; 
@@ -37,8 +85,33 @@ export const FeedingTracker = ({
   setFeedingLogs?: React.Dispatch<React.SetStateAction<any[]>>;
   userRole?: string;
   initialTab?: 'today' | 'allergen' | 'guide';
+  onTabChange?: (tab: 'today' | 'allergen' | 'guide') => void;
+  isAuthenticated?: boolean;
+  foodSafetyOverride?: CmsPageOverride;
+  isSuperAdmin?: boolean;
+  onEditFoodSafety?: () => void;
 }) => {
   const [activeTab, setActiveTab] = useState<'today' | 'allergen' | 'guide'>(initialTab || 'today');
+
+  useSEO(
+    activeTab === 'guide'
+      ? {
+          title: 'Food & Allergen Safety Guide | Ama Baby',
+          description:
+            'Search baby-safe food textures, choking cut shapes, washing protocols, and careful 3-day infant allergen timing without signing in.',
+          robots: 'index, follow',
+          ogType: 'article',
+          ogTitle: 'Food & Allergen Safety Guide | Ama Baby',
+          ogDescription:
+            'Open public food safety database for infants and toddlers: safe textures, cut shapes, and Top-9 allergen prep.',
+          canonicalUrl: buildCanonicalUrl('/safety-guides'),
+        }
+      : {
+          title: 'Feeding & Hydration Tracker | Ama Baby',
+          description: 'Log nursing timers, bottles, hydration, and local weaning meals with Ama Baby.',
+          robots: 'noindex, nofollow',
+        }
+  );
 
   useEffect(() => {
     if (initialTab) {
@@ -46,10 +119,17 @@ export const FeedingTracker = ({
     }
   }, [initialTab]);
 
-  const [timer, setTimer] = useState(0);
+  const handleSelectTab = (tab: 'today' | 'allergen' | 'guide') => {
+    if (!isAuthenticated && !isSuperAdmin && tab !== 'guide') {
+      onNavigate('home');
+      return;
+    }
+    setActiveTab(tab);
+    onTabChange?.(tab);
+  };
+
   const [isEditingTarget, setIsEditingTarget] = useState(false);
   const [editTargetValue, setEditTargetValue] = useState(fluidTarget.toString());
-  const [isActive, setIsActive] = useState(false);
 
   // Dedicated breastfeeding Left/Right interactive exclusive timers
   const [leftTimer, setLeftTimer] = useState(0);
@@ -124,8 +204,8 @@ export const FeedingTracker = ({
   };
 
   const handleSaveBottleLog = () => {
-    const amount = parseInt(bottleInput);
-    if (isNaN(amount) || amount <= 0) return;
+    const amount = Number.parseInt(bottleInput, 10);
+    if (Number.isNaN(amount) || amount <= 0) return;
     const now = new Date();
     const newLog = {
       id: `bottle-${Date.now()}`,
@@ -146,6 +226,7 @@ export const FeedingTracker = ({
   };
 
   const handleDeleteFeedingLog = (id: string) => {
+    if (userRole !== 'admin') return;
     setFeedingLogs(feedingLogs.filter(log => log.id !== id));
   };
 
@@ -160,14 +241,6 @@ export const FeedingTracker = ({
   const [guideFilter, setGuideFilter] = useState<'all' | 'green' | 'caution' | 'avoid'>('all');
   const [selectedFood, setSelectedFood] = useState<any | null>(null);
   const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
-
-  useEffect(() => {
-    let interval: any;
-    if (isActive) {
-      interval = setInterval(() => setTimer(t => t + 1), 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isActive]);
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -198,12 +271,18 @@ export const FeedingTracker = ({
 
   const handleSaveAllergen = () => {
     if (!selectedAllergen) return;
+    let nextDay = 0;
+    if (editStatus === 'In Progress') {
+      nextDay = editDay;
+    } else if (editStatus === 'Cleared' || editStatus === '3-Day Log Complete') {
+      nextDay = 3;
+    }
     const updated = (allergenMatrix || []).map(item => {
       if (item.id === selectedAllergen.id) {
         return {
           ...item,
           status: editStatus,
-          day: editStatus === 'In Progress' ? editDay : ((editStatus === 'Cleared' || editStatus === '3-Day Log Complete') ? 3 : 0),
+          day: nextDay,
           notes: editNotes
         };
       }
@@ -250,13 +329,13 @@ export const FeedingTracker = ({
   const todayLoggedMeals = (loggedMeals || []).filter(m => {
     if (!m.date) return false;
     const d = new Date(m.date);
-    return isNaN(d.getTime()) ? m.date === new Date().toLocaleDateString() : isSameDay(d, todayDateObj);
+    return Number.isNaN(d.getTime()) ? m.date === new Date().toLocaleDateString() : isSameDay(d, todayDateObj);
   });
 
   const todayFeedingLogs = (feedingLogs || []).filter(f => {
     if (!f.date) return false;
     const d = new Date(f.date);
-    return isNaN(d.getTime()) ? f.date === new Date().toLocaleDateString() : isSameDay(d, todayDateObj);
+    return Number.isNaN(d.getTime()) ? f.date === new Date().toLocaleDateString() : isSameDay(d, todayDateObj);
   });
 
   // Calculate calories from planned meals, logged solid meals, and bottle/nursing feeds
@@ -276,7 +355,7 @@ export const FeedingTracker = ({
 
   const milkCalories = todayFeedingLogs.reduce((acc, f) => {
     if (f.type === 'Bottle Feed') {
-      const ml = parseFloat(f.amount) || 120;
+      const ml = Number.parseFloat(f.amount) || 120;
       return acc + Math.round(ml * 0.68); // ~68 kcal per 100ml
     } else {
       const totalSec = (f.leftDuration || 0) + (f.rightDuration || 0);
@@ -306,7 +385,7 @@ export const FeedingTracker = ({
 
   const milkProtein = todayFeedingLogs.reduce((acc, f) => {
     if (f.type === 'Bottle Feed') {
-      const ml = parseFloat(f.amount) || 120;
+      const ml = Number.parseFloat(f.amount) || 120;
       return acc + Math.round((ml * 0.014) * 10) / 10;
     } else {
       const totalSec = (f.leftDuration || 0) + (f.rightDuration || 0);
@@ -353,7 +432,29 @@ export const FeedingTracker = ({
   return (
     <div className="p-4 sm:p-6 md:p-8 lg:p-10 pb-32 space-y-8 bg-background min-h-screen">
       <header className="flex justify-between items-center pt-3 sm:pt-4 pb-2 px-1">
-        <h1 className="text-2xl font-serif font-black text-gray-800">Feeding Tracker</h1>
+        <div className="flex items-center gap-3">
+          {!isAuthenticated && !isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('safety-guide')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold border border-gray-200 shadow-xs transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>Safety Hub</span>
+            </button>
+          )}
+          <h1 className="text-2xl font-serif font-black text-gray-800">
+            {(() => {
+              if (activeTab === 'guide' && foodSafetyOverride?.heroTitle) {
+                return foodSafetyOverride.heroTitle;
+              }
+              if (!isAuthenticated && !isSuperAdmin && activeTab === 'guide') {
+                return 'Food & Allergen Safety Guide';
+              }
+              return 'Feeding Tracker';
+            })()}
+          </h1>
+        </div>
         <div className="w-11 h-11 rounded-full bg-card shadow-sm border border-white flex items-center justify-center">
           <Timer className="w-5 h-5 text-gray-500" />
           
@@ -363,7 +464,8 @@ export const FeedingTracker = ({
       {/* Segmented Sub-tabs */}
       <div className="bg-white/50 backdrop-blur-md p-1.5 rounded-[24px] flex w-full border border-white/20 shadow-sm">
         <button 
-          onClick={() => setActiveTab('today')}
+          type="button"
+          onClick={() => handleSelectTab('today')}
           className={`flex-1 py-3 text-[10px] font-black uppercase tracking-widest rounded-2xl transition-all cursor-pointer ${
             activeTab === 'today' ? 'bg-primary text-white shadow-sm' : 'text-gray-500 hover:text-gray-800'
           }`}
@@ -371,7 +473,8 @@ export const FeedingTracker = ({
           Plan
         </button>
         <button 
-          onClick={() => setActiveTab('allergen')}
+          type="button"
+          onClick={() => handleSelectTab('allergen')}
           className={`flex-1 py-3 text-[10px] font-black uppercase tracking-widest rounded-2xl transition-all cursor-pointer ${
             activeTab === 'allergen' ? 'bg-primary text-white shadow-sm' : 'text-gray-500 hover:text-gray-800'
           }`}
@@ -379,7 +482,8 @@ export const FeedingTracker = ({
           Allergens
         </button>
         <button 
-          onClick={() => setActiveTab('guide')}
+          type="button"
+          onClick={() => handleSelectTab('guide')}
           className={`flex-1 py-3 text-[10px] font-black uppercase tracking-widest rounded-2xl transition-all cursor-pointer ${
             activeTab === 'guide' ? 'bg-primary text-white shadow-sm' : 'text-gray-500 hover:text-gray-800'
           }`}
@@ -417,6 +521,7 @@ export const FeedingTracker = ({
                     <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none">Left Breast</span>
                     <span className="text-3xl font-mono font-bold text-gray-800 leading-none">{formatTime(leftTimer)}</span>
                     <button
+                      type="button"
                       onClick={() => {
                         if (isLeftActive) {
                           setIsLeftActive(false);
@@ -436,6 +541,7 @@ export const FeedingTracker = ({
                     <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none">Right Breast</span>
                     <span className="text-3xl font-mono font-bold text-gray-800 leading-none">{formatTime(rightTimer)}</span>
                     <button
+                      type="button"
                       onClick={() => {
                         if (isRightActive) {
                           setIsRightActive(false);
@@ -455,12 +561,14 @@ export const FeedingTracker = ({
                 {(leftTimer > 0 || rightTimer > 0) && (
                   <div className="flex gap-2">
                     <button
+                      type="button"
                       onClick={handleSaveNursingSession}
                       className="flex-1 bg-primary text-white py-3 rounded-2xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none shadow-md shadow-primary/10"
                     >
                       ✓ Save Session
                     </button>
                     <button
+                      type="button"
                       onClick={() => {
                         setLeftTimer(0);
                         setRightTimer(0);
@@ -493,6 +601,7 @@ export const FeedingTracker = ({
                     <div className="flex gap-1 bg-white p-1 rounded-xl border border-solid border-gray-100">
                       {(['Pumped', 'Formula'] as const).map(type => (
                         <button
+                          type="button"
                           key={type}
                           onClick={() => setBottleType(type)}
                           className={`flex-1 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider border-none cursor-pointer transition-all ${bottleType === type ? 'bg-primary text-white' : 'bg-transparent text-gray-400'}`}
@@ -517,8 +626,9 @@ export const FeedingTracker = ({
                 </div>
 
                 <button
+                  type="button"
                   onClick={handleSaveBottleLog}
-                  disabled={!bottleInput || parseInt(bottleInput) <= 0}
+                  disabled={!bottleInput || Number.parseInt(bottleInput, 10) <= 0}
                   className="w-full bg-primary hover:bg-primary/90 disabled:bg-gray-100 disabled:text-gray-400 text-white py-3.5 rounded-2xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none shadow-md shadow-primary/10 transition-all"
                 >
                   Log Feed (+ Fluid intake)
@@ -532,6 +642,7 @@ export const FeedingTracker = ({
                 <h2 className="text-xl font-serif font-black text-gray-800">Fluid Intake</h2>
                 {!isEditingTarget ? (
                   <button 
+                    type="button"
                     onClick={() => {
                       setEditTargetValue(fluidTarget.toString());
                       setIsEditingTarget(true);
@@ -547,12 +658,12 @@ export const FeedingTracker = ({
                       value={editTargetValue} 
                       onChange={e => setEditTargetValue(e.target.value)} 
                       className="w-16 bg-gray-50 rounded-lg px-2 py-1 text-xs font-bold text-center border-none"
-                      autoFocus
                     />
                     <button 
+                      type="button"
                       onClick={() => {
-                        const val = parseInt(editTargetValue);
-                        if (!isNaN(val) && val > 0) onSetTarget(val);
+                        const val = Number.parseInt(editTargetValue, 10);
+                        if (!Number.isNaN(val) && val > 0) onSetTarget(val);
                         setIsEditingTarget(false);
                       }}
                       className="text-[10px] font-black text-gray-800 bg-primary px-2 py-1 rounded-lg uppercase tracking-widest"
@@ -583,6 +694,7 @@ export const FeedingTracker = ({
     </div>
                 
                 <button 
+                  type="button"
                   onClick={() => onAddFluid?.(50)}
                   className="w-full bg-primary text-white py-5 rounded-[32px] font-black uppercase tracking-widest shadow-xl shadow-primary/20 flex items-center justify-center gap-3 active:scale-95 transition-all cursor-pointer"
                 >
@@ -660,6 +772,7 @@ export const FeedingTracker = ({
               <div className="flex justify-between items-center px-2">
                 <h2 className="text-lg font-bold text-gray-800">Daily Menu</h2>
                 <button 
+                  type="button"
                   onClick={() => onNavigate('journal', { tab: 'weekly' })}
                   className="text-[10px] font-black text-primary uppercase tracking-widest bg-primary/10 px-3 py-1 rounded-full cursor-pointer hover:bg-primary/20 transition-colors"
                 >
@@ -672,7 +785,7 @@ export const FeedingTracker = ({
                   <div key={scheduled.id} className="bg-card p-4 rounded-2xl shadow-sm border border-white flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 bg-white/50 rounded-2xl flex items-center justify-center text-2xl">
-                        {scheduled.type === 'Breakfast' ? '🥣' : scheduled.type === 'Lunch' ? '🍲' : '🍽️'}
+                        {MEAL_ICON_BY_TYPE[scheduled.type] || '🍽️'}
                         
     </div>
                       <div>
@@ -683,6 +796,7 @@ export const FeedingTracker = ({
                       
     </div>
                     <button 
+                      type="button"
                       onClick={() => {
                         const isCompleting = !scheduled.completed;
                         const updated = scheduledMeals.map(m => m.id === scheduled.id ? { ...m, completed: !m.completed } : m);
@@ -751,7 +865,7 @@ export const FeedingTracker = ({
                     if (!isToday) return;
                   }
                   combinedItems.push({
-                    id: m.id || Math.random().toString(),
+                    id: m.id || createSecureId('meal-item'),
                     kind: 'solid',
                     type: 'Solid Meal',
                     title: m.mealName || m.title || 'Logged Meal',
@@ -765,12 +879,11 @@ export const FeedingTracker = ({
                   });
                 });
 
-                // Sort newest first
-                combinedItems.sort((a, b) => {
+                const sortedItems = [...combinedItems].sort((a, b) => {
                   return (b.date + b.timestamp).localeCompare(a.date + a.timestamp);
                 });
 
-                if (combinedItems.length === 0) {
+                if (sortedItems.length === 0) {
                   return (
                     <div className="p-6 bg-card rounded-3xl border border-dashed border-gray-200 text-center">
                       <p className="text-xs text-gray-400 font-medium">No feeding sessions or meals logged yet today.</p>
@@ -781,7 +894,7 @@ export const FeedingTracker = ({
 
                 return (
                   <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                    {combinedItems.map(item => (
+                    {sortedItems.map(item => (
                       <div key={item.id} className="bg-card p-4 rounded-2xl border border-solid border-gray-100 shadow-xs flex justify-between items-center hover:border-gray-200 transition-all">
                         <div className="flex items-center gap-3">
                           <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-xl shrink-0 ${item.iconBg}`}>
@@ -794,8 +907,9 @@ export const FeedingTracker = ({
                           </div>
                         </div>
 
-                        {item.isDeletable && (
+                        {item.isDeletable && userRole === 'admin' && (
                           <button
+                            type="button"
                             onClick={() => handleDeleteFeedingLog(item.id)}
                             className="w-7 h-7 rounded-full bg-gray-50 hover:bg-sky-50 text-gray-400 hover:text-gray-700 flex items-center justify-center border-none cursor-pointer transition-colors"
                             title="Delete log"
@@ -859,20 +973,33 @@ export const FeedingTracker = ({
                   'Suspected Reaction': 'bg-sky-50 text-gray-800 border-sky-200'
                 }[allergen.status as string] || 'bg-white';
 
+                let statusLabel = allergen.status;
+                if (allergen.status === 'In Progress') {
+                  statusLabel = `Day ${allergen.day}/3`;
+                } else if (isCompletedLog) {
+                  statusLabel = '3-Day Log Complete';
+                }
+
+                let badgeTone = 'bg-gray-100 text-gray-500';
+                if (isCompletedLog) {
+                  badgeTone = 'bg-primary/10 text-primary';
+                } else if (allergen.status === 'In Progress') {
+                  badgeTone = 'bg-primary/15 text-primary';
+                } else if (allergen.status === 'Suspected Reaction') {
+                  badgeTone = 'bg-sky-100 text-gray-800';
+                }
+
                 return (
                   <button 
+                    type="button"
                     key={allergen.id}
                     onClick={() => handleOpenAllergenModal(allergen)}
                     className={`p-5 rounded-[32px] border text-left space-y-3 shadow-md shadow-gray-100/30 flex flex-col justify-between min-h-[140px] cursor-pointer hover:scale-[1.02] transition-transform ${statusColors}`}
                   >
                     <div className="flex justify-between items-start w-full">
                       <span className="text-3xl">{getAllergenEmoji(allergen.name)}</span>
-                      <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${
-                        isCompletedLog ? 'bg-primary/10 text-primary' :
-                        allergen.status === 'In Progress' ? 'bg-primary/15 text-primary' :
-                        allergen.status === 'Suspected Reaction' ? 'bg-sky-100 text-gray-800' : 'bg-gray-100 text-gray-500'
-                      }`}>
-                        {allergen.status === 'In Progress' ? `Day ${allergen.day}/3` : isCompletedLog ? '3-Day Log Complete' : allergen.status}
+                      <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${badgeTone}`}>
+                        {statusLabel}
                       </span>
                     </div>
                     <div className="space-y-1">
@@ -916,6 +1043,7 @@ export const FeedingTracker = ({
                   {/* Back Navigation Header */}
                   <div className="flex justify-between items-center pb-2 border-b border-gray-100">
                     <button
+                      type="button"
                       onClick={() => setSelectedFood(null)}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs cursor-pointer border-none transition-all"
                     >
@@ -930,12 +1058,8 @@ export const FeedingTracker = ({
                   {/* Food Article Title Section */}
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                        selectedFood.color === 'green' ? 'bg-primary/10 text-primary border-primary/20' :
-                        selectedFood.color === 'amber' ? 'bg-gray-100 text-gray-700 border-gray-200' : 'bg-sky-100 text-gray-800 border-sky-200'
-                      }`}>
-                        {selectedFood.color === 'green' ? 'Safe to Serve' :
-                         selectedFood.color === 'amber' ? 'Prepare with Caution' : 'Avoid Under 12m'}
+                      <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${FOOD_BADGE_CLASS[selectedFood.color] || FOOD_BADGE_CLASS.red}`}>
+                        {FOOD_BADGE_LABEL[selectedFood.color] || 'Avoid Under 12m'}
                       </span>
                       <span className="text-2xl">{selectedFood.icon}</span>
                     </div>
@@ -948,10 +1072,7 @@ export const FeedingTracker = ({
                   </div>
 
                   {/* Warning Callout block */}
-                  <div className={`p-5 rounded-2xl text-xs font-semibold leading-relaxed border ${
-                    selectedFood.color === 'red' ? 'bg-sky-50 text-gray-800 border-sky-100' :
-                    selectedFood.color === 'amber' ? 'bg-gray-50 text-gray-700 border-gray-200' : 'bg-primary/5 text-primary border-primary/10'
-                  }`}>
+                  <div className={`p-5 rounded-2xl text-xs font-semibold leading-relaxed border ${FOOD_ALERT_CLASS[selectedFood.color] || FOOD_ALERT_CLASS.green}`}>
                     {selectedFood.warning}
                   </div>
 
@@ -1013,8 +1134,8 @@ export const FeedingTracker = ({
                       <span>Important Loving Safety Checklist for Mothers</span>
                     </h3>
                     <ul className="space-y-2.5 text-xs text-gray-600 leading-relaxed">
-                      {article.safetyChecklist.map((item, index) => (
-                        <li key={index} className="flex items-start gap-2 text-left">
+                      {article.safetyChecklist.map((item) => (
+                        <li key={item} className="flex items-start gap-2 text-left">
                           <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                           <span>{item}</span>
                         </li>
@@ -1028,8 +1149,8 @@ export const FeedingTracker = ({
                       Common Questions Mothers Ask
                     </h2>
                     <div className="space-y-4">
-                      {article.faqs.map((faq, index) => (
-                        <div key={index} className="bg-white p-5 rounded-2xl border border-gray-100 space-y-1.5">
+                      {article.faqs.map((faq) => (
+                        <div key={faq.q} className="bg-white p-5 rounded-2xl border border-gray-100 space-y-1.5">
                           <h4 className="font-bold text-gray-800 text-sm flex items-start gap-1.5">
                             <span className="text-primary text-xs shrink-0 mt-0.5">Q.</span>
                             <span>{faq.q}</span>
@@ -1052,6 +1173,7 @@ export const FeedingTracker = ({
 
                   {/* Bottom Back Button */}
                   <button 
+                    type="button"
                     onClick={() => {
                       setSelectedFood(null);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1063,7 +1185,31 @@ export const FeedingTracker = ({
                 </div>
               );
             })()
-            : (
+            : (() => {
+              const resolvedFoodSafety = resolveCmsPage('food-safety', foodSafetyOverride);
+              const hubBanner = getCmsSection(resolvedFoodSafety, 'safety-hub-banner');
+              const alertsHeader = getCmsSection(resolvedFoodSafety, 'alerts-header');
+              const foodAlerts = [
+                { id: 'alert-choking', badgeColor: 'bg-sky-50 text-sky-700 border-sky-200', sec: getCmsSection(resolvedFoodSafety, 'alert-choking') },
+                { id: 'alert-honey', badgeColor: 'bg-sky-50 text-sky-700 border-sky-200', sec: getCmsSection(resolvedFoodSafety, 'alert-honey') },
+                { id: 'alert-dairy', badgeColor: 'bg-sky-50 text-sky-800 border-sky-200', sec: getCmsSection(resolvedFoodSafety, 'alert-dairy') },
+                { id: 'alert-allergens', badgeColor: 'bg-emerald-50 text-emerald-800 border-emerald-200', sec: getCmsSection(resolvedFoodSafety, 'alert-allergens') },
+                { id: 'alert-storage', badgeColor: 'bg-sky-50 text-sky-800 border-sky-200', sec: getCmsSection(resolvedFoodSafety, 'alert-storage') },
+              ].map((item) => {
+                const paras = parseCmsParagraphs(item.sec.body);
+                const summary = paras[0] || '';
+                const inDepth = parseCmsLines(paras.slice(1).join('\n'));
+                return {
+                  id: item.id,
+                  title: item.sec.heading,
+                  badge: item.sec.tag || '',
+                  badgeColor: item.badgeColor,
+                  summary,
+                  inDepth,
+                };
+              });
+
+              return (
               /* Ingredient Index List & Filter View */
               <>
                 {/* Safety Hub Banner Link */}
@@ -1071,13 +1217,13 @@ export const FeedingTracker = ({
                   <div className="space-y-1 max-w-xl">
                     <div className="flex items-center gap-2">
                       <Shield className="w-5 h-5 text-sky-200" />
-                      <span className="text-[10px] font-black uppercase tracking-widest text-sky-200">Emergency & Prevention</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-sky-200">{hubBanner.tag}</span>
                     </div>
                     <h3 className="text-lg sm:text-xl font-serif font-black">
-                      Infant Safety Hub: First Aid & Emergency Guidelines
+                      {hubBanner.heading}
                     </h3>
-                    <p className="text-xs text-sky-100 opacity-95 leading-relaxed">
-                      Instant location-aware emergency numbers, pediatric care navigation, 4-step infant choking airway support guide, safe sleep checklist, and home babyproofing.
+                    <p className="text-xs text-sky-100 opacity-95 leading-relaxed whitespace-pre-line">
+                      {hubBanner.body}
                     </p>
                   </div>
                   <button
@@ -1085,7 +1231,7 @@ export const FeedingTracker = ({
                     onClick={() => onNavigate('safety-guide')}
                     className="px-5 py-3 bg-white text-sky-700 rounded-2xl font-black text-xs uppercase tracking-wider hover:bg-sky-50 transition-all shadow-sm flex items-center gap-2 shrink-0 cursor-pointer border-none"
                   >
-                    <span>Open Safety Hub</span>
+                    <span>{resolvedFoodSafety.primaryCtaText}</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -1095,84 +1241,16 @@ export const FeedingTracker = ({
                   <div className="flex items-center justify-between px-1">
                     <div>
                       <h3 className="text-base font-serif font-black text-gray-900">
-                        Infant Feeding Safety Alerts & Practical Advice
+                        {alertsHeader.heading}
                       </h3>
-                      <p className="text-xs text-gray-500 font-medium">
-                        Essential nutritional precautions and safe food preparation practices for infants 0 to 12+ months.
+                      <p className="text-xs text-gray-500 font-medium whitespace-pre-line">
+                        {alertsHeader.body}
                       </p>
                     </div>
                   </div>
 
                   {/* 5 Alert & Advice Cards */}
-                  {[
-                    {
-                      id: 'alert-choking',
-                      title: 'Choking Prevention & Food Texture Rules',
-                      badge: 'High Importance',
-                      badgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
-                      summary: 'Whole round foods, hard vegetables, and slippery solids can block infant airways. Proper cutting and softening prevent choking.',
-                      inDepth: [
-                        'Always slice round foods (grapes, cherry tomatoes, large berries) lengthwise into quarters before offering.',
-                        'Steam or boil hard vegetables (carrots, squash, sweet potatoes) until they yield effortlessly when pressed between thumb and forefinger.',
-                        'Never offer whole nuts, seeds, raw carrot coins, popcorn, or thick spoonfuls of nut butter to children under four.',
-                        'Thin out thick seed pastes and nut butters with warm water, breast milk, or formula to create a smooth, runny puree.',
-                        'Always supervise feedings closely while the infant is seated upright in a supported chair; never feed while crawling, reclining, or running.'
-                      ]
-                    },
-                    {
-                      id: 'alert-honey',
-                      title: 'Honey Precaution (Avoid Under 12 Months)',
-                      badge: 'Strict Avoidance',
-                      badgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
-                      summary: 'Raw honey, baked honey, and unpasteurized syrups can contain naturally occurring spores that immature infant digestion is not ready for before 12 months.',
-                      inDepth: [
-                        'Honey may contain dormant bacterial spores that older digestive tracts handle easily, whereas an infant’s developing gut cannot safely process them.',
-                        'Watch for constipation, unusual drowsiness, weak feeding, or reduced muscle tone after accidental exposure and seek prompt pediatric evaluation.',
-                        'Baking or boiling honey in porridges or baked goods does NOT reliably remove these heat-resistant spores.',
-                        'Wait until after baby’s first birthday before introducing any honey or foods prepared with honey.'
-                      ]
-                    },
-                    {
-                      id: 'alert-dairy',
-                      title: 'Whole Cow’s Milk & Kidney Solute Load',
-                      badge: 'Age-Appropriate Caution',
-                      badgeColor: 'bg-sky-50 text-sky-800 border-sky-200',
-                      summary: 'Whole cow’s milk should not replace breast milk or formula before age one because its mineral concentration strains infant kidneys.',
-                      inDepth: [
-                        'Whole cow’s milk contains high concentrations of protein and minerals that place an unnecessary filtering load on developing infant kidneys.',
-                        'It lacks sufficient iron, and excessive consumption can cause microscopic intestinal bleeding and iron-deficiency anemia.',
-                        'Small amounts of whole cow’s milk or plain whole-milk yogurt used in cooking or mashing foods after 6 months are acceptable, but breast milk or iron-fortified formula must remain the primary milk drink until 12 months.',
-                        'After 12 months, pasteurized whole cow’s milk may be introduced gradually as part of a varied solid diet.'
-                      ]
-                    },
-                    {
-                      id: 'alert-allergens',
-                      title: 'Top Allergen Introduction Protocol',
-                      badge: 'Safe Weaning Routine',
-                      badgeColor: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-                      summary: 'Introduce potential allergens (peanut, egg, fish, sesame, soy, dairy, wheat) early starting around 6 months, one food at a time.',
-                      inDepth: [
-                        'Evidence shows that early, routine allergen introduction between 6 and 12 months helps build immune tolerance and lowers lifetime allergy risk.',
-                        'Introduce one allergen at a time in small quantities (e.g., 1/4 teaspoon of smooth peanut powder mixed into cereal or well-cooked mashed egg).',
-                        'Offer allergen tastings in the morning when baby is well-rested, alert, and healthy. Avoid first tastings at night or when the infant has a fever.',
-                        'Wait 2 to 3 days before introducing another new high-priority food, observing for hives, swelling around lips or eyes, persistent vomiting, or breathing changes.',
-                        'Once an allergen is tolerated, keep it regularly in baby’s weekly diet to maintain tolerance.'
-                      ]
-                    },
-                    {
-                      id: 'alert-storage',
-                      title: 'Safe Storage of Local Dry Grains & Tom Brown Weaning Flours',
-                      badge: 'Resourceful Kitchen Safety',
-                      badgeColor: 'bg-sky-50 text-sky-800 border-sky-200',
-                      summary: 'Dry roasting grains halts spoilage and eliminates moisture, allowing dry weaning flour to be safely stored without refrigeration.',
-                      inDepth: [
-                        'Roasting local grains (millet, sorghum, yellow corn, and soybeans) prior to milling drives off residual moisture and naturally deters weevils and molds.',
-                        'Store milled weaning flours in clean, completely dry, airtight glass or food-grade containers in a cool pantry away from floor moisture.',
-                        'Always scoop flour with a clean, dry spoon to avoid introducing moisture that could cause mold growth.',
-                        'Prepare fresh porridge portions per meal. Do not leave warm, cooked porridge standing at room temperature for more than 2 hours. Discard unconsumed porridge left in the feeding bowl.'
-                      ]
-                    }
-                  ].map(alert => {
+                  {foodAlerts.map(alert => {
                     const isExpanded = expandedAlertId === alert.id;
                     return (
                       <div
@@ -1196,18 +1274,18 @@ export const FeedingTracker = ({
                           </button>
                         </div>
 
-                        <p className="text-xs text-gray-600 leading-relaxed font-medium">
+                        <p className="text-xs text-gray-600 leading-relaxed font-medium whitespace-pre-line">
                           {alert.summary}
                         </p>
 
-                        {isExpanded && (
+                        {isExpanded && alert.inDepth.length > 0 && (
                           <div className="pt-2 border-t border-gray-100 space-y-2 bg-slate-50/70 p-4 rounded-2xl">
                             <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
                               Detailed Preparation & Care Guidance
                             </span>
                             <ul className="space-y-1.5 text-xs text-slate-700 leading-relaxed list-disc pl-4">
-                              {alert.inDepth.map((point, idx) => (
-                                <li key={idx} className="pl-1">
+                              {alert.inDepth.map((point) => (
+                                <li key={point} className="pl-1">
                                   {point}
                                 </li>
                               ))}
@@ -1220,17 +1298,44 @@ export const FeedingTracker = ({
                 </div>
 
                 {/* Section Header for Single-Ingredient Safety Index */}
-                <div className="pt-4 border-t border-gray-100 space-y-1 text-left">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-primary">
-                    Safety-Aware Ingredient Index
-                  </span>
-                  <h3 className="text-base font-serif font-black text-gray-900">
-                    Food Safety & Preparation Directory
-                  </h3>
-                  <p className="text-xs text-gray-500 font-medium">
-                    Filter by safety rating or search any ingredient for step-by-step preparation, texture rules, and nutrition facts.
-                  </p>
+                <div className="pt-4 border-t border-gray-100 flex flex-wrap items-start justify-between gap-3 text-left">
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-primary">
+                      {resolvedFoodSafety.badge}
+                    </span>
+                    <h3 className="text-base font-serif font-black text-gray-900">
+                      {resolvedFoodSafety.heroTitle}
+                    </h3>
+                    <p className="text-xs text-gray-500 font-medium whitespace-pre-line">
+                      {resolvedFoodSafety.heroSubtitle}
+                    </p>
+                  </div>
+                  {isSuperAdmin && onEditFoodSafety && (
+                    <button
+                      type="button"
+                      onClick={onEditFoodSafety}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold border-none cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-teal-400" />
+                      <span>Edit Guide</span>
+                    </button>
+                  )}
                 </div>
+
+                {(resolvedFoodSafety.extraSections.length > 0 || resolvedFoodSafety.footerNotice) && (
+                  <div className="space-y-3 text-left">
+                    {resolvedFoodSafety.extraSections.map((sec) => (
+                      <div key={`${sec.heading}-${sec.body.slice(0, 24)}`} className="bg-white rounded-2xl border border-gray-100 p-4 shadow-xs space-y-1.5">
+                        {sec.tag && <span className="text-[10px] font-black uppercase tracking-wider text-primary block">{sec.tag}</span>}
+                        <h4 className="font-bold text-gray-900 text-sm">{sec.heading}</h4>
+                        <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">{sec.body}</p>
+                      </div>
+                    ))}
+                    {resolvedFoodSafety.footerNotice && (
+                      <p className="text-[11px] text-gray-500 font-medium px-1">{resolvedFoodSafety.footerNotice}</p>
+                    )}
+                  </div>
+                )}
 
                 {/* Search and Filters */}
                 <div className="space-y-3">
@@ -1248,6 +1353,7 @@ export const FeedingTracker = ({
                   {/* Segmented traffic-light filters */}
                   <div className="flex gap-1.5 overflow-x-auto py-1">
                     <button 
+                      type="button"
                       onClick={() => setGuideFilter('all')}
                       className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider whitespace-nowrap cursor-pointer transition-all ${
                         guideFilter === 'all' ? 'bg-primary text-white' : 'bg-white text-gray-500 border border-gray-100'
@@ -1256,6 +1362,7 @@ export const FeedingTracker = ({
                       All
                     </button>
                     <button 
+                      type="button"
                       onClick={() => setGuideFilter('green')}
                       className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider whitespace-nowrap cursor-pointer transition-all ${
                         guideFilter === 'green' ? 'bg-primary text-white' : 'bg-primary/5 text-primary border border-primary/20'
@@ -1264,6 +1371,7 @@ export const FeedingTracker = ({
                       Safe
                     </button>
                     <button 
+                      type="button"
                       onClick={() => setGuideFilter('caution')}
                       className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider whitespace-nowrap cursor-pointer transition-all ${
                         guideFilter === 'caution' ? 'bg-primary text-white shadow-md' : 'bg-slate-100 text-slate-700 border border-slate-200'
@@ -1272,6 +1380,7 @@ export const FeedingTracker = ({
                       Caution
                     </button>
                     <button 
+                      type="button"
                       onClick={() => setGuideFilter('avoid')}
                       className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider whitespace-nowrap cursor-pointer transition-all ${
                         guideFilter === 'avoid' ? 'bg-sky-600 text-white shadow-md' : 'bg-sky-50 text-sky-700 border border-sky-100'
@@ -1296,10 +1405,7 @@ export const FeedingTracker = ({
                       <div className="flex justify-between items-start">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
-                            <span className={`w-3 h-3 rounded-full ${
-                              food.color === 'green' ? 'bg-primary' :
-                              food.color === 'amber' ? 'bg-sky-400' : 'bg-sky-500'
-                            }`} />
+                            <span className={`w-3 h-3 rounded-full ${FOOD_DOT_CLASS[food.color] || FOOD_DOT_CLASS.red}`} />
                             <h4 className="font-serif font-black text-gray-900 text-base">{food.name}</h4>
                           </div>
                           <span className="text-[10px] font-black uppercase tracking-widest text-primary bg-primary/5 px-2 py-0.5 rounded-full">
@@ -1307,6 +1413,7 @@ export const FeedingTracker = ({
                           </span>
                         </div>
                         <button
+                          type="button"
                           onClick={() => setSelectedFood(food)}
                           className="px-4 py-2 bg-gray-900 hover:bg-gray-800 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer border-none shadow-sm flex items-center gap-2"
                         >
@@ -1317,10 +1424,7 @@ export const FeedingTracker = ({
 
                       <div className="space-y-3 bg-white/50 p-4 rounded-2xl border border-white/60">
                         <div className="flex items-start gap-2">
-                          <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${
-                            food.color === 'green' ? 'text-emerald-500' :
-                            food.color === 'amber' ? 'text-sky-500' : 'text-sky-500'
-                          }`} />
+                          <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${FOOD_ICON_CLASS[food.color] || FOOD_ICON_CLASS.red}`} />
                           <div>
                             <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Key Safety Alert</p>
                             <p className="text-xs text-gray-700 font-bold leading-relaxed">{food.warning}</p>
@@ -1341,7 +1445,8 @@ export const FeedingTracker = ({
                   ))}
                 </div>
               </>
-            )}
+              );
+            })()}
           </motion.div>
         )}
       </AnimatePresence>
@@ -1364,12 +1469,13 @@ export const FeedingTracker = ({
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-2">Introduction Status</label>
+                  <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-2">Introduction Status</p>
                   <div className="grid grid-cols-2 gap-2">
                     {['Not Introduced', 'In Progress', '3-Day Log Complete', 'Suspected Reaction'].map(status => {
                       const isActive = editStatus === status || (status === '3-Day Log Complete' && editStatus === 'Cleared');
                       return (
                         <button 
+                          type="button"
                           key={status}
                           onClick={() => setEditStatus(status)}
                           className={`py-2.5 px-3 rounded-2xl text-[10px] font-bold uppercase tracking-wider border cursor-pointer transition-all ${
@@ -1387,10 +1493,11 @@ export const FeedingTracker = ({
 
                 {editStatus === 'In Progress' && (
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-2">Exposure Day Count</label>
+                    <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-2">Exposure Day Count</p>
                     <div className="flex gap-2">
                       {[1, 2, 3].map(day => (
                         <button 
+                          type="button"
                           key={day}
                           onClick={() => setEditDay(day)}
                           className={`flex-1 py-3 rounded-2xl font-bold text-xs cursor-pointer transition-all ${
@@ -1405,8 +1512,9 @@ export const FeedingTracker = ({
                 )}
 
                 <div>
-                  <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1.5">Introduce Observations / Notes</label>
+                  <label htmlFor="allergen-edit-notes" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1.5">Introduce Observations / Notes</label>
                   <textarea 
+                    id="allergen-edit-notes"
                     value={editNotes} 
                     onChange={e => setEditNotes(e.target.value)}
                     placeholder="Log any small details, mild skin rashes, tummy notes, or completed observation days..."
@@ -1420,7 +1528,7 @@ export const FeedingTracker = ({
                     <p className="text-[9px] font-black text-gray-800 uppercase tracking-widest">Suspected Reaction Log History</p>
                     <div className="space-y-1.5 max-h-20 overflow-y-auto">
                       {loggedMeals.filter(m => m.allergyReaction).map((m, idx) => (
-                        <div key={idx} className="text-[10px] font-bold text-gray-700 bg-white/50 p-1.5 rounded border border-sky-100 flex justify-between">
+                        <div key={`${m.title}-${m.logTime || m.time}-${idx}`} className="text-[10px] font-bold text-gray-700 bg-white/50 p-1.5 rounded border border-sky-100 flex justify-between">
                           <span>{m.title}</span>
                           <span>{m.logTime || m.time}</span>
                         </div>
@@ -1432,12 +1540,14 @@ export const FeedingTracker = ({
 
               <div className="flex gap-2 pt-2">
                 <button 
+                  type="button"
                   onClick={() => setSelectedAllergen(null)} 
                   className="flex-1 py-3.5 rounded-2xl bg-gray-100 text-gray-600 font-bold text-xs uppercase tracking-widest cursor-pointer hover:bg-gray-200"
                 >
                   Cancel
                 </button>
                 <button 
+                  type="button"
                   onClick={handleSaveAllergen} 
                   className="flex-1 py-3.5 rounded-2xl bg-primary text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-primary/20 cursor-pointer"
                 >

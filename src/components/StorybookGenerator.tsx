@@ -5,6 +5,7 @@ import { BookOpen, X, Printer, Loader2 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import ReactMarkdown from 'react-markdown';
+import { apiFetch } from '../utils/apiClient';
 
 export interface StorybookGeneratorProps {
   diaryEntries: any[];
@@ -36,7 +37,7 @@ export const StorybookGenerator: React.FC<StorybookGeneratorProps> = ({
     setIsOpen(true);
     
     try {
-      const response = await fetch("/api/ai/storybook", {
+      const response = await apiFetch("/api/ai/storybook", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
@@ -82,6 +83,7 @@ export const StorybookGenerator: React.FC<StorybookGeneratorProps> = ({
   return (
     <>
       <button 
+        type="button"
         onClick={generateStory}
         className="w-full bg-primary hover:bg-primary/90 text-white p-4 rounded-3xl font-black shadow-lg shadow-primary/20 flex items-center justify-between group active:scale-95 transition-all cursor-pointer border-none"
       >
@@ -118,11 +120,11 @@ export const StorybookGenerator: React.FC<StorybookGeneratorProps> = ({
                 </div>
                 <div className="flex items-center gap-2">
                   {!isGenerating && story && (
-                    <button onClick={handlePrint} className="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-xs text-gray-600 hover:text-primary transition-colors cursor-pointer border-none">
+                    <button type="button" onClick={handlePrint} className="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-xs text-gray-600 hover:text-primary transition-colors cursor-pointer border-none">
                       <Printer className="w-5 h-5" />
                     </button>
                   )}
-                  <button onClick={() => setIsOpen(false)} className="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-xs text-gray-400 hover:text-gray-600 transition-colors cursor-pointer border-none">
+                  <button type="button" onClick={() => setIsOpen(false)} className="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-xs text-gray-400 hover:text-gray-600 transition-colors cursor-pointer border-none">
                     <X className="w-5 h-5" />
                   </button>
                 </div>
@@ -135,14 +137,9 @@ export const StorybookGenerator: React.FC<StorybookGeneratorProps> = ({
                     <p className="text-sm font-bold text-gray-500">Weaving memories into magic...</p>
                   </div>
                 ) : (
-                  <>
                     <div id="storybook-content" className="prose max-w-none text-gray-700 bg-white p-4 rounded-xl">
                        <ReactMarkdown>{story}</ReactMarkdown>
                     </div>
-                    <div className="p-3 bg-primary/5 rounded-2xl border border-primary/10 text-[10px] text-gray-600">
-                      ℹ️ <strong>AI Accuracy Disclaimer:</strong> Generated stories and summaries are created by artificial intelligence for creative and keepsake purposes only.
-                    </div>
-                  </>
                 )}
               </div>
             </motion.div>

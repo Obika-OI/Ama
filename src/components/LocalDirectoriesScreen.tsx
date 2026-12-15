@@ -18,13 +18,15 @@ import {
   Loader2,
   RefreshCw,
   CheckCircle2,
-  Calendar,
   Users,
   MessageSquare
 } from 'lucide-react';
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
 import { BabyNameDatabaseScreen } from './BabyNameDatabaseScreen';
-import { useSEO } from '../utils/seo';
+import { buildCanonicalUrl, useSEO } from '../utils/seo';
+import { safeExternalUrl } from '../utils/helpers';
+import { apiFetch } from '../utils/apiClient';
+import { loadGoogleMapsScript } from '../utils/googleMaps';
 
 export interface VerifiedDirectoryPlace {
   id: string;
@@ -57,6 +59,7 @@ interface LocalDirectoriesScreenProps {
   scheduledActivities?: any[];
   setScheduledActivities?: React.Dispatch<React.SetStateAction<any[]>>;
   onOpenAuthModal?: () => void;
+  isSuperAdmin?: boolean;
 }
 
 const DIRECTORY_CATEGORIES = [
@@ -110,32 +113,6 @@ const DIRECTORY_CATEGORIES = [
   }
 ];
 
-const loadGoogleMapsScript = (apiKey: string): Promise<void> => {
-  return new Promise((resolve, reject) => {
-    if (typeof window !== 'undefined' && (window as any).google?.maps) {
-      resolve();
-      return;
-    }
-    const existingScript = document.getElementById('google-maps-js-sdk');
-    if (existingScript) {
-      if ((window as any).google?.maps) {
-        resolve();
-      } else {
-        existingScript.addEventListener('load', () => resolve());
-        existingScript.addEventListener('error', (e) => reject(e));
-      }
-      return;
-    }
-    const script = document.createElement('script');
-    script.id = 'google-maps-js-sdk';
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places`;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = (e) => reject(e);
-    document.head.appendChild(script);
-  });
-};
 
 const InteractiveGoogleMap: React.FC<{
   apiKey: string;
@@ -181,7 +158,7 @@ const InteractiveGoogleMap: React.FC<{
     if (!isScriptLoaded || !mapContainerRef.current || mapInstanceRef.current) return;
     try {
       const google = (window as any).google;
-      if (google && google.maps) {
+      if (google?.maps) {
         mapInstanceRef.current = new google.maps.Map(mapContainerRef.current, {
           center,
           zoom: 13,
@@ -194,22 +171,26 @@ const InteractiveGoogleMap: React.FC<{
     }
   }, [isScriptLoaded, center]);
 
-  // Center Pan
   useEffect(() => {
     if (mapInstanceRef.current && center) {
       try {
         mapInstanceRef.current.panTo(center);
-      } catch {}
+      } catch (err) {
+        console.warn('Directory map pan warning:', err);
+      }
     }
   }, [center.lat, center.lng]);
 
-  // Markers
   useEffect(() => {
     if (!mapInstanceRef.current || !(window as any).google?.maps) return;
     const google = (window as any).google;
 
     markersRef.current.forEach(m => {
-      try { m.setMap(null); } catch {}
+      try {
+        m.setMap(null);
+      } catch (err) {
+        console.warn('Marker cleanup warning:', err);
+      }
     });
     markersRef.current = [];
 
@@ -235,7 +216,9 @@ const InteractiveGoogleMap: React.FC<{
         });
 
         markersRef.current.push(marker);
-      } catch {}
+      } catch (err) {
+        console.warn('Directory marker creation warning:', err);
+      }
     });
   }, [places, selectedPlace, pinColor, onSelectPlace]);
 
@@ -266,9 +249,11 @@ const InteractiveGoogleMap: React.FC<{
           if (cancelled) return;
           onLoadingChange(false);
           if (status === google.maps.places.PlacesServiceStatus.OK && Array.isArray(results)) {
+            const extractCoord = (coord: unknown): number =>
+              typeof coord === 'function' ? (coord as () => number)() : Number(coord);
             const mapped: VerifiedDirectoryPlace[] = results.map((p, index) => {
-              const lat = typeof p.geometry?.location?.lat === 'function' ? p.geometry.location.lat() : Number(p.geometry?.location?.lat);
-              const lng = typeof p.geometry?.location?.lng === 'function' ? p.geometry.location.lng() : Number(p.geometry?.location?.lng);
+              const lat = extractCoord(p.geometry?.location?.lat);
+              const lng = extractCoord(p.geometry?.location?.lng);
               return {
                 id: p.place_id || `place-${index}-${lat}`,
                 name: p.name || 'Healthcare Facility',
@@ -304,7 +289,7 @@ const InteractiveGoogleMap: React.FC<{
         style={{ border: 0 }}
         loading="lazy"
         allowFullScreen
-        src={`https://www.google.com/maps/embed/v1/search?key=${apiKey}&q=${query}&center=${center.lat},${center.lng}&zoom=13`}
+        src={`https://maps.google.com/maps?q=${query}&ll=${center.lat},${center.lng}&z=13&output=embed`}
       />
     );
   }
@@ -317,12 +302,13 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
   onNavigate,
   parentName = 'Parent',
   initialTab = 'hospitals',
-  onOpenAuthModal
+  onOpenAuthModal,
+  isSuperAdmin = false
 }) => {
   useSEO({
     title: 'Local Healthcare, Hospital, Lactation & Baby Name Directories | Ama Baby',
     description: 'Map-grounded AI searchable directory for local healthcare providers, maternity hospitals, lactation consultants, pediatric clinics, and our global baby name directory.',
-    canonicalUrl: 'https://amababycare.com/#directories'
+    canonicalUrl: buildCanonicalUrl('/directories')
   });
 
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
@@ -331,7 +317,9 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
     try {
       const saved = localStorage.getItem('ama_global_location');
       if (saved) return JSON.parse(saved);
-    } catch {}
+    } catch (err) {
+      console.warn('Failed reading ama_global_location:', err);
+    }
     return POPULAR_GLOBAL_LOCATIONS[0];
   });
 
@@ -368,7 +356,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
     ) => {
       setIsLoadingGrounding(true);
       try {
-        const res = await fetch('/api/directories/search', {
+        const res = await apiFetch('/api/directories/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -393,17 +381,22 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
 
           setPlacesList(prev => {
             if (prev.length > 0) return prev;
-            return places.map((gp: GroundedMapLink, index: number) => ({
-              id: gp.placeId || `grounded-place-${index}-${loc.lat}`,
-              name: gp.title,
-              address: loc.name,
-              lat: loc.lat + (index === 0 ? 0 : index === 1 ? 0.005 : -0.005),
-              lng: loc.lng + (index === 0 ? 0 : index === 1 ? 0.005 : -0.005),
-              rating: 4.8,
-              userRatingCount: 38,
-              googleMapsURI: gp.uri,
-              category
-            }));
+            return places.map((gp: GroundedMapLink, index: number) => {
+              let offset = -0.005;
+              if (index === 0) offset = 0;
+              else if (index === 1) offset = 0.005;
+              return {
+                id: gp.placeId || `grounded-place-${index}-${loc.lat}`,
+                name: gp.title,
+                address: loc.name,
+                lat: loc.lat + offset,
+                lng: loc.lng + offset,
+                rating: 4.8,
+                userRatingCount: 38,
+                googleMapsURI: gp.uri,
+                category
+              };
+            });
           });
         }
       } catch (err) {
@@ -464,6 +457,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-6 rounded-[36px] border border-white shadow-lg shadow-card/20">
         <div className="flex items-start sm:items-center gap-4">
           <button
+            type="button"
             onClick={onBack}
             className="w-10 h-10 rounded-2xl bg-white hover:bg-gray-50 flex items-center justify-center text-gray-700 shadow-xs border border-gray-100 cursor-pointer shrink-0"
             title="Back"
@@ -471,27 +465,20 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
             <ChevronLeft className="w-5 h-5" />
           </button>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                Google Maps Grounded Directory
-              </span>
-              <span className="text-[10px] font-bold text-gray-600 bg-white px-2.5 py-0.5 rounded-full border border-gray-100 flex items-center gap-1">
-                <MapPin className="w-3 h-3 text-primary" />
-                <span>{currentLoc.name}</span>
-              </span>
-            </div>
+            <span className="text-[10px] font-bold text-gray-600 bg-white px-2.5 py-0.5 rounded-full border border-gray-100 inline-flex items-center gap-1">
+              <MapPin className="w-3 h-3 text-primary" />
+              <span>{currentLoc.name}</span>
+            </span>
             <h1 className="text-2xl sm:text-3xl font-serif font-black text-gray-900 mt-1">
-              Local Care & Baby Name Directories
+              Local Care &amp; Baby Name Directories
             </h1>
-            <p className="text-xs text-gray-600 font-medium mt-0.5">
-              Map-grounded searchable database for local healthcare providers, hospitals, lactation specialists, and our baby name directory.
-            </p>
           </div>
         </div>
 
         {/* Location Controls */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
+            type="button"
             onClick={handleUseMyGpsLocation}
             disabled={isLocatingGps}
             className="px-3.5 py-2.5 rounded-2xl bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs"
@@ -501,6 +488,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => setIsPickerOpen(true)}
             className="px-4 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-primary/20 border-none cursor-pointer transition-all"
           >
@@ -517,6 +505,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
           return (
             <button
               key={cat.id}
+              type="button"
               onClick={() => {
                 setActiveTab(cat.id);
                 setAppliedQuery('');
@@ -594,6 +583,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
             embedded={true}
             initialSearchQuery={appliedQuery}
             onOpenAuthModal={onOpenAuthModal}
+            isSuperAdmin={isSuperAdmin}
           />
         </div>
       ) : (
@@ -709,30 +699,36 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
                   </div>
 
                   {/* Action Links */}
-                  <div className="flex flex-wrap items-center gap-2 pt-2">
-                    {selectedPlace.googleMapsURI && (
-                      <a
-                        href={selectedPlace.googleMapsURI}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex-1 py-2.5 px-3 rounded-xl bg-primary text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 no-underline shadow-xs"
-                      >
-                        <span>Open in Google Maps</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                    {selectedPlace.website && (
-                      <a
-                        href={selectedPlace.website}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold flex items-center gap-1.5 no-underline"
-                      >
-                        <Globe className="w-3.5 h-3.5" />
-                        <span>Website</span>
-                      </a>
-                    )}
-                  </div>
+                  {(() => {
+                    const safeMapsUri = safeExternalUrl(selectedPlace.googleMapsURI);
+                    const safeWebsite = safeExternalUrl(selectedPlace.website);
+                    return (
+                      <div className="flex flex-wrap items-center gap-2 pt-2">
+                        {safeMapsUri && (
+                          <a
+                            href={safeMapsUri}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 py-2.5 px-3 rounded-xl bg-primary text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 no-underline shadow-xs"
+                          >
+                            <span>Open in Google Maps</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                        {safeWebsite && (
+                          <a
+                            href={safeWebsite}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold flex items-center gap-1.5 no-underline"
+                          >
+                            <Globe className="w-3.5 h-3.5" />
+                            <span>Website</span>
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="bg-white rounded-[28px] p-5 border border-gray-100 text-center text-xs text-gray-500">
@@ -754,6 +750,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
                   placesList.map(place => (
                     <button
                       key={place.id}
+                      type="button"
                       onClick={() => setSelectedPlace(place)}
                       className={`w-full p-3 rounded-2xl text-left border transition-all cursor-pointer flex items-center justify-between gap-2 ${
                         selectedPlace?.id === place.id
@@ -805,6 +802,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
               </div>
 
               <button
+                type="button"
                 onClick={() => fetchServerMapsGrounding(currentLoc, activeTab, appliedQuery)}
                 disabled={isLoadingGrounding}
                 className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center gap-1.5 border-none cursor-pointer self-start sm:self-center"
@@ -843,30 +841,34 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
                       Google Maps Grounding Sources ({groundedMapLinks.length})
                     </h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {groundedMapLinks.map((link, idx) => (
-                        <a
-                          key={idx}
-                          href={link.uri}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="p-3.5 rounded-2xl bg-card/40 hover:bg-card/70 border border-white flex flex-col justify-between gap-2 no-underline transition-all group shadow-2xs"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-xs font-black text-gray-900 group-hover:text-primary">
-                              📍 {link.title}
+                      {groundedMapLinks.map((link) => {
+                        const safeUri = safeExternalUrl(link.uri);
+                        if (!safeUri) return null;
+                        return (
+                          <a
+                            key={link.placeId || safeUri}
+                            href={safeUri}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-3.5 rounded-2xl bg-card/40 hover:bg-card/70 border border-white flex flex-col justify-between gap-2 no-underline transition-all group shadow-2xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-black text-gray-900 group-hover:text-primary">
+                                📍 {link.title}
+                              </span>
+                              <ExternalLink className="w-3.5 h-3.5 text-primary shrink-0" />
+                            </div>
+                            {link.reviewSnippets && link.reviewSnippets.length > 0 && (
+                              <p className="text-[11px] text-gray-700 italic line-clamp-2">
+                                “{link.reviewSnippets[0]}”
+                              </p>
+                            )}
+                            <span className="text-[10px] font-bold text-primary underline">
+                              View on Google Maps →
                             </span>
-                            <ExternalLink className="w-3.5 h-3.5 text-primary shrink-0" />
-                          </div>
-                          {link.reviewSnippets && link.reviewSnippets.length > 0 && (
-                            <p className="text-[11px] text-gray-700 italic line-clamp-2">
-                              “{link.reviewSnippets[0]}”
-                            </p>
-                          )}
-                          <span className="text-[10px] font-bold text-primary underline">
-                            View on Google Maps →
-                          </span>
-                        </a>
-                      ))}
+                          </a>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

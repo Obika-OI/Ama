@@ -1,64 +1,71 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { 
-  Home, Utensils, BookOpen, Calendar, Plus, Timer, ChevronRight, Star, AlertCircle,
-  Droplet, PlusCircle, Search, Clock, ChevronLeft, Heart, MapPin, Trophy, Bell,
-  CheckCircle2, Flame, Compass, RefreshCw, Award, Shield, Info, Printer, ShoppingBag,
-  Trash2, FileText, Edit3, Copy, RotateCcw, ChevronDown, LogOut, QrCode, Wifi, WifiOff,
-  Link, X, Settings, Lock, Crown, ShieldAlert, EyeOff, UserCheck, ShieldCheck, FileCode,
-  Dna, Activity as ActivityIcon, Users, Check, HelpCircle, Mic, Mail, User
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  Home, Utensils, BookOpen, Calendar, Link, Lock,
+  Activity as ActivityIcon, Mail, User
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { MOCK_MEALS, THEME, MOCK_ACTIVITIES, MOCK_REMINDERS, DEFAULT_REMINDERS, QUEST_POOL } from './constants';
+import { MOCK_MEALS } from './constants';
 import { Meal, Activity, Reminder, PRNDoseLog, PRNSchedule } from './types';
-import { TEETH_LIST, LOCAL_REGIONS_DATABASE, COMMON_INGREDIENTS, DEFAULT_VACCINE_SCHEDULE, DEFAULT_WHO_CDC_VACCINE_SCHEDULE, sanitizeVaccineSchedule } from './constants/babyData';
-import { formatCost, getIngredientImage, calculateBabyAge, drawThreeRandomQuests, encryptString, decryptString, encryptPayload, decryptPayload, processCloudData } from './utils/helpers';
-import { getDueRemindersNow, playSynthesizedChime, evaluatePRNSafety } from './utils/scheduleEngine';
+import { DEFAULT_VACCINE_SCHEDULE, sanitizeVaccineSchedule } from './constants/babyData';
+import { calculateBabyAge, drawThreeRandomQuests, encryptString, decryptString, processCloudData, encodeBase64Utf8, decodeBase64Utf8 } from './utils/helpers';
+import { apiFetch, setInMemoryAdminToken } from './utils/apiClient';
+import { getDueRemindersNow, parseToMinutes, playSynthesizedChime } from './utils/scheduleEngine';
 import { ActiveAlarmModal } from './components/ActiveAlarmModal';
 import { VoiceAssistant } from './components/VoiceAssistant';
-import { StorybookGenerator } from './components/StorybookGenerator';
-import { DiaperAnalyzer } from './components/DiaperAnalyzer';
-import { MemorySlideshow } from './components/MemorySlideshow';
 import { LegalConsentModal } from './components/LegalConsentModal';
 import { AppUserGuide } from './components/AppUserGuide';
 import { LegalTermsScreen } from './components/LegalTermsScreen';
 import { LandingPage } from './components/LandingPage';
 import { AiMealPlanner } from './components/AiMealPlanner';
-import { BabyCryAnalyzer } from './components/BabyCryAnalyzer';
 import { AuthModal } from './components/AuthModal';
 import { BabyMonitor } from './components/BabyMonitor';
 import { Dashboard } from './components/Dashboard';
 import { RecipeLibrary, RecipeDetail, AddRecipeScreen } from './components/RecipeLibrary';
 import { FeedingTracker } from './components/FeedingTracker';
-import { ActivityTracker } from './components/ActivityTracker';
-import { Journal } from './components/Journal';
-import { ActivitiesScreen } from './components/ActivitiesScreen';
 import { RemindersScreen } from './components/RemindersScreen';
 import { NotificationsScreen } from './components/NotificationsScreen';
-import { SettingsScreen } from './components/SettingsScreen';
 import { BlogScreen } from './components/BlogScreen';
 import { BlogArticleDetail } from './components/BlogArticleDetail';
 import { AboutScreen } from './components/AboutScreen';
 import { ContactScreen } from './components/ContactScreen';
-import { CommunitySupportScreen } from './components/CommunitySupportScreen';
-import { LocalDirectoriesScreen } from './components/LocalDirectoriesScreen';
-import { BabyNameDatabaseScreen } from './components/BabyNameDatabaseScreen';
 import { SafetyGuideScreen } from './components/SafetyGuideScreen';
-import { MotherCareScreen } from './components/MotherCareScreen';
+import { SuperAdminStudio } from './components/SuperAdminStudio';
+import { InlinePageEditor } from './components/InlinePageEditor';
+import { InlineBlogEditor } from './components/InlineBlogEditor';
+import {
+  authenticateSuperAdminWithFirebase,
+  blogArticleToCmsRecord,
+  cmsArticleToBlogArticle,
+  fetchPublicCmsContent,
+  fetchSuperAdminStatus,
+  mergeBlogArticles,
+  CMS_PAGE_LABELS,
+  type CmsArticleRecord,
+  type CmsPageId,
+  type CmsPageOverride,
+} from './utils/cms';
 import { BLOG_ARTICLES, BlogArticle } from './constants/blogArticles';
 import { BabyProfile } from './types';
-import confetti from 'canvas-confetti';
+
+import { ActivityTracker } from './components/ActivityTracker';
+import { Journal } from './components/Journal';
+import { ActivitiesScreen } from './components/ActivitiesScreen';
+import { SettingsScreen } from './components/SettingsScreen';
+import { CommunitySupportScreen } from './components/CommunitySupportScreen';
+import { LocalDirectoriesScreen } from './components/LocalDirectoriesScreen';
+import { MotherCareScreen } from './components/MotherCareScreen';
 import { deleteUser } from 'firebase/auth';
-import { deleteDoc } from 'firebase/firestore';
 import {
-  auth, db, googleProvider, EmailAuthProvider, signInWithPopup, signOut, onAuthStateChanged,
-  signInAnonymously, linkWithPopup, linkWithCredential, createUserWithEmailAndPassword,
-  signInWithEmailAndPassword, sendEmailVerification, updateProfile,
-  doc, setDoc, getDoc, onSnapshot, FirebaseUser, model,
+  auth, db, googleProvider, firebaseProjectId, signInWithPopup, signOut, onAuthStateChanged,
+  createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, updateProfile,
+  doc, setDoc, updateDoc, getDoc, deleteDoc, onSnapshot, collection, query, where, getDocs, FirebaseUser,
   handleFirestoreError, OperationType
 } from './firebase';
+import { createSecureId } from './utils/ids';
 import {
   parseVillageInviteFromUrl,
   extractVillageInviteFromInput,
+  clearVillageInviteFromUrl,
   getStoredVillageToken,
   ensureVillageToken,
   clearStoredVillageConnection,
@@ -80,24 +87,302 @@ import {
   saveVillageLocalCache,
   loadVillageLocalCache,
   generateNewVillageToken,
+  listUserVillages,
+  buildUserVillageIndex,
+  type UserVillageIndexEntry,
   type VillageConnectionEntry,
   type VillageLocalCacheSnapshot,
   type VillageMemberRecord,
   type VillageRole
 } from './utils/villageSync';
 
+const ROLE_TOAST_LABELS: Record<VillageRole, string> = {
+  admin: 'Parent',
+  nanny: 'Caregiver',
+  family: 'Family',
+};
+
+const resolveInviteRoleFromInputs = (
+  parsed: ReturnType<typeof extractVillageInviteFromInput>,
+  urlInvite: ReturnType<typeof parseVillageInviteFromUrl>,
+  rawInput: string
+): VillageRole | null => {
+  if (parsed.role) return parsed.role;
+  if (parsed.villageToken && urlInvite.villageToken === parsed.villageToken) return urlInvite.role;
+  if (!rawInput.trim()) return urlInvite.role;
+  return null;
+};
+
 export default function App() {
   // Subscriptions and paywalls disabled — all features open to families
   const isPremium = true;
   const setIsSubscriptionModalOpen = (_open: boolean) => {};
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [dismissedGuestPrompt, setDismissedGuestPrompt] = useState(() => sessionStorage.getItem('ama_dismissed_guest_prompt') === 'true');
+  const [superAdminToken, setSuperAdminToken] = useState<string | null>(() => {
+    try {
+      localStorage.removeItem('ama_admin_token');
+      const stored = sessionStorage.getItem('ama_admin_token');
+      return stored && stored.startsWith('adm.') ? stored : null;
+    } catch {
+      return null;
+    }
+  });
+  const [serverAdminStatus, setServerAdminStatus] = useState<{
+    isSuperAdmin: boolean;
+    isVerifiedFirebaseSuperAdmin: boolean;
+  }>({ isSuperAdmin: false, isVerifiedFirebaseSuperAdmin: false });
   const [appToast, setAppToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const isSuperAdminRef = useRef<boolean>(false);
+
+  const updateSuperAdminToken = useCallback((token: string | null) => {
+    setSuperAdminToken(token);
+    setInMemoryAdminToken(token);
+    try {
+      localStorage.removeItem('ama_admin_token');
+      if (token) {
+        sessionStorage.setItem('ama_admin_token', token);
+      } else {
+        sessionStorage.removeItem('ama_admin_token');
+      }
+    } catch {
+      // safe storage
+    }
+  }, []);
 
   const showAppToast = (message: string, type: 'success' | 'error' = 'success') => {
     setAppToast({ type, message });
     setTimeout(() => setAppToast(null), 5000);
   };
+
+  const [cmsArticles, setCmsArticles] = useState<CmsArticleRecord[]>([]);
+  const [cmsPages, setCmsPages] = useState<Partial<Record<CmsPageId, CmsPageOverride>>>({});
+  const [editingCmsPageId, setEditingCmsPageId] = useState<CmsPageId | null>(null);
+  const [blogEditorOpen, setBlogEditorOpen] = useState(false);
+  const [articleToEdit, setArticleToEdit] = useState<CmsArticleRecord | null>(null);
+
+  const reloadCmsContent = useCallback(async () => {
+    const content = await fetchPublicCmsContent();
+    setCmsArticles(content.articles);
+    setCmsPages(content.pages);
+  }, []);
+
+  useEffect(() => {
+    void reloadCmsContent();
+  }, [reloadCmsContent]);
+
+  const refreshAdminStatus = useCallback(async () => {
+    try {
+      let tokenToVerify: string | null = superAdminToken;
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        try {
+          await auth.currentUser.reload();
+          setCurrentUser(auth.currentUser);
+        } catch {
+          // Ignore reload error when offline
+        }
+        const fbToken = await auth.currentUser.getIdToken(true).catch(() => null);
+        if (fbToken) {
+          const fbStatus = await fetchSuperAdminStatus(fbToken);
+          if (fbStatus.isSuperAdmin) {
+            setServerAdminStatus({
+              isSuperAdmin: true,
+              isVerifiedFirebaseSuperAdmin: fbStatus.isVerifiedFirebaseSuperAdmin,
+            });
+            return;
+          }
+        }
+      }
+      if (tokenToVerify) {
+        const admStatus = await fetchSuperAdminStatus(tokenToVerify);
+        setServerAdminStatus({
+          isSuperAdmin: admStatus.isSuperAdmin,
+          isVerifiedFirebaseSuperAdmin: admStatus.isVerifiedFirebaseSuperAdmin,
+        });
+        return;
+      }
+      setServerAdminStatus({ isSuperAdmin: false, isVerifiedFirebaseSuperAdmin: false });
+    } catch {
+      // Preserve existing status if offline
+    }
+  }, [superAdminToken]);
+
+  // Auto-refresh verification state when user returns to tab after clicking email verification link
+  useEffect(() => {
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!auth.currentUser || auth.currentUser.isAnonymous) return;
+      if (!auth.currentUser.emailVerified || (serverAdminStatus.isSuperAdmin && !serverAdminStatus.isVerifiedFirebaseSuperAdmin)) {
+        void refreshAdminStatus();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [refreshAdminStatus, serverAdminStatus.isSuperAdmin, serverAdminStatus.isVerifiedFirebaseSuperAdmin]);
+
+  // Check saved admin session validity on mount
+  useEffect(() => {
+    const stored = sessionStorage.getItem('ama_admin_token');
+    if (stored && stored.startsWith('adm.')) {
+      setInMemoryAdminToken(stored);
+      fetchSuperAdminStatus(stored)
+        .then((status) => {
+          if (status.sessionValid) {
+            updateSuperAdminToken(stored);
+            setServerAdminStatus({
+              isSuperAdmin: true,
+              isVerifiedFirebaseSuperAdmin: status.isVerifiedFirebaseSuperAdmin,
+            });
+            if (!auth.currentUser) {
+              setCurrentUser({
+                uid: 'super-admin',
+                displayName: 'Super Admin',
+                emailVerified: true,
+                isAnonymous: false,
+              } as any);
+            }
+          } else {
+            updateSuperAdminToken(null);
+            setServerAdminStatus({ isSuperAdmin: false, isVerifiedFirebaseSuperAdmin: false });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [updateSuperAdminToken]);
+
+  const withShortTimeout = <T,>(promise: Promise<T>, ms = 4000): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout')), ms);
+      promise.then(
+        (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        }
+      );
+    });
+
+  const handleSaveCmsPage = async (
+    pageId: CmsPageId,
+    pageData: Omit<CmsPageOverride, 'updatedAt' | 'updatedBy'>
+  ): Promise<boolean> => {
+    const res = await apiFetch(`/api/admin/pages/${pageId}`, {
+      method: 'PUT',
+      body: JSON.stringify(pageData),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error || `Unable to save "${CMS_PAGE_LABELS[pageId]}" (HTTP ${res.status}).`;
+      showAppToast(msg, 'error');
+      throw new Error(msg);
+    }
+    if (data.pages) {
+      setCmsPages(data.pages);
+    } else if (data.page) {
+      setCmsPages((prev) => ({ ...prev, [pageId]: data.page }));
+    }
+    try {
+      await withShortTimeout(setDoc(doc(db, 'cms_pages', pageId), data.page, { merge: true }), 4000);
+    } catch {
+      // Express persistence remains active even if Firestore rules block browser writes
+    }
+    await reloadCmsContent();
+    showAppToast(`"${CMS_PAGE_LABELS[pageId]}" published live!`, 'success');
+    return true;
+  };
+
+  const handleResetCmsPage = async (pageId: CmsPageId): Promise<boolean> => {
+    const res = await apiFetch(`/api/admin/pages/${pageId}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error || `Unable to reset "${CMS_PAGE_LABELS[pageId]}" (HTTP ${res.status}).`;
+      showAppToast(msg, 'error');
+      throw new Error(msg);
+    }
+    if (data.pages) {
+      setCmsPages(data.pages);
+    } else {
+      setCmsPages((prev) => {
+        const next = { ...prev };
+        delete next[pageId];
+        return next;
+      });
+    }
+    try {
+      await withShortTimeout(deleteDoc(doc(db, 'cms_pages', pageId)), 4000);
+    } catch {
+      // offline safe
+    }
+    await reloadCmsContent();
+    showAppToast(`"${CMS_PAGE_LABELS[pageId]}" reset to default editorial text.`, 'success');
+    return true;
+  };
+
+  const handleSaveBlogArticle = async (articleData: Partial<CmsArticleRecord>): Promise<boolean> => {
+    const res = await apiFetch('/api/admin/articles', {
+      method: 'POST',
+      body: JSON.stringify(articleData),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error || `Unable to save article (HTTP ${res.status}).`;
+      showAppToast(msg, 'error');
+      throw new Error(msg);
+    }
+    if (Array.isArray(data.articles)) {
+      setCmsArticles(data.articles.filter((a: CmsArticleRecord) => a.status === 'published'));
+    }
+    if (data.article && selectedBlogArticle && (selectedBlogArticle.id === data.article.id || selectedBlogArticle.slug === data.article.slug)) {
+      setSelectedBlogArticle(cmsArticleToBlogArticle(data.article));
+    }
+    try {
+      if (data.article?.id) {
+        await withShortTimeout(setDoc(doc(db, 'cms_articles', data.article.id), data.article, { merge: true }), 4000);
+      }
+    } catch {
+      // offline safe
+    }
+    await reloadCmsContent();
+    showAppToast('Article saved & published live!', 'success');
+    return true;
+  };
+
+  const handleDeleteBlogArticle = async (articleId: string): Promise<boolean> => {
+    const res = await apiFetch(`/api/admin/articles/${encodeURIComponent(articleId)}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error || `Unable to delete article (HTTP ${res.status}).`;
+      showAppToast(msg, 'error');
+      throw new Error(msg);
+    }
+    if (Array.isArray(data.articles)) {
+      setCmsArticles(data.articles.filter((a: CmsArticleRecord) => a.status === 'published'));
+    }
+    try {
+      await withShortTimeout(deleteDoc(doc(db, 'cms_articles', articleId)), 4000);
+    } catch {
+      // offline safe
+    }
+    await reloadCmsContent();
+    showAppToast('Article removed.', 'success');
+    return true;
+  };
+
+  const mergedBlogArticles = useMemo(
+    () => mergeBlogArticles(BLOG_ARTICLES, cmsArticles),
+    [cmsArticles]
+  );
+
+  const mergedBlogArticlesRef = useRef<BlogArticle[]>(mergedBlogArticles);
+  useEffect(() => {
+    mergedBlogArticlesRef.current = mergedBlogArticles;
+  }, [mergedBlogArticles]);
 
   const [selectedBlogArticle, setSelectedBlogArticle] = useState<BlogArticle | null>(() => {
     const hash = window.location.hash;
@@ -114,6 +399,20 @@ export default function App() {
     return BLOG_ARTICLES[0];
   });
 
+  useEffect(() => {
+    const hash = window.location.hash;
+    const searchParams = new URLSearchParams(window.location.search);
+    const pathname = window.location.pathname;
+    let articleSlug = searchParams.get('article') || (hash.startsWith('#article=') ? hash.replace('#article=', '') : null);
+    if (!articleSlug && (pathname.startsWith('/blog/') || pathname.startsWith('/articles/'))) {
+      articleSlug = pathname.split('/')[2] || null;
+    }
+    if (articleSlug) {
+      const found = mergedBlogArticles.find((a) => a.slug === articleSlug || a.id === articleSlug);
+      if (found) setSelectedBlogArticle(found);
+    }
+  }, [mergedBlogArticles]);
+
   const [activeScreen, setActiveScreen] = useState(() => {
     const hash = window.location.hash.toLowerCase();
     const pathname = window.location.pathname.toLowerCase();
@@ -121,6 +420,16 @@ export default function App() {
     const screenParam = (searchParams.get('screen') || searchParams.get('tab') || '').toLowerCase();
     const articleSlug = searchParams.get('article') || (hash.startsWith('#article=') ? hash.replace('#article=', '') : null);
 
+    if (
+      hash === '#admin' ||
+      hash === '#admin-studio' ||
+      screenParam === 'admin' ||
+      screenParam === 'admin-studio' ||
+      pathname === '/admin' ||
+      pathname === '/admin-studio'
+    ) {
+      return 'admin-studio';
+    }
     if (articleSlug || pathname.startsWith('/blog/') || pathname.startsWith('/articles/')) {
       return 'blog-article';
     }
@@ -140,6 +449,13 @@ export default function App() {
       pathname === '/guide' || pathname === '/manual' || pathname === '/user-manual'
     ) {
       return 'user-guide';
+    }
+    if (
+      hash === '#safety-guide' ||
+      screenParam === 'safety-guide' ||
+      pathname === '/safety-guide'
+    ) {
+      return 'safety-guide';
     }
     if (
       hash === '#safety' || hash === '#safety-guides' ||
@@ -163,30 +479,33 @@ export default function App() {
     if (hash === '#baby-names' || screenParam === 'baby-names' || pathname === '/baby-names') {
       return 'baby-names';
     }
+    const hasSavedAdminSession = (() => {
+      try {
+        return Boolean(sessionStorage.getItem('ama_admin_token')?.startsWith('adm.'));
+      } catch {
+        return false;
+      }
+    })();
     const initialInvite = parseVillageInviteFromUrl();
-    if (initialInvite.villageToken) {
+    if (initialInvite.villageToken && initialInvite.role && !hasSavedAdminSession) {
       try {
         localStorage.setItem('ama_village_sync_token', initialInvite.villageToken);
-        if (initialInvite.role) {
-          localStorage.setItem('ama_pending_village_role', initialInvite.role);
-          localStorage.setItem('userRole', initialInvite.role);
+        if (initialInvite.ownerId) {
+          localStorage.setItem('ama_village_owner_id', initialInvite.ownerId);
         }
-      } catch {}
-      return 'home';
-    }
-    if (
-      hash === '#granny-mode' || hash === '#elder-mode' || hash === '#family-mode' || hash === '#grandma-mode' ||
-      screenParam === 'granny-mode' || screenParam === 'elder-mode' || screenParam === 'family-mode' || screenParam === 'grandma-mode' ||
-      pathname === '/granny-mode' || pathname === '/elder-mode' || pathname === '/family-mode' || pathname === '/grandma-mode'
-    ) {
-      localStorage.setItem('ama_user_role', 'family');
-      return 'home';
+        localStorage.setItem('ama_pending_village_role', initialInvite.role);
+        localStorage.setItem('userRole', initialInvite.role);
+      } catch (err) {
+        console.warn('Failed storing initial invite token:', err);
+      }
     }
     if (hash === '#landing' || screenParam === 'landing' || pathname === '/landing') {
       return 'landing';
     }
-    const onboarded = localStorage.getItem('ama_onboarded');
-    return onboarded ? 'home' : 'landing';
+    // All unauthenticated devices must land on homepage ('landing') first
+    const isAuthed = Boolean(auth.currentUser && !auth.currentUser.isAnonymous);
+    const onboarded = localStorage.getItem('ama_onboarded') === 'true';
+    return (isAuthed && onboarded) ? 'home' : 'landing';
   });
 
   const [feedingTrackerTab, setFeedingTrackerTab] = useState<'today' | 'allergen' | 'guide'>(() => {
@@ -204,6 +523,10 @@ export default function App() {
     }
     return 'today';
   });
+  const feedingTrackerTabRef = React.useRef<'today' | 'allergen' | 'guide'>(feedingTrackerTab);
+  useEffect(() => {
+    feedingTrackerTabRef.current = feedingTrackerTab;
+  }, [feedingTrackerTab]);
 
   // Listen for hash and popstate changes for seamless crawler & user navigation
   useEffect(() => {
@@ -216,31 +539,60 @@ export default function App() {
         articleSlug = pathname.split('/')[2] || null;
       }
 
+      const hasAdminToken = (() => {
+        try {
+          return Boolean(sessionStorage.getItem('ama_admin_token')?.startsWith('adm.'));
+        } catch {
+          return false;
+        }
+      })();
       const parsedInvite = parseVillageInviteFromUrl();
-      if (parsedInvite.villageToken) {
-        connectedSessionKeyRef.current = '';
-        const targetRole: VillageRole = parsedInvite.role || 'family';
-        localStorage.setItem('ama_village_sync_token', parsedInvite.villageToken);
-        localStorage.setItem('ama_pending_village_role', targetRole);
-        localStorage.setItem('ama_onboarding_account_type', 'village_member');
-        setActiveVillageToken(parsedInvite.villageToken);
-        setUserRole(targetRole);
-        setOnboardingAccountType('village_member');
-        setOnboardingVillageRole(targetRole === 'nanny' ? 'nanny' : 'family');
-        setOnboardingVillageInviteInput(parsedInvite.villageToken);
-        if (parsedInvite.babyName) {
-          setBabyName(parsedInvite.babyName);
+      if (parsedInvite.villageToken && parsedInvite.role) {
+        if (isSuperAdminRef.current || hasAdminToken) {
+          clearVillageInviteFromUrl();
+        } else {
+          connectedSessionKeyRef.current = '';
+          setVerifiedVillageKey('');
+          const targetRole: VillageRole = parsedInvite.role;
+          localStorage.setItem('ama_village_sync_token', parsedInvite.villageToken);
+          if (parsedInvite.ownerId) {
+            localStorage.setItem('ama_village_owner_id', parsedInvite.ownerId);
+            setVillageOwnerId(parsedInvite.ownerId);
+          } else {
+            localStorage.removeItem('ama_village_owner_id');
+            setVillageOwnerId('');
+          }
+          localStorage.setItem('ama_pending_village_role', targetRole);
+          localStorage.setItem('ama_onboarding_account_type', 'village_member');
+          setActiveVillageToken(parsedInvite.villageToken);
+          setUserRole(targetRole);
+          setOnboardingAccountType('village_member');
+          setOnboardingVillageInviteInput(window.location.href);
+          if (parsedInvite.babyName) {
+            setBabyName(parsedInvite.babyName);
+          }
+          if (auth.currentUser && !auth.currentUser.isAnonymous && localStorage.getItem('ama_onboarded') === 'true') {
+            if (activeScreen === 'landing') {
+              setActiveScreen('home');
+            }
+          }
         }
-        if (activeScreen === 'landing') {
-          setActiveScreen('home');
-        }
-      } else if (parsedInvite.role) {
-        localStorage.setItem('ama_pending_village_role', parsedInvite.role);
-        setUserRole(parsedInvite.role);
+      }
+
+      if (
+        hash === '#admin' ||
+        hash === '#admin-studio' ||
+        searchParams.get('screen') === 'admin' ||
+        searchParams.get('screen') === 'admin-studio' ||
+        pathname === '/admin' ||
+        pathname === '/admin-studio'
+      ) {
+        setActiveScreen('admin-studio');
+        return;
       }
 
       if (articleSlug) {
-        const found = BLOG_ARTICLES.find(a => a.slug === articleSlug || a.id === articleSlug);
+        const found = mergedBlogArticlesRef.current.find(a => a.slug === articleSlug || a.id === articleSlug);
         if (found) {
           setSelectedBlogArticle(found);
           setActiveScreen('blog-article');
@@ -269,6 +621,14 @@ export default function App() {
         return;
       }
       if (
+        hash === '#safety-guide' ||
+        searchParams.get('screen') === 'safety-guide' ||
+        pathname === '/safety-guide'
+      ) {
+        setActiveScreen('safety-guide');
+        return;
+      }
+      if (
         hash === '#safety' || hash === '#safety-guides' ||
         searchParams.get('screen') === 'safety' || searchParams.get('tab') === 'safety' ||
         pathname === '/safety' || pathname === '/safety-guides'
@@ -289,15 +649,6 @@ export default function App() {
         setActiveScreen('baby-names');
         return;
       }
-      if (
-        hash === '#granny-mode' || hash === '#elder-mode' || hash === '#family-mode' || hash === '#grandma-mode' ||
-        searchParams.get('screen') === 'granny-mode' || searchParams.get('screen') === 'elder-mode' || searchParams.get('screen') === 'family-mode' || searchParams.get('screen') === 'grandma-mode' ||
-        pathname === '/granny-mode' || pathname === '/elder-mode' || pathname === '/family-mode' || pathname === '/grandma-mode'
-      ) {
-        setUserRole('family');
-        setActiveScreen('home');
-        return;
-      }
       if (hash === '#landing' || searchParams.get('screen') === 'landing' || pathname === '/landing') {
         setActiveScreen('landing');
         return;
@@ -307,15 +658,24 @@ export default function App() {
     window.addEventListener('hashchange', handleHashChange);
     window.addEventListener('popstate', handleHashChange);
 
-    const initialInvite = parseVillageInviteFromUrl();
-    if (initialInvite.villageToken) {
-      localStorage.setItem('ama_village_sync_token', initialInvite.villageToken);
-      if (initialInvite.babyName && !localStorage.getItem('babyName')) {
-        setBabyName(initialInvite.babyName);
+    const hasAdminToken = (() => {
+      try {
+        return Boolean(sessionStorage.getItem('ama_admin_token')?.startsWith('adm.'));
+      } catch {
+        return false;
       }
-    }
-    if (initialInvite.role) {
-      localStorage.setItem('ama_pending_village_role', initialInvite.role);
+    })();
+    const initialInvite = parseVillageInviteFromUrl();
+    if (initialInvite.villageToken && initialInvite.role) {
+      if (isSuperAdminRef.current || hasAdminToken) {
+        clearVillageInviteFromUrl();
+      } else {
+        localStorage.setItem('ama_village_sync_token', initialInvite.villageToken);
+        localStorage.setItem('ama_pending_village_role', initialInvite.role);
+        if (initialInvite.babyName && !localStorage.getItem('babyName')) {
+          setBabyName(initialInvite.babyName);
+        }
+      }
     }
 
     return () => {
@@ -327,7 +687,7 @@ export default function App() {
   const [autoOpenLogModal, setAutoOpenLogModal] = useState(false);
   const [navData, setNavData] = useState<any>(null);
 
-  // --- NEW INTEGRATED STATES PERSISTED IN LOCALSTORAGE (No Mock Data Preloaded) ---
+  // Persisted care state in localStorage
   const [babyName, setBabyName] = useState<string>(() => {
     return localStorage.getItem('babyName') || 'Baby';
   });
@@ -349,12 +709,14 @@ export default function App() {
       const saved = localStorage.getItem('growthLogs');
       if (saved) {
         const logs = JSON.parse(saved);
-        if (logs && logs.length > 0) {
+        if (logs?.length > 0) {
           const m = logs[logs.length - 1].month;
           return m.includes('Month') ? m : `${m} Old`;
         }
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('Failed parsing growthLogs for age fallback:', e);
+    }
     return '6 Months Old';
   });
   useEffect(() => {
@@ -365,7 +727,9 @@ export default function App() {
     try {
       const saved = localStorage.getItem('ama_baby_profiles');
       if (saved) return JSON.parse(saved);
-    } catch {}
+    } catch (e) {
+      console.warn('Failed reading ama_baby_profiles:', e);
+    }
     const initialDob = localStorage.getItem('babyDob') || '';
     const initialName = localStorage.getItem('babyName') || 'Baby';
     const initialAge = localStorage.getItem('babyAge') || '6 Months Old';
@@ -385,22 +749,178 @@ export default function App() {
     return localStorage.getItem('ama_active_baby_id') || 'baby-primary';
   });
 
-  const handleSelectBaby = (babyId: string) => {
-    const found = babyProfiles.find(b => b.id === babyId);
-    if (found) {
-      setActiveBabyId(babyId);
-      localStorage.setItem('ama_active_baby_id', babyId);
-      setBabyName(found.name);
-      setBabyAge(found.age);
-      if (found.dob) setBabyDob(found.dob);
+  const [babyWorkspaces, setBabyWorkspaces] = useState<Record<string, Record<string, any>>>(() => {
+    try {
+      const saved = localStorage.getItem('ama_baby_workspaces');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (e) {
+      console.warn('Failed reading ama_baby_workspaces:', e);
     }
+    return {};
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ama_baby_workspaces', JSON.stringify(babyWorkspaces));
+    } catch (err) {
+      console.warn('Failed storing ama_baby_workspaces:', err);
+    }
+  }, [babyWorkspaces]);
+
+  const DEFAULT_ALLERGEN_TEMPLATE = [
+    { id: 'peanuts', name: 'Peanuts', status: 'Not Introduced', progressDay: 0 },
+    { id: 'egg', name: 'Egg', status: 'Not Introduced', progressDay: 0 },
+    { id: 'treenuts', name: 'Tree Nuts', status: 'Not Introduced', progressDay: 0 },
+    { id: 'dairy', name: 'Dairy', status: 'Not Introduced', progressDay: 0 },
+    { id: 'soy', name: 'Soy', status: 'Not Introduced', progressDay: 0 },
+    { id: 'sesame', name: 'Sesame', status: 'Not Introduced', progressDay: 0 },
+    { id: 'wheat', name: 'Wheat', status: 'Not Introduced', progressDay: 0 },
+    { id: 'shellfish', name: 'Shellfish', status: 'Not Introduced', progressDay: 0 }
+  ];
+
+  const createEmptyBabyWorkspace = () => ({
+    allergenMatrix: DEFAULT_ALLERGEN_TEMPLATE.map(item => ({ ...item })),
+    weeklyPlan: {},
+    groceryChecked: [],
+    diaperLogs: [],
+    growthLogs: [],
+    allTimePoints: 0,
+    dailyStreak: 0,
+    lastQuestDate: new Date().toLocaleDateString('en-CA'),
+    lastStreakDate: '',
+    activities: drawThreeRandomQuests(),
+    fluidMl: 0,
+    fluidTarget: 800,
+    loggedMeals: [],
+    observationLogs: [],
+    loggedMoods: [],
+    scheduledMeals: [],
+    scheduledActivities: [],
+    scheduledMeds: [],
+    reminders: [],
+    vaccineSchedule: sanitizeVaccineSchedule(DEFAULT_VACCINE_SCHEDULE),
+    memories: [],
+    feedingLogs: [],
+    sleepLogs: [],
+    hygieneLog: {},
+    sunlightToday: 0,
+    teethingMap: {},
+    checkedMilestones: [],
+    questTimeToday: 0,
+    questLogs: [],
+    readingLogs: [],
+  });
+
+  const captureCurrentBabyWorkspace = () => ({
+    allergenMatrix,
+    weeklyPlan,
+    groceryChecked,
+    diaperLogs,
+    growthLogs,
+    allTimePoints,
+    dailyStreak,
+    lastQuestDate,
+    lastStreakDate,
+    activities,
+    fluidMl,
+    fluidTarget,
+    loggedMeals,
+    observationLogs,
+    loggedMoods,
+    scheduledMeals,
+    scheduledActivities,
+    scheduledMeds,
+    reminders,
+    vaccineSchedule,
+    memories,
+    feedingLogs,
+    sleepLogs,
+    hygieneLog,
+    sunlightToday,
+    teethingMap,
+    checkedMilestones,
+    questTimeToday,
+    questLogs,
+    readingLogs,
+  });
+
+  const applyBabyWorkspaceSnapshot = (ws: Record<string, any>) => {
+    setAllergenMatrix(Array.isArray(ws.allergenMatrix) ? ws.allergenMatrix : DEFAULT_ALLERGEN_TEMPLATE.map(i => ({ ...i })));
+    setWeeklyPlan(ws.weeklyPlan && typeof ws.weeklyPlan === 'object' ? ws.weeklyPlan : {});
+    setGroceryChecked(Array.isArray(ws.groceryChecked) ? ws.groceryChecked : []);
+    setDiaperLogs(Array.isArray(ws.diaperLogs) ? ws.diaperLogs : []);
+    setGrowthLogs(Array.isArray(ws.growthLogs) ? ws.growthLogs : []);
+    setAllTimePoints(typeof ws.allTimePoints === 'number' ? ws.allTimePoints : 0);
+    setDailyStreak(typeof ws.dailyStreak === 'number' ? ws.dailyStreak : 0);
+    setLastQuestDate(typeof ws.lastQuestDate === 'string' ? ws.lastQuestDate : '');
+    setLastStreakDate(typeof ws.lastStreakDate === 'string' ? ws.lastStreakDate : '');
+    setActivities(Array.isArray(ws.activities) && ws.activities.length > 0 ? ws.activities : drawThreeRandomQuests());
+    setFluidMl(typeof ws.fluidMl === 'number' ? ws.fluidMl : 0);
+    setFluidTarget(typeof ws.fluidTarget === 'number' ? ws.fluidTarget : 800);
+    setLoggedMeals(Array.isArray(ws.loggedMeals) ? ws.loggedMeals : []);
+    setObservationLogs(Array.isArray(ws.observationLogs) ? ws.observationLogs : []);
+    setLoggedMoods(Array.isArray(ws.loggedMoods) ? ws.loggedMoods : []);
+    setScheduledMeals(Array.isArray(ws.scheduledMeals) ? ws.scheduledMeals : []);
+    setScheduledActivities(Array.isArray(ws.scheduledActivities) ? ws.scheduledActivities : []);
+    setScheduledMeds(Array.isArray(ws.scheduledMeds) ? ws.scheduledMeds : []);
+    setReminders(Array.isArray(ws.reminders) ? ws.reminders : []);
+    setVaccineSchedule(sanitizeVaccineSchedule(Array.isArray(ws.vaccineSchedule) ? ws.vaccineSchedule : DEFAULT_VACCINE_SCHEDULE));
+    setMemories(Array.isArray(ws.memories) ? ws.memories : []);
+    setFeedingLogs(Array.isArray(ws.feedingLogs) ? ws.feedingLogs : []);
+    setSleepLogs(Array.isArray(ws.sleepLogs) ? ws.sleepLogs : []);
+    setHygieneLog(ws.hygieneLog && typeof ws.hygieneLog === 'object' ? ws.hygieneLog : {});
+    setSunlightToday(typeof ws.sunlightToday === 'number' ? ws.sunlightToday : 0);
+    setTeethingMap(ws.teethingMap && typeof ws.teethingMap === 'object' ? ws.teethingMap : {});
+    setCheckedMilestones(Array.isArray(ws.checkedMilestones) ? ws.checkedMilestones : []);
+    setQuestTimeToday(typeof ws.questTimeToday === 'number' ? ws.questTimeToday : 0);
+    setQuestLogs(Array.isArray(ws.questLogs) ? ws.questLogs : []);
+    setReadingLogs(Array.isArray(ws.readingLogs) ? ws.readingLogs : []);
+  };
+
+  const handleSelectBaby = (babyId: string, overrideWorkspaces?: Record<string, Record<string, any>>, overrideProfiles?: BabyProfile[]) => {
+    const sourceProfiles = overrideProfiles || babyProfiles;
+    const found = sourceProfiles.find(b => b.id === babyId);
+    if (!found) return;
+
+    if (babyId !== activeBabyId) {
+      const baseWorkspaces = overrideWorkspaces || babyWorkspaces;
+      const currentSnapshot = captureCurrentBabyWorkspace();
+      const updatedWorkspaces = {
+        ...baseWorkspaces,
+        [activeBabyId]: currentSnapshot,
+      };
+      const targetSnapshot = updatedWorkspaces[babyId] || createEmptyBabyWorkspace();
+      updatedWorkspaces[babyId] = targetSnapshot;
+      setBabyWorkspaces(updatedWorkspaces);
+      applyBabyWorkspaceSnapshot(targetSnapshot);
+    }
+
+    setActiveBabyId(babyId);
+    localStorage.setItem('ama_active_baby_id', babyId);
+    setBabyName(found.name);
+    setBabyAge(found.age);
+    if (found.dob) setBabyDob(found.dob);
   };
 
   const handleAddBaby = (newBaby: BabyProfile) => {
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      showAppToast('Please sign in with Google or Email before adding a child.', 'error');
+      setShowOnboarding(true);
+      return;
+    }
     const updated = [...babyProfiles, newBaby];
+    const updatedWorkspaces = {
+      ...babyWorkspaces,
+      [activeBabyId]: captureCurrentBabyWorkspace(),
+      [newBaby.id]: createEmptyBabyWorkspace(),
+    };
     setBabyProfiles(updated);
+    setBabyWorkspaces(updatedWorkspaces);
     localStorage.setItem('ama_baby_profiles', JSON.stringify(updated));
-    handleSelectBaby(newBaby.id);
+    handleSelectBaby(newBaby.id, updatedWorkspaces, updated);
   };
 
   const handleUpdateBaby = (updatedBaby: BabyProfile) => {
@@ -415,12 +935,19 @@ export default function App() {
   };
 
   const handleDeleteBaby = (babyId: string) => {
+    if (userRole !== 'admin') {
+      showAppToast('🔒 Only the Primary Parent can delete child profiles.', 'error');
+      return;
+    }
     if (babyProfiles.length <= 1) return;
     const filtered = babyProfiles.filter(b => b.id !== babyId);
+    const updatedWorkspaces = { ...babyWorkspaces };
+    delete updatedWorkspaces[babyId];
     setBabyProfiles(filtered);
+    setBabyWorkspaces(updatedWorkspaces);
     localStorage.setItem('ama_baby_profiles', JSON.stringify(filtered));
     if (activeBabyId === babyId) {
-      handleSelectBaby(filtered[0].id);
+      handleSelectBaby(filtered[0].id, updatedWorkspaces, filtered);
     }
   };
 
@@ -442,7 +969,9 @@ export default function App() {
     if (saved) {
       try {
         return JSON.parse(saved);
-      } catch (e) {}
+      } catch (e) {
+        console.warn('Failed parsing stored auditLogs:', e);
+      }
     }
     return [
       {
@@ -450,7 +979,7 @@ export default function App() {
         timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
         action: 'Activity Log Initialized',
         details: 'Local care activity log initialized for this browser session.',
-        userEmail: 'Guest Session',
+        userEmail: 'Account Setup',
         category: 'SECURITY'
       },
       {
@@ -458,7 +987,7 @@ export default function App() {
         timestamp: new Date(Date.now() - 3600000).toISOString(),
         action: 'Local Storage Ready',
         details: 'Browser local storage ready for care tracking.',
-        userEmail: 'Guest Session',
+        userEmail: 'Account Setup',
         category: 'DATA_ACCESS'
       },
       {
@@ -466,7 +995,7 @@ export default function App() {
         timestamp: new Date().toISOString(),
         action: 'Privacy Preferences Loaded',
         details: 'No third-party trackers active in this local-first session.',
-        userEmail: 'Guest Session',
+        userEmail: 'Account Setup',
         category: 'SECURITY'
       }
     ];
@@ -474,11 +1003,11 @@ export default function App() {
 
   const addAuditLog = (action: string, details: string, category: 'SECURITY' | 'DATA_ACCESS' | 'HEALTH_RECORD' | 'ACCOUNT') => {
     const newLog = {
-      id: `audit-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      id: createSecureId('audit'),
       timestamp: new Date().toISOString(),
       action,
       details,
-      userEmail: auth.currentUser?.email || (auth.currentUser?.isAnonymous ? 'Guest Session' : 'Unauthenticated'),
+      userEmail: auth.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.email || 'Signed-In User' : 'Unauthenticated',
       category
     };
     setAuditLogs(prev => {
@@ -499,23 +1028,20 @@ export default function App() {
   });
   const [onboardingAccountType, setOnboardingAccountType] = useState<'parent' | 'village_member'>(() => {
     const invite = parseVillageInviteFromUrl();
-    if (invite.villageToken || invite.role === 'family' || invite.role === 'nanny') {
+    if (invite.villageToken && (invite.role === 'family' || invite.role === 'nanny')) {
       return 'village_member';
     }
     return localStorage.getItem('ama_onboarding_account_type') === 'village_member' ? 'village_member' : 'parent';
   });
-  const [onboardingVillageRole, setOnboardingVillageRole] = useState<'family' | 'nanny'>(() => {
-    const invite = parseVillageInviteFromUrl();
-    if (invite.role === 'nanny') return 'nanny';
-    if (invite.role === 'family') return 'family';
-    return localStorage.getItem('ama_pending_village_role') === 'nanny' ? 'nanny' : 'family';
-  });
   const [onboardingVillageInviteInput, setOnboardingVillageInviteInput] = useState<string>(() => {
     const invite = parseVillageInviteFromUrl();
-    return invite.villageToken || localStorage.getItem('ama_village_sync_token') || '';
+    if (invite.villageToken && invite.role) {
+      const ownerPart = invite.ownerId ? `&owner=${encodeURIComponent(invite.ownerId)}` : '';
+      return `${window.location.origin}${window.location.pathname}#role=${invite.role}${ownerPart}&village=${invite.villageToken}${invite.babyName ? `&baby=${encodeURIComponent(invite.babyName)}` : ''}`;
+    }
+    return '';
   });
   const [qrPasteInput, setQrPasteInput] = useState('');
-  const [bannerVillageInput, setBannerVillageInput] = useState('');
   const [onboardingBabyName, setOnboardingBabyName] = useState(localStorage.getItem('babyName') || '');
   const [onboardingParentName, setOnboardingParentName] = useState(localStorage.getItem('parentName') || '');
   const [onboardingBabyDob, setOnboardingBabyDob] = useState(() => {
@@ -531,9 +1057,6 @@ export default function App() {
     return saved ? saved.replace(' Old', '') : '';
   });
 
-  const [onboardingMicStatus, setOnboardingMicStatus] = useState<'idle' | 'granted' | 'denied'>('idle');
-  const [isOnboardingMicTesting, setIsOnboardingMicTesting] = useState(false);
-
   // Onboarding Authentication Form States (Email/Password, Google, or Guest)
   const [onboardingAuthMode, setOnboardingAuthMode] = useState<'signup' | 'signin'>('signup');
   const [onboardingEmail, setOnboardingEmail] = useState('');
@@ -541,21 +1064,6 @@ export default function App() {
   const [onboardingConfirmPassword, setOnboardingConfirmPassword] = useState('');
   const [isOnboardingAuthLoading, setIsOnboardingAuthLoading] = useState(false);
   const [onboardingAuthStatus, setOnboardingAuthStatus] = useState('');
-
-  const handleTestOnboardingMic = async () => {
-    setIsOnboardingMicTesting(true);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      setOnboardingMicStatus('granted');
-      addAuditLog('Microphone Permission Granted', 'Audio permission granted during onboarding test.', 'SECURITY');
-      stream.getTracks().forEach(track => track.stop());
-    } catch (err) {
-      console.warn("Microphone test permission blocked:", err);
-      setOnboardingMicStatus('denied');
-    } finally {
-      setIsOnboardingMicTesting(false);
-    }
-  };
 
   const [allergenMatrix, setAllergenMatrix] = useState<any[]>(() => {
     const defaultMatrix = [
@@ -606,8 +1114,15 @@ export default function App() {
   }, [diaperLogs]);
   
   const [notifications, setNotifications] = useState<any[]>(() => {
-    const saved = localStorage.getItem('notifications');
-    if (saved) return JSON.parse(saved);
+    try {
+      const saved = localStorage.getItem('notifications');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      console.warn('Failed parsing stored notifications:', e);
+    }
     return [
       { id: 'initial-1', title: 'Welcome to Ama! Ready for healthy feeding tracking.', time: 'Today', read: false },
       { id: 'initial-2', title: 'Set your first fluid intake goal and track hydration!', time: 'Today', read: false },
@@ -627,15 +1142,15 @@ export default function App() {
     localStorage.setItem('growthLogs', JSON.stringify(growthLogs));
   }, [growthLogs]);
 
-  // --- Gamified Daily Quests & Streak States ---
+  // Daily quest points and streak state
   const [allTimePoints, setAllTimePoints] = useState<number>(() => {
     const saved = localStorage.getItem('allTimePoints');
-    return saved ? parseInt(saved, 10) : 0;
+    return saved ? Number.parseInt(saved, 10) : 0;
   });
 
   const [dailyStreak, setDailyStreak] = useState<number>(() => {
     const saved = localStorage.getItem('dailyStreak');
-    return saved ? parseInt(saved, 10) : 0;
+    return saved ? Number.parseInt(saved, 10) : 0;
   });
 
   const [lastQuestDate, setLastQuestDate] = useState<string>(() => {
@@ -645,8 +1160,6 @@ export default function App() {
   const [lastStreakDate, setLastStreakDate] = useState<string>(() => {
     return localStorage.getItem('lastStreakDate') || '';
   });
-
-  const [showStreakPopup, setShowStreakPopup] = useState(false);
 
   const [activities, setActivities] = useState<Activity[]>(() => {
     const saved = localStorage.getItem('activities');
@@ -712,10 +1225,13 @@ export default function App() {
       );
       return false;
     }
-    if (onboardingAccountType === 'village_member' && onboardingVillageInviteInput.trim()) {
+    if (onboardingAccountType === 'village_member') {
       const parsed = extractVillageInviteFromInput(onboardingVillageInviteInput);
-      if (!parsed.villageToken) {
-        setAgeGateError('That Village invite link or token does not look valid. Leave it blank to add later, or paste the full invite link from the parent.');
+      const urlInvite = parseVillageInviteFromUrl();
+      const resolvedToken = parsed.villageToken || urlInvite.villageToken;
+      const resolvedRole = resolveInviteRoleFromInputs(parsed, urlInvite, onboardingVillageInviteInput);
+      if (!resolvedToken || (resolvedRole !== 'family' && resolvedRole !== 'nanny')) {
+        setAgeGateError('Please paste a valid Village invite link from the child’s parent (containing a Family or Caregiver role), or switch to Parent / Guardian to add your own child.');
         return false;
       }
     }
@@ -723,7 +1239,19 @@ export default function App() {
     return true;
   };
 
-  const commitOnboardingLocalState = (overrideName?: string) => {
+  const commitOnboardingLocalState = (overrideName?: string, authenticatedUser?: FirebaseUser | null) => {
+    if (isSuperAdmin) {
+      setShowOnboarding(false);
+      showAppToast('Super Admin enters for monitoring only and cannot create or join a Care Village.', 'error');
+      return;
+    }
+    const signedInUser = authenticatedUser || auth.currentUser;
+    if (!signedInUser || signedInUser.isAnonymous) {
+      setAgeGateError('Please sign up or sign in with Google or Email before completing setup.');
+      return;
+    }
+    const activeUid = signedInUser.uid;
+
     const finalParentName = (overrideName || onboardingParentName).trim() || (onboardingAccountType === 'village_member' ? 'Caregiver' : 'Mom');
     const age = onboardingParentDob ? calculateAge(onboardingParentDob) : 18;
 
@@ -737,36 +1265,44 @@ export default function App() {
     if (onboardingAccountType === 'village_member') {
       const parsedFromInput = onboardingVillageInviteInput.trim()
         ? extractVillageInviteFromInput(onboardingVillageInviteInput)
-        : { villageToken: null, role: null, babyName: null };
+        : { villageToken: null, role: null, babyName: null, ownerId: null };
       const urlInvite = parseVillageInviteFromUrl();
       const chosenToken = parsedFromInput.villageToken || urlInvite.villageToken || '';
-      const chosenRole: VillageRole =
-        parsedFromInput.role || urlInvite.role || onboardingVillageRole || 'family';
+      const chosenRole =
+        parsedFromInput.role ||
+        (parsedFromInput.villageToken && urlInvite.villageToken === parsedFromInput.villageToken ? urlInvite.role : null) ||
+        (!onboardingVillageInviteInput.trim() ? urlInvite.role : null);
       const invitedBabyName = parsedFromInput.babyName || urlInvite.babyName || '';
+      const invitedOwnerId = parsedFromInput.ownerId || urlInvite.ownerId || '';
+
+      if (!chosenToken || (chosenRole !== 'family' && chosenRole !== 'nanny')) {
+        setAgeGateError('A valid Village invite link with an assigned Family or Caregiver role is required.');
+        return;
+      }
 
       setUserRole(chosenRole);
       localStorage.setItem('userRole', chosenRole);
       localStorage.setItem('ama_user_role', chosenRole);
       localStorage.setItem('ama_pending_village_role', chosenRole);
 
-      if (chosenToken) {
-        connectedSessionKeyRef.current = '';
-        localStorage.setItem('ama_village_sync_token', chosenToken);
-        setActiveVillageToken(chosenToken);
-        const updatedConns = upsertVillageConnectionEntry({
-          villageToken: chosenToken,
-          villageOwnerId: '',
-          babyName: invitedBabyName || 'Baby',
-          role: chosenRole,
-          isOwnChild: false,
-          addedAt: new Date().toISOString()
-        });
-        setVillageConnections(updatedConns);
+      connectedSessionKeyRef.current = '';
+      localStorage.setItem('ama_village_sync_token', chosenToken);
+      if (invitedOwnerId) {
+        localStorage.setItem('ama_village_owner_id', invitedOwnerId);
       } else {
-        clearStoredVillageConnection();
-        setActiveVillageToken('');
-        setVillageOwnerId('');
+        localStorage.removeItem('ama_village_owner_id');
       }
+      setVillageOwnerId(invitedOwnerId);
+      setActiveVillageToken(chosenToken);
+      const updatedConns = upsertVillageConnectionEntry({
+        villageToken: chosenToken,
+        villageOwnerId: invitedOwnerId,
+        babyName: invitedBabyName || 'Baby',
+        role: chosenRole,
+        isOwnChild: false,
+        addedAt: new Date().toISOString()
+      });
+      setVillageConnections(updatedConns);
 
       if (invitedBabyName) {
         setBabyName(invitedBabyName);
@@ -775,8 +1311,9 @@ export default function App() {
         setBabyName('Baby');
       }
 
+      clearVillageInviteFromUrl();
       setShowOnboarding(false);
-      addAuditLog('Village Member Onboarding Completed', `Joined as ${chosenRole} (no child profile required). Confirmed adult age: ${age} years.`, 'ACCOUNT');
+      addAuditLog('Village Member Onboarding Completed', `Joined via invite link as ${chosenRole}. Confirmed adult age: ${age} years.`, 'ACCOUNT');
       return;
     }
 
@@ -795,12 +1332,14 @@ export default function App() {
     setBabyAge(finalBabyAge);
     setBabyDob(onboardingBabyDob);
 
-    const ownToken = ensureVillageToken(finalBabyName, currentUser?.uid);
+    const ownToken = ensureVillageToken(finalBabyName, activeUid);
     if (ownToken) {
       setActiveVillageToken(ownToken);
+      localStorage.setItem('ama_village_owner_id', activeUid);
+      setVillageOwnerId(activeUid);
       const updatedConns = upsertVillageConnectionEntry({
         villageToken: ownToken,
-        villageOwnerId: currentUser?.uid || '',
+        villageOwnerId: activeUid,
         babyName: finalBabyName,
         babyAge: finalBabyAge,
         babyDob: onboardingBabyDob,
@@ -815,13 +1354,26 @@ export default function App() {
     setGrowthLogs(currentLogs);
     localStorage.setItem('growthLogs', JSON.stringify(currentLogs));
 
+    clearVillageInviteFromUrl();
     setShowOnboarding(false);
     addAuditLog('Onboarding Completed', 'Account initialized with adult age confirmation (' + age + ' years).', 'ACCOUNT');
   };
 
-  const handleFinishOnboarding = () => {
+  const handleFinishOnboarding = async () => {
+    const activeUser = auth.currentUser;
+    if (!activeUser || activeUser.isAnonymous) {
+      setAgeGateError('Please sign up or sign in first.');
+      return;
+    }
     if (!validateOnboardingDetails()) return;
-    commitOnboardingLocalState();
+    if (onboardingParentName.trim() && onboardingParentName.trim() !== (activeUser.displayName || '')) {
+      try {
+        await updateProfile(activeUser, { displayName: onboardingParentName.trim() });
+      } catch (err) {
+        console.warn('Display name update warning:', err);
+      }
+    }
+    commitOnboardingLocalState(onboardingParentName.trim(), activeUser);
   };
 
   const formatOnboardingAuthError = (err: any): string => {
@@ -835,10 +1387,7 @@ export default function App() {
       return 'Invalid email or password. Please check your credentials and try again.';
     }
     if (code === 'auth/operation-not-allowed') {
-      return 'Email/Password sign-in is not enabled yet in Firebase Console. Enable it under Authentication -> Sign-in method, or choose Google / Guest Sign-In.';
-    }
-    if (code === 'auth/admin-restricted-operation') {
-      return 'Guest Sign-In is currently disabled in Firebase Console. Enable it under Authentication -> Sign-in method, or sign in with Email/Password or Google.';
+      return `Email/Password sign-in is disabled on Firebase project "${firebaseProjectId}". Enable and save Email/Password under Authentication -> Sign-in method for "${firebaseProjectId}", or use Google Sign-In.`;
     }
     if (code === 'auth/unauthorized-domain') {
       return 'This domain is not authorized in Firebase Console. Add it under Authentication -> Settings -> Authorized domains.';
@@ -864,48 +1413,83 @@ export default function App() {
       return;
     }
 
-    if (onboardingAuthMode === 'signup') {
-      if (!validateOnboardingDetails()) return;
-      if (onboardingPassword !== onboardingConfirmPassword) {
-        setAgeGateError('Passwords do not match.');
-        return;
-      }
+    if (onboardingAuthMode === 'signup' && onboardingPassword !== onboardingConfirmPassword) {
+      setAgeGateError('Passwords do not match.');
+      return;
     }
 
     setIsOnboardingAuthLoading(true);
     try {
+      if (onboardingAuthMode === 'signin') {
+        try {
+          const res = await fetch('/api/auth/super-admin-verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: trimmedEmail, password: onboardingPassword }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.matched && data?.token) {
+              updateSuperAdminToken(data.token);
+              const fbSync = await authenticateSuperAdminWithFirebase(trimmedEmail, onboardingPassword, data.user);
+              setServerAdminStatus({
+                isSuperAdmin: true,
+                isVerifiedFirebaseSuperAdmin: Boolean(fbSync.firebaseUser?.emailVerified),
+              });
+              setCurrentUser((fbSync.firebaseUser || data.user) as any);
+              clearVillageInviteFromUrl();
+              clearStoredVillageConnection();
+              localStorage.setItem('ama_onboarded', 'true');
+              setShowOnboarding(false);
+              setActiveScreen('admin-studio');
+              showAppToast(
+                fbSync.verificationSent
+                  ? 'Welcome back, Super Admin! Verification email sent for Firebase writes (or use Google Sign-In).'
+                  : 'Welcome back, Super Admin! Monitoring & Admin Studio unlocked.',
+                'success'
+              );
+              return;
+            }
+          }
+        } catch {
+          // Proceed with standard Firebase Auth
+        }
+      }
+
       let signedUser: FirebaseUser;
       if (onboardingAuthMode === 'signup') {
-        if (auth.currentUser && auth.currentUser.isAnonymous) {
-          const cred = EmailAuthProvider.credential(trimmedEmail, onboardingPassword);
-          const res = await linkWithCredential(auth.currentUser, cred);
-          signedUser = res.user;
-        } else {
-          const res = await createUserWithEmailAndPassword(auth, trimmedEmail, onboardingPassword);
-          signedUser = res.user;
-        }
-        const trimmedName = onboardingParentName.trim();
-        if (trimmedName) {
-          try {
-            await updateProfile(signedUser, { displayName: trimmedName });
-          } catch {}
-        }
+        const res = await createUserWithEmailAndPassword(auth, trimmedEmail, onboardingPassword);
+        signedUser = res.user;
         try {
           await sendEmailVerification(signedUser);
-        } catch {}
+        } catch (err) {
+          console.warn('Verification email warning:', err);
+        }
         setCurrentUser(signedUser);
-        commitOnboardingLocalState(trimmedName);
-        showAppToast('Account created and synced!', 'success');
+        setOnboardingAuthStatus('Account created! Now choose your role and finish setup below.');
+        showAppToast('Account created! Finish your profile to continue.', 'success');
       } else {
         const res = await signInWithEmailAndPassword(auth, trimmedEmail, onboardingPassword);
         signedUser = res.user;
         setCurrentUser(signedUser);
 
-        if (onboardingParentName.trim() && onboardingParentDob && calculateAge(onboardingParentDob) >= 18) {
-          commitOnboardingLocalState(onboardingParentName.trim() || signedUser.displayName || undefined);
-          showAppToast('Signed in! Welcome back.', 'success');
-        } else {
-          // Check if cloud backup already has a valid 18+ Guardian DOB
+        const adminStatus = await fetchSuperAdminStatus(await signedUser.getIdToken(true)).catch(() => null);
+        if (adminStatus?.isSuperAdmin) {
+          setServerAdminStatus({
+            isSuperAdmin: true,
+            isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
+          });
+          clearVillageInviteFromUrl();
+          clearStoredVillageConnection();
+          localStorage.setItem('ama_onboarded', 'true');
+          setShowOnboarding(false);
+          setActiveScreen('admin-studio');
+          showAppToast('Welcome back, Super Admin! Monitoring & Admin Studio unlocked.', 'success');
+          return;
+        }
+
+        const pendingUrlInvite = parseVillageInviteFromUrl();
+        if (!pendingUrlInvite.villageToken && onboardingAccountType !== 'village_member') {
           try {
             const snap = await getDoc(doc(db, 'users', signedUser.uid));
             if (snap.exists()) {
@@ -913,16 +1497,18 @@ export default function App() {
               if (cloudData?.parentDob && calculateAge(cloudData.parentDob) >= 18) {
                 localStorage.setItem('ama_onboarded', 'true');
                 setShowOnboarding(false);
-                showAppToast('Signed in and backup restored!', 'success');
+                showAppToast('Signed in and workspace restored!', 'success');
                 return;
               }
             }
-          } catch {}
-          if (signedUser.displayName && !onboardingParentName.trim()) {
-            setOnboardingParentName(signedUser.displayName);
+          } catch (err) {
+            console.warn('Cloud backup check warning:', err);
           }
-          setOnboardingAuthStatus('Signed in! Please confirm your Name and 18+ Date of Birth above to finish setup.');
         }
+        if (signedUser.displayName && !onboardingParentName.trim()) {
+          setOnboardingParentName(signedUser.displayName);
+        }
+        setOnboardingAuthStatus('Signed in! Choose your role and confirm your details to finish setup.');
       }
     } catch (err: any) {
       setAgeGateError(formatOnboardingAuthError(err));
@@ -936,21 +1522,26 @@ export default function App() {
     setOnboardingAuthStatus('');
     setIsOnboardingAuthLoading(true);
     try {
-      const res = auth.currentUser && auth.currentUser.isAnonymous
-        ? await linkWithPopup(auth.currentUser, googleProvider)
-        : await signInWithPopup(auth, googleProvider);
+      const res = await signInWithPopup(auth, googleProvider);
       const signedUser = res.user;
       setCurrentUser(signedUser);
 
-      const resolvedName = (onboardingParentName.trim() || signedUser.displayName || '').trim();
-      if (resolvedName && onboardingParentDob && calculateAge(onboardingParentDob) >= 18) {
-        if (!onboardingParentName.trim()) setOnboardingParentName(resolvedName);
-        commitOnboardingLocalState(resolvedName);
-        showAppToast('Google account connected!', 'success');
+      const adminStatus = await fetchSuperAdminStatus(await signedUser.getIdToken(true)).catch(() => null);
+      if (adminStatus?.isSuperAdmin) {
+        setServerAdminStatus({
+          isSuperAdmin: true,
+          isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
+        });
+        clearVillageInviteFromUrl();
+        clearStoredVillageConnection();
+        localStorage.setItem('ama_onboarded', 'true');
+        setShowOnboarding(false);
+        setActiveScreen('admin-studio');
+        showAppToast('Welcome back, Super Admin! Monitoring & Admin Studio unlocked.', 'success');
         return;
       }
 
-      // Skip restoring own old child profile if currently accepting a Village invite
+      const resolvedName = (onboardingParentName.trim() || signedUser.displayName || '').trim();
       const pendingUrlInvite = parseVillageInviteFromUrl();
       if (!pendingUrlInvite.villageToken && onboardingAccountType !== 'village_member') {
         try {
@@ -960,11 +1551,13 @@ export default function App() {
             if (cloudData?.parentDob && calculateAge(cloudData.parentDob) >= 18) {
               localStorage.setItem('ama_onboarded', 'true');
               setShowOnboarding(false);
-              showAppToast('Google account signed in & backup restored!', 'success');
+              showAppToast('Signed in with Google & workspace restored!', 'success');
               return;
             }
           }
-        } catch {}
+        } catch (err) {
+          console.warn('Google backup check warning:', err);
+        }
       }
 
       if (resolvedName && !onboardingParentName.trim()) {
@@ -972,36 +1565,9 @@ export default function App() {
       }
       setOnboardingAuthStatus(
         onboardingAccountType === 'village_member'
-          ? 'Google account connected! Enter your 18+ Date of Birth above, then tap Complete Setup to join your Village.'
-          : 'Google account connected! Enter your 18+ Date of Birth and baby details above, then tap Complete Setup.'
+          ? 'Google account connected! Confirm your 18+ details and invite link below.'
+          : 'Google account connected! Confirm your role and baby details below.'
       );
-    } catch (err: any) {
-      setAgeGateError(formatOnboardingAuthError(err));
-    } finally {
-      setIsOnboardingAuthLoading(false);
-    }
-  };
-
-  const handleOnboardingGuestAuth = async () => {
-    setAgeGateError('');
-    setOnboardingAuthStatus('');
-    if (!validateOnboardingDetails()) return;
-
-    setIsOnboardingAuthLoading(true);
-    try {
-      let guestUser = auth.currentUser;
-      if (!guestUser) {
-        const res = await signInAnonymously(auth);
-        guestUser = res.user;
-      }
-      if (guestUser && onboardingParentName.trim()) {
-        try {
-          await updateProfile(guestUser, { displayName: onboardingParentName.trim() });
-        } catch {}
-      }
-      setCurrentUser(guestUser);
-      commitOnboardingLocalState(onboardingParentName.trim());
-      showAppToast('Continuing as guest session.', 'success');
     } catch (err: any) {
       setAgeGateError(formatOnboardingAuthError(err));
     } finally {
@@ -1043,7 +1609,7 @@ export default function App() {
   useEffect(() => {
     const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
     
-    if (!lastQuestDate) {
+    if (!lastQuestDate || activities.length === 0) {
       setActivities(drawThreeRandomQuests());
       setLastQuestDate(todayStr);
     } else if (lastQuestDate !== todayStr) {
@@ -1063,22 +1629,19 @@ export default function App() {
           newStreak += 1;
           newLastStreakDate = yesterdayStr;
         }
-      } else {
-        if (lastStreakDate !== yesterdayStr && lastStreakDate !== todayStr && dailyStreak > 0) {
-          newStreak = 0;
-        }
       }
+      // Never wipe accumulated care days to 0 on quiet offline days (eliminates back-fill guilt)
 
       setDailyStreak(newStreak);
       setLastStreakDate(newLastStreakDate);
 
-      // Roll 3 brand-new quests for today
+      // Roll 3 brand-new gentle ideas for today
       setActivities(drawThreeRandomQuests());
       setLastQuestDate(todayStr);
     }
   }, []);
 
-  // Unified activity toggling with points & streak management
+  // Unified activity toggling with gentle progress management
   const handleToggleActivity = (id: string) => {
     const target = activities.find(a => a.id === id);
     if (!target) return;
@@ -1089,27 +1652,20 @@ export default function App() {
     const updated = activities.map(a => a.id === id ? { ...a, isCompleted: isCompletedNow } : a);
     setActivities(updated);
 
-    // Update lifetime points
+    // Update lifetime points gently
     if (isCompletedNow) {
       setAllTimePoints(prev => prev + target.points);
     } else {
       setAllTimePoints(prev => Math.max(0, prev - target.points));
     }
 
-    // Interactive streak advancement
+    // Track active days quietly without triggering streak popups
     const todayStr = new Date().toLocaleDateString('en-CA');
     const allCompletedNow = updated.length > 0 && updated.every(a => a.isCompleted);
 
     if (allCompletedNow && lastStreakDate !== todayStr) {
       setDailyStreak(prev => prev + 1);
       setLastStreakDate(todayStr);
-      setShowStreakPopup(true);
-      confetti({
-        particleCount: 150,
-        spread: 80,
-        origin: { y: 0.6 },
-        colors: ['#37b1f5', '#60a5fa', '#ffffff', '#fbbf24']
-      });
     } else if (!allCompletedNow && lastStreakDate === todayStr) {
       setDailyStreak(prev => Math.max(0, prev - 1));
       setLastStreakDate('');
@@ -1118,12 +1674,12 @@ export default function App() {
 
   const [fluidMl, setFluidMl] = useState(() => {
     const saved = localStorage.getItem('fluidMl');
-    return saved ? parseInt(saved) : 0;
+    return saved ? Number.parseInt(saved, 10) : 0;
   });
 
   const [fluidTarget, setFluidTarget] = useState(() => {
     const saved = localStorage.getItem('fluidTarget');
-    return saved ? parseInt(saved) : 800;
+    return saved ? Number.parseInt(saved, 10) : 800;
   });
 
   const [loggedMeals, setLoggedMeals] = useState<any[]>(() => {
@@ -1195,7 +1751,9 @@ export default function App() {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
+      } catch (e) {
+        console.warn('Failed reading reminders:', e);
+      }
     }
     return [];
   });
@@ -1208,10 +1766,33 @@ export default function App() {
     tag: string;
   } | null>(null);
 
-  // Background Notification Scheduler for Web Push & In-App Alarms
+  const snoozedAlarmsRef = useRef<
+    Array<{ reminder: Reminder; title: string; body: string; tag: string; wakeAtMs: number }>
+  >([]);
+
+  const [vaccineSchedule, setVaccineSchedule] = useState<any[]>(() => {
+    const saved = localStorage.getItem('vaccine_schedule');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return sanitizeVaccineSchedule(parsed);
+        }
+      } catch (e) {
+        console.warn('Failed parsing vaccine_schedule:', e);
+      }
+    }
+    return sanitizeVaccineSchedule(DEFAULT_VACCINE_SCHEDULE);
+  });
+
+  useEffect(() => {
+    localStorage.setItem('vaccine_schedule', JSON.stringify(vaccineSchedule));
+  }, [vaccineSchedule]);
+
   useEffect(() => {
     const checkAlarms = () => {
       const now = new Date();
+      const nowMs = now.getTime();
       const currentHours = now.getHours();
       const currentMins = now.getMinutes();
       
@@ -1221,17 +1802,27 @@ export default function App() {
         return `${formattedH.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')} ${ampm}`;
       };
       
+      const currentMinutesTotal = currentHours * 60 + currentMins;
       const currentTimeStr = formatToAmPm(currentHours, currentMins);
-      const todayISO = now.toISOString().split('T')[0];
+      const todayLocalISO = now.toLocaleDateString('en-CA');
 
-      // Helper to trigger notification
+      const isDateToday = (rawDate?: string) => {
+        if (!rawDate) return false;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return rawDate === todayLocalISO;
+        const parsed = new Date(rawDate);
+        if (Number.isNaN(parsed.getTime())) return rawDate.startsWith(todayLocalISO);
+        return (
+          parsed.getFullYear() === now.getFullYear() &&
+          parsed.getMonth() === now.getMonth() &&
+          parsed.getDate() === now.getDate()
+        );
+      };
+
       const triggerNotification = (title: string, body: string, tag: string, reminderObj?: Reminder) => {
-        const cacheKey = `notified_${tag}_${todayISO}_${currentTimeStr}`;
+        const cacheKey = `notified_${tag}_${todayLocalISO}_${currentMinutesTotal}`;
         if (!localStorage.getItem(cacheKey)) {
-          // Play in-app audio chime
           playSynthesizedChime('alert');
 
-          // If a reminderObj is provided, trigger in-app active alarm modal
           if (reminderObj) {
             setActiveAlarm({
               reminder: reminderObj,
@@ -1242,7 +1833,6 @@ export default function App() {
             });
           }
 
-          // Trigger Web Push Notification if supported and granted
           if ('Notification' in window && Notification.permission === 'granted') {
             if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
               navigator.serviceWorker.ready.then(registration => {
@@ -1256,12 +1846,16 @@ export default function App() {
               }).catch(() => {
                 try {
                   new Notification(title, { body, icon: '/pwa-192x192.png', tag });
-                } catch (e) {}
+                } catch (e) {
+                  console.warn('Fallback Notification failed:', e);
+                }
               });
             } else {
               try {
                 new Notification(title, { body, icon: '/pwa-192x192.png', tag });
-              } catch (e) {}
+              } catch (e) {
+                console.warn('Notification display failed:', e);
+              }
             }
           }
 
@@ -1270,7 +1864,7 @@ export default function App() {
             {
               id: `alarm-notif-${Date.now()}-${tag}`,
               title: `${title}: ${body}`,
-              time: 'Just now',
+              time: currentTimeStr,
               read: false
             },
             ...prev
@@ -1282,28 +1876,64 @@ export default function App() {
 
       // 1. Check all flexible timing reminders using the scheduleEngine
       const dueReminders = getDueRemindersNow(reminders, now);
-      dueReminders.forEach(({ reminder, triggerTime, title, body, tag }) => {
+      dueReminders.forEach(({ reminder, title, body, tag }) => {
         triggerNotification(title, body, tag, reminder);
       });
 
-      // 2. Check Scheduled Meds
+      // 1b. Check any snoozed alarms whose wake time has arrived
+      if (snoozedAlarmsRef.current.length > 0) {
+        const dueSnoozes = snoozedAlarmsRef.current.filter((entry) => nowMs >= entry.wakeAtMs);
+        if (dueSnoozes.length > 0) {
+          snoozedAlarmsRef.current = snoozedAlarmsRef.current.filter((entry) => nowMs < entry.wakeAtMs);
+          dueSnoozes.forEach((entry) => {
+            triggerNotification(
+              `Snoozed: ${entry.title}`,
+              entry.body,
+              `${entry.tag}_snooze_${Math.floor(entry.wakeAtMs / 60000)}`,
+              entry.reminder
+            );
+          });
+        }
+      }
+
+      // 2. Check Scheduled Meds (minute-normalized, local calendar day)
       scheduledMeds.forEach(med => {
-        if (!med.completed && med.time === currentTimeStr && med.date && med.date.startsWith(todayISO)) {
-          triggerNotification(`Medication Reminder: ${med.name || med.title}`, `It's time for ${med.dosage}.`, `med_${med.id}`);
+        if (!med.completed && med.time && parseToMinutes(med.time) === currentMinutesTotal && isDateToday(med.date)) {
+          triggerNotification(`Medication Reminder: ${med.name || med.title}`, `It's time for ${med.dosage || 'dose'}.`, `med_${med.id}`);
         }
       });
 
       // 3. Check Scheduled Meals
       scheduledMeals.forEach(meal => {
-        if (!meal.completed && meal.time === currentTimeStr && meal.date && meal.date.startsWith(todayISO)) {
-          triggerNotification(`Feeding Reminder: ${meal.title}`, `Scheduled for ${meal.time}.`, `meal_${meal.id}`);
+        if (!meal.completed && meal.time && parseToMinutes(meal.time) === currentMinutesTotal && isDateToday(meal.date)) {
+          triggerNotification(`Feeding Reminder: ${meal.title || meal.meal?.title || 'Scheduled Meal'}`, `Scheduled for ${meal.time}.`, `meal_${meal.id}`);
         }
       });
-      
+
       // 4. Check Scheduled Activities
       scheduledActivities.forEach(act => {
-        if (!act.completed && act.time === currentTimeStr && act.date && act.date.startsWith(todayISO)) {
-          triggerNotification(`Activity: ${act.title}`, `Scheduled for ${act.duration}.`, `act_${act.id}`);
+        if (!act.completed && act.time && parseToMinutes(act.time) === currentMinutesTotal && isDateToday(act.date)) {
+          triggerNotification(`Activity: ${act.title}`, `Scheduled for ${act.duration || act.time}.`, `act_${act.id}`);
+        }
+      });
+
+      // 5. Check Scheduled Vaccines due today (once per day)
+      (vaccineSchedule || []).forEach(vax => {
+        if (vax.status !== 'Completed' && isDateToday(vax.date)) {
+          const vaxCacheKey = `notified_vax_${vax.id}_${todayLocalISO}`;
+          if (!localStorage.getItem(vaxCacheKey)) {
+            setNotifications(prev => [
+              {
+                id: `vax-notif-${Date.now()}-${vax.id}`,
+                title: `Immunization Due Today: ${vax.name}`,
+                desc: vax.age ? `Milestone: ${vax.age}` : undefined,
+                time: 'Today',
+                read: false
+              },
+              ...prev
+            ]);
+            localStorage.setItem(vaxCacheKey, 'true');
+          }
         }
       });
     };
@@ -1312,7 +1942,7 @@ export default function App() {
     checkAlarms();
     const interval = setInterval(checkAlarms, 20000);
     return () => clearInterval(interval);
-  }, [reminders, scheduledMeds, scheduledMeals, scheduledActivities]);
+  }, [reminders, scheduledMeds, scheduledMeals, scheduledActivities, vaccineSchedule]);
 
   const handleTakeActiveAlarm = (rem: Reminder) => {
     if (rem.scheduleType === 'prn') {
@@ -1361,6 +1991,19 @@ export default function App() {
   };
 
   const handleSnoozeActiveAlarm = (rem: Reminder, minutes: number = 10) => {
+    const alarmTitle = activeAlarm?.title || rem.title;
+    const alarmBody = activeAlarm?.body || rem.dosage || 'Scheduled reminder';
+    const alarmTag = activeAlarm?.tag || `rem_${rem.id}`;
+    snoozedAlarmsRef.current = [
+      ...snoozedAlarmsRef.current.filter((entry) => entry.reminder.id !== rem.id),
+      {
+        reminder: rem,
+        title: alarmTitle,
+        body: alarmBody,
+        tag: alarmTag,
+        wakeAtMs: Date.now() + minutes * 60_000,
+      },
+    ];
     setActiveAlarm(null);
     setNotifications(prev => [
       {
@@ -1377,27 +2020,9 @@ export default function App() {
     setActiveAlarm(null);
   };
 
-  const [vaccineSchedule, setVaccineSchedule] = useState<any[]>(() => {
-    const saved = localStorage.getItem('vaccine_schedule');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return sanitizeVaccineSchedule(parsed);
-        }
-      } catch (e) {}
-    }
-    return sanitizeVaccineSchedule(DEFAULT_WHO_CDC_VACCINE_SCHEDULE);
-  });
-
-  useEffect(() => {
-    localStorage.setItem('vaccine_schedule', JSON.stringify(vaccineSchedule));
-  }, [vaccineSchedule]);
-
   const [userRole, setUserRole] = useState<'admin' | 'family' | 'nanny'>(() => {
     const invite = parseVillageInviteFromUrl();
-    if (invite.role) return invite.role;
-    if (invite.villageToken) return 'family';
+    if (invite.villageToken && invite.role) return invite.role;
     return (localStorage.getItem('userRole') as any) || 'admin';
   });
 
@@ -1426,7 +2051,7 @@ export default function App() {
     } catch { return {}; }
   });
   const [sunlightToday, setSunlightToday] = useState<number>(() => {
-    return parseInt(localStorage.getItem('sun_today') || '0', 10) || 0;
+    return Number.parseInt(localStorage.getItem('sun_today') || '0', 10) || 0;
   });
   const [teethingMap, setTeethingMap] = useState<Record<string, { emerged: boolean; date?: string; symptoms?: string[]; remedies?: string[] }>>(() => {
     try {
@@ -1441,7 +2066,7 @@ export default function App() {
     } catch { return []; }
   });
   const [questTimeToday, setQuestTimeToday] = useState<number>(() => {
-    return parseFloat(localStorage.getItem('quest_today') || '0') || 0;
+    return Number.parseFloat(localStorage.getItem('quest_today') || '0') || 0;
   });
   const [questLogs, setQuestLogs] = useState<any[]>(() => {
     try {
@@ -1464,6 +2089,7 @@ export default function App() {
   const [villageOwnerId, setVillageOwnerId] = useState<string>(() => localStorage.getItem('ama_village_owner_id') || '');
   const [villageMembers, setVillageMembers] = useState<VillageMemberRecord[]>([]);
   const [villageConnections, setVillageConnections] = useState<VillageConnectionEntry[]>(() => loadVillageConnections());
+  const [verifiedVillageKey, setVerifiedVillageKey] = useState<string>('');
 
   useEffect(() => { localStorage.setItem('userRole', userRole); }, [userRole]);
   useEffect(() => { localStorage.setItem('memories', JSON.stringify(memories)); }, [memories]);
@@ -1478,7 +2104,13 @@ export default function App() {
   useEffect(() => { localStorage.setItem('reading_logs', JSON.stringify(readingLogs)); }, [readingLogs]);
 
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
+  const isAuthenticated = Boolean(currentUser && !currentUser.isAnonymous);
+  const isSuperAdmin = Boolean(superAdminToken) || serverAdminStatus.isSuperAdmin;
+  useEffect(() => {
+    isSuperAdminRef.current = isSuperAdmin;
+  }, [isSuperAdmin]);
   const isViewingRemoteVillage = Boolean(
+    !isSuperAdmin &&
     activeVillageToken &&
     currentUser &&
     villageOwnerId &&
@@ -1490,7 +2122,7 @@ export default function App() {
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   const [lastLocalUpdate, setLastLocalUpdate] = useState<number>(() => {
-    return parseInt(localStorage.getItem('lastLocalUpdate') || '0', 10);
+    return Number.parseInt(localStorage.getItem('lastLocalUpdate') || '0', 10);
   });
 
   // Keep track of internet connection status
@@ -1548,44 +2180,18 @@ export default function App() {
     readingLogs
   ]);
 
-  // --- Google Sign-In, Account Linking, and Sign-Out Handlers ---
+  // Google sign-in, account linking, and sign-out handlers
   const handleGoogleSignIn = async () => {
     try {
       setIsSyncing(true);
-      if (auth.currentUser && auth.currentUser.isAnonymous) {
-        // Link the temporary guest user ID to their Google account
-        await linkWithPopup(auth.currentUser, googleProvider);
-        
-        // Notify the user of successful linkage
-        setNotifications(prev => [
-          {
-            id: Date.now().toString(),
-            title: 'Backup Created!',
-            desc: 'Your baby tracking data has been linked to your Google account securely.',
-            time: 'Just now',
-            type: 'system',
-            read: false
-          },
-          ...prev
-        ]);
-      } else {
-        // Fallback or standard sign-in
-        await signInWithPopup(auth, googleProvider);
-      }
+      await signInWithPopup(auth, googleProvider);
+      showAppToast('Signed in with Google!', 'success');
     } catch (err: any) {
-      console.error("Authentication / Linking failed:", err);
-      if (err.code === 'auth/credential-already-in-use') {
-        try {
-          await signInWithPopup(auth, googleProvider);
-          showAppToast('Signed in to your existing Google backup!', 'success');
-        } catch (signInErr) {
-          console.error("Standard Google Sign-In failed:", signInErr);
-          showAppToast('Could not switch to existing Google account.', 'error');
-        }
-      } else if (err.code === 'auth/unauthorized-domain') {
+      console.error("Google Sign-In failed:", err);
+      if (err.code === 'auth/unauthorized-domain') {
         showAppToast("This domain isn't authorized in Firebase Console -> Authentication -> Authorized domains.", 'error');
       } else {
-        showAppToast("Failed to connect account: " + (err.message || err), 'error');
+        showAppToast("Failed to sign in: " + (err.message || err), 'error');
       }
     } finally {
       setIsSyncing(false);
@@ -1594,40 +2200,189 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
+      if (superAdminToken) {
+        fetch('/api/admin/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${superAdminToken}` },
+        }).catch(() => {});
+        updateSuperAdminToken(null);
+      }
+      setServerAdminStatus({ isSuperAdmin: false, isVerifiedFirebaseSuperAdmin: false });
       await signOut(auth);
       setCurrentUser(null);
       setIsInitialLoadComplete(false);
+      localStorage.removeItem('ama_onboarded');
       localStorage.removeItem('lastLocalUpdate');
+      localStorage.removeItem('userRole');
+      localStorage.removeItem('ama_user_role');
+      localStorage.removeItem('ama_village_sync_token');
+      localStorage.removeItem('ama_village_owner_id');
+      localStorage.removeItem('ama_pending_village_role');
+      localStorage.removeItem('ama_onboarding_account_type');
+      localStorage.removeItem('ama_village_connections');
+      clearStoredVillageConnection();
+      setActiveVillageToken('');
+      setVillageOwnerId('');
+      setVerifiedVillageKey('');
+      setVillageConnections([]);
+      setVillageMembers([]);
+      setUserRole('admin');
+      setShowOnboarding(true);
     } catch (err) {
       console.error("Sign out failed:", err);
     }
   };
 
+  const isValidFirestoreDocId = (value: unknown): value is string =>
+    typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+
   const handleDeleteAccount = async () => {
-    // 1. If there's a logged-in user, attempt cloud delete
-    const currentUser = auth.currentUser;
-    if (currentUser) {
+    const signedInUser = auth.currentUser;
+    if (!signedInUser || signedInUser.isAnonymous) {
+      throw new Error('You must be signed in to permanently delete your account.');
+    }
+    if (!isValidFirestoreDocId(signedInUser.uid)) {
+      throw new Error('Invalid user account identifier.');
+    }
+
+    const uid = signedInUser.uid;
+
+    // 1. Verify ownership & delete only the signed-in user's own personal user doc
+    const userDocRef = doc(db, 'users', uid);
+    const userSnap = await getDoc(userDocRef);
+    if (userSnap.exists()) {
+      const userData = userSnap.data();
+      if (userData?.userId !== uid) {
+        throw new Error('Ownership verification failed on user record.');
+      }
       try {
-        const userDocRef = doc(db, 'users', currentUser.uid);
-        try {
-          await deleteDoc(userDocRef);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `users/${currentUser.uid}`);
-        }
-        
-        // Delete user account in Firebase Auth
-        if (!currentUser.isAnonymous) {
-          await deleteUser(currentUser);
-        }
+        await deleteDoc(userDocRef);
       } catch (err) {
-        console.error("Cloud data delete failed/requires recent login:", err);
+        handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
       }
     }
 
-    // 2. Clear all local storage keys completely
+    // 2. Delete user's own community member profile & private PII / omugwo logs
+    const memberProfileRef = doc(db, 'community_members', uid);
+    try {
+      const memberProfileSnap = await getDoc(memberProfileRef);
+      if (memberProfileSnap.exists() && memberProfileSnap.data()?.userId === uid) {
+        await deleteDoc(memberProfileRef);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `community_members/${uid}`);
+    }
+
+    try {
+      const piiRef = doc(db, 'users', uid, 'private', 'pii');
+      const piiSnap = await getDoc(piiRef);
+      if (piiSnap.exists()) {
+        await deleteDoc(piiRef);
+      }
+    } catch (err) {
+      console.warn('Private PII cleanup skipped:', err);
+    }
+
+    try {
+      const omugwoSnap = await getDocs(
+        query(collection(db, 'users', uid, 'omugwo_logs'), where('userId', '==', uid))
+      );
+      await Promise.all(omugwoSnap.docs.map(d => deleteDoc(d.ref)));
+    } catch (err) {
+      console.warn('Omugwo logs cleanup skipped:', err);
+    }
+
+    // 3. Handle top-level Care Village memberships & Primary Parent owned village cleanup (/villages/{token})
+    const candidateTokens = Array.from(
+      new Set(
+        [activeVillageToken, ...villageConnections.map(c => c.villageToken)].filter(
+          (tok): tok is string => isValidFirestoreDocId(tok) && tok !== 'demo-village'
+        )
+      )
+    );
+
+    for (const token of candidateTokens) {
+      const villageRef = doc(db, 'villages', token);
+      let villageSnap;
+      try {
+        villageSnap = await getDoc(villageRef);
+      } catch {
+        continue;
+      }
+      if (!villageSnap.exists()) continue;
+
+      const villageData = villageSnap.data();
+      const isStrictParentOwner =
+        userRole === 'admin' &&
+        villageData?.ownerId === uid &&
+        villageData?.villageToken === token;
+
+      if (isStrictParentOwner) {
+        // Primary Parent is deleting their account: erase child logs & village owned by this parent BEFORE removing village doc
+        const logsSnap = await getDocs(
+          query(collection(db, 'villages', token, 'logs'), where('villageOwnerId', '==', uid))
+        );
+        await Promise.all(logsSnap.docs.map(d => deleteDoc(d.ref)));
+
+        const diarySnap = await getDocs(
+          query(collection(db, 'villages', token, 'family_diary'), where('villageOwnerId', '==', uid))
+        );
+        await Promise.all(diarySnap.docs.map(d => deleteDoc(d.ref)));
+
+        const shiftsSnap = await getDocs(
+          query(collection(db, 'caregiver_shifts'), where('villageOwnerId', '==', uid))
+        );
+        await Promise.all(
+          shiftsSnap.docs
+            .filter(d => !d.data()?.villageToken || d.data()?.villageToken === token)
+            .map(d => deleteDoc(d.ref))
+        );
+
+        const sharedSnap = await getDoc(doc(db, 'villages', token, 'shared_logs', 'latest'));
+        if (sharedSnap.exists()) {
+          await deleteDoc(sharedSnap.ref);
+        }
+
+        const familyStateSnap = await getDoc(doc(db, 'villages', token, 'family_state', 'latest'));
+        if (familyStateSnap.exists()) {
+          await deleteDoc(familyStateSnap.ref);
+        }
+
+        const membersSnap = await getDocs(
+          query(collection(db, 'villages', token, 'members'), where('villageOwnerId', '==', uid))
+        );
+        await Promise.all(membersSnap.docs.map(d => deleteDoc(d.ref)));
+
+        try {
+          await deleteDoc(villageRef);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `villages/${token}`);
+        }
+      } else {
+        // Non-parent role (or non-owner): remove ONLY their own membership record; NEVER touch child care logs or shifts
+        const ownMemberRef = doc(db, 'villages', token, 'members', uid);
+        try {
+          const ownMemberSnap = await getDoc(ownMemberRef);
+          if (
+            ownMemberSnap.exists() &&
+            ownMemberSnap.data()?.uid === uid &&
+            ownMemberSnap.data()?.villageToken === token
+          ) {
+            await deleteDoc(ownMemberRef);
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `villages/${token}/members/${uid}`);
+        }
+      }
+    }
+
+    // 4. Delete the Firebase Auth user account (must succeed before wiping local session)
+    await deleteUser(signedInUser);
+
+    // 5. Clear all local storage keys completely
     localStorage.clear();
 
-    // 3. Reset all React States to initial/clean-slate defaults
+    // 6. Reset all React States to initial/clean-slate defaults
     setBabyName('');
     setParentName('');
     setParentDob('');
@@ -1667,28 +2422,208 @@ export default function App() {
     setReadingLogs([]);
     setActiveVillageToken('');
     setVillageOwnerId('');
+    setVerifiedVillageKey('');
     setVillageMembers([]);
     setVillageConnections([]);
     clearStoredVillageConnection();
-    try { localStorage.removeItem('ama_village_connections'); } catch {}
+    try {
+      localStorage.removeItem('ama_village_connections');
+    } catch (err) {
+      console.warn('Failed removing village connections:', err);
+    }
 
-    // Turn onboarding back on without creating any guest account automatically
-    setShowOnboarding(true);
+    setShowOnboarding(false);
+    setActiveScreen('landing');
 
-    // Sign out to clear active Firebase Session
     try {
       await signOut(auth);
       setCurrentUser(null);
-    } catch (e) {}
+    } catch (e) {
+      console.warn('Sign-out cleanup warning:', e);
+    }
+  };
+
+  const handleDeleteChildLogs = async () => {
+    if (userRole !== 'admin') {
+      showAppToast('🔒 Only the Primary Parent can delete child care logs.', 'error');
+      return;
+    }
+    const signedInUser = auth.currentUser;
+    if (!signedInUser || signedInUser.isAnonymous || !isValidFirestoreDocId(signedInUser.uid)) {
+      showAppToast('🔒 Please sign in as the Primary Parent to erase child care logs.', 'error');
+      return;
+    }
+
+    const uid = signedInUser.uid;
+    if (isValidFirestoreDocId(activeVillageToken) && activeVillageToken !== 'demo-village') {
+      try {
+        const villageRef = doc(db, 'villages', activeVillageToken);
+        const villageSnap = await getDoc(villageRef);
+        if (villageSnap.exists()) {
+          const vData = villageSnap.data();
+          if (vData?.ownerId !== uid || vData?.villageToken !== activeVillageToken) {
+            showAppToast('🔒 Only the Primary Parent owner can delete child care logs.', 'error');
+            return;
+          }
+
+          const logsSnap = await getDocs(
+            query(collection(db, 'villages', activeVillageToken, 'logs'), where('villageOwnerId', '==', uid))
+          );
+          await Promise.all(logsSnap.docs.map(d => deleteDoc(d.ref)));
+
+          const diarySnap = await getDocs(
+            query(collection(db, 'villages', activeVillageToken, 'family_diary'), where('villageOwnerId', '==', uid))
+          );
+          await Promise.all(diarySnap.docs.map(d => deleteDoc(d.ref)));
+
+          const shiftsSnap = await getDocs(
+            query(collection(db, 'caregiver_shifts'), where('villageOwnerId', '==', uid))
+          );
+          await Promise.all(
+            shiftsSnap.docs
+              .filter(d => !d.data()?.villageToken || d.data()?.villageToken === activeVillageToken)
+              .map(d => deleteDoc(d.ref))
+          );
+
+          const sharedSnap = await getDoc(doc(db, 'villages', activeVillageToken, 'shared_logs', 'latest'));
+          if (sharedSnap.exists()) {
+            await deleteDoc(sharedSnap.ref);
+          }
+
+          const familyStateSnap = await getDoc(doc(db, 'villages', activeVillageToken, 'family_state', 'latest'));
+          if (familyStateSnap.exists()) {
+            await deleteDoc(familyStateSnap.ref);
+          }
+
+          const blankEncrypted = encryptString(JSON.stringify({
+            babyName,
+            babyDob,
+            babyAge,
+            feedingLogs: [],
+            sleepLogs: [],
+            diaperLogs: [],
+            growthLogs: [],
+            loggedMeals: [],
+            observationLogs: [],
+            loggedMoods: [],
+            memories: []
+          }));
+          await setDoc(villageRef, {
+            villageToken: activeVillageToken,
+            ownerId: uid,
+            babyName: babyName || 'Baby',
+            babyDob: babyDob || '',
+            babyAge: babyAge || '',
+            activeBabyId: activeBabyId || 'baby-primary',
+            babyProfiles: babyProfiles || [],
+            fluidTarget: 250,
+            allergenMatrix: [],
+            vaccineSchedule: [],
+            encryptedPayload: blankEncrypted,
+            updatedBy: uid,
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `villages/${activeVillageToken}`);
+      }
+    }
+
+    // Reset local care logs and health records
+    setFeedingLogs([]);
+    setSleepLogs([]);
+    setDiaperLogs([]);
+    setGrowthLogs([]);
+    setLoggedMeals([]);
+    setObservationLogs([]);
+    setLoggedMoods([]);
+    setMemories([]);
+    setAllergenMatrix([]);
+    setVaccineSchedule([]);
+    setActivities([]);
+    setReadingLogs([]);
+    setQuestLogs([]);
+    setScheduledMeals([]);
+    setScheduledActivities([]);
+    setScheduledMeds([]);
+    setReminders([]);
+
+    localStorage.removeItem('feedingLogs');
+    localStorage.removeItem('sleepLogs');
+    localStorage.removeItem('diaperLogs');
+    localStorage.removeItem('growthLogs');
+    localStorage.removeItem('loggedMeals');
+    localStorage.removeItem('observationLogs');
+    localStorage.removeItem('loggedMoods');
+    localStorage.removeItem('memories');
+    localStorage.removeItem('allergenMatrix');
+    localStorage.removeItem('vaccineSchedule');
+    localStorage.removeItem('activities');
+    localStorage.removeItem('readingLogs');
+    localStorage.removeItem('questLogs');
+
+    const currentChildId = activeBabyId || 'baby-primary';
+    setBabyWorkspaces(prev => {
+      const next = { ...prev, [currentChildId]: createEmptyBabyWorkspace() };
+      try {
+        localStorage.setItem('ama_baby_workspaces', JSON.stringify(next));
+      } catch {
+        // Ignore storage quota warning
+      }
+      return next;
+    });
+
+    showAppToast(`Child care logs and records for ${babyName || 'child'} have been erased.`, 'success');
   };
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
-        setCurrentUser(user);
-        
-        const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
-        if (!isOnboarded && user.isAnonymous) {
+        if (user.isAnonymous) {
+          try {
+            await signOut(auth);
+          } catch (err) {
+            console.warn('Failed signing out legacy anonymous user:', err);
+          }
+          localStorage.removeItem('ama_onboarded');
+          setCurrentUser(null);
+          setShowOnboarding(false);
+          setIsInitialLoadComplete(true);
+          setActiveScreen('landing');
+          return;
+        }
+        let activeAuthUser = user;
+        const wasUnverified = !user.emailVerified;
+        if (wasUnverified) {
+          try {
+            await user.reload();
+            if (auth.currentUser) {
+              activeAuthUser = auth.currentUser;
+            }
+          } catch {
+            // Ignore offline reload error
+          }
+        }
+        setCurrentUser(activeAuthUser);
+        let detectedSuperAdmin = Boolean(sessionStorage.getItem('ama_admin_token')?.startsWith('adm.'));
+        try {
+          const idToken = await activeAuthUser.getIdToken(true);
+          const adminStatus = await fetchSuperAdminStatus(idToken);
+          detectedSuperAdmin = detectedSuperAdmin || Boolean(adminStatus.isSuperAdmin);
+          setServerAdminStatus({
+            isSuperAdmin: adminStatus.isSuperAdmin,
+            isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
+          });
+          if (adminStatus.isSuperAdmin) {
+            localStorage.setItem('ama_onboarded', 'true');
+            setShowOnboarding(false);
+          }
+        } catch {
+          // Preserve existing status if offline
+        }
+
+        // Super Admin enters for monitoring only: never create or sync a personal /users/{uid} baby hub or Care Village
+        if (detectedSuperAdmin) {
           setIsInitialLoadComplete(true);
           return;
         }
@@ -1700,7 +2635,12 @@ export default function App() {
           try {
             docSnap = await getDoc(userDocRef);
           } catch (err) {
-            handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+            try {
+              handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+            } catch (loggedErr) {
+              console.warn('Firestore user profile read warning:', loggedErr);
+            }
+            setIsInitialLoadComplete(true);
             return;
           }
           const activeInviteToken = parseVillageInviteFromUrl().villageToken || getStoredVillageToken();
@@ -1710,6 +2650,33 @@ export default function App() {
             ((!!storedOwner && storedOwner !== user.uid) ||
               localStorage.getItem('ama_onboarding_account_type') === 'village_member');
 
+          const collectHubConnections = (raw: any, decrypted: any): VillageConnectionEntry[] => {
+            const collected: VillageConnectionEntry[] = [];
+            if (raw?.villageIndex && typeof raw.villageIndex === 'object') {
+              Object.values(raw.villageIndex as Record<string, Partial<UserVillageIndexEntry>>).forEach((entry) => {
+                if (entry?.villageToken && isValidFirestoreDocId(entry.villageToken)) {
+                  collected.push({
+                    villageToken: entry.villageToken,
+                    villageOwnerId: entry.villageOwnerId || (entry.isOwnChild ? user.uid : ''),
+                    babyName: entry.babyName || 'Baby',
+                    role: entry.role || (entry.isOwnChild ? 'admin' : 'family'),
+                    isOwnChild: Boolean(entry.isOwnChild || entry.role === 'admin'),
+                    addedAt: entry.updatedAt || new Date().toISOString(),
+                    lastSyncedAt: entry.updatedAt
+                  });
+                }
+              });
+            }
+            if (Array.isArray(decrypted?.villageConnections)) {
+              decrypted.villageConnections.forEach((c: VillageConnectionEntry) => {
+                if (c?.villageToken && isValidFirestoreDocId(c.villageToken)) {
+                  collected.push(c);
+                }
+              });
+            }
+            return collected;
+          };
+
           if (docSnap.exists()) {
             const rawData = docSnap.data();
             const data = processCloudData(rawData);
@@ -1717,7 +2684,20 @@ export default function App() {
             // Conflict Resolution: compare cloud updatedAt with local lastLocalUpdate
             const cloudTime = data.updatedAt ? new Date(data.updatedAt).getTime() : 0;
             const localSaved = localStorage.getItem('lastLocalUpdate');
-            const localTime = localSaved ? parseInt(localSaved, 10) : 0;
+            const localTime = localSaved ? Number.parseInt(localSaved, 10) : 0;
+
+            const hubConnections = collectHubConnections(rawData, data);
+            if (hubConnections.length > 0) {
+              const localConns = loadVillageConnections();
+              const mergedMap = new Map<string, VillageConnectionEntry>();
+              localConns.forEach((c) => mergedMap.set(c.villageToken, c));
+              hubConnections.forEach((c) => {
+                if (c?.villageToken && !mergedMap.has(c.villageToken)) mergedMap.set(c.villageToken, c);
+              });
+              const mergedList = Array.from(mergedMap.values());
+              saveVillageConnections(mergedList);
+              setVillageConnections(mergedList);
+            }
 
             if (cloudTime >= localTime) {
               // Cloud has newer data: update local states, but preserve remote Village workspace if joining someone else's village
@@ -1736,152 +2716,126 @@ export default function App() {
               }
               if (data.parentName !== undefined) setOnboardingParentName(data.parentName);
 
-              if (Array.isArray(data.villageConnections) && data.villageConnections.length > 0) {
-                const localConns = loadVillageConnections();
-                const mergedMap = new Map<string, VillageConnectionEntry>();
-                localConns.forEach((c) => mergedMap.set(c.villageToken, c));
-                data.villageConnections.forEach((c: VillageConnectionEntry) => {
-                  if (c && c.villageToken && !mergedMap.has(c.villageToken)) mergedMap.set(c.villageToken, c);
-                });
-                const mergedList = Array.from(mergedMap.values());
-                saveVillageConnections(mergedList);
-                setVillageConnections(mergedList);
-              }
-
               if (!isJoinedRemoteVillage) {
-                if (data.allergenMatrix !== undefined) setAllergenMatrix(data.allergenMatrix);
-                if (data.weeklyPlan !== undefined) setWeeklyPlan(data.weeklyPlan);
-                if (data.groceryChecked !== undefined) setGroceryChecked(data.groceryChecked);
-                if (data.diaperLogs !== undefined) setDiaperLogs(data.diaperLogs);
-                if (data.notifications !== undefined) setNotifications(data.notifications);
-                if (data.growthLogs !== undefined) setGrowthLogs(data.growthLogs);
-                if (data.allTimePoints !== undefined) setAllTimePoints(data.allTimePoints);
-                if (data.dailyStreak !== undefined) setDailyStreak(data.dailyStreak);
-                if (data.lastQuestDate !== undefined) setLastQuestDate(data.lastQuestDate);
-                if (data.lastStreakDate !== undefined) setLastStreakDate(data.lastStreakDate);
-                if (data.activities !== undefined) setActivities(data.activities);
-                if (data.fluidMl !== undefined) setFluidMl(data.fluidMl);
-                if (data.fluidTarget !== undefined) setFluidTarget(data.fluidTarget);
-                if (data.loggedMeals !== undefined) setLoggedMeals(data.loggedMeals);
-                if (data.observationLogs !== undefined) setObservationLogs(data.observationLogs);
-                if (data.loggedMoods !== undefined) setLoggedMoods(data.loggedMoods);
-                if (data.personalRecipes !== undefined) setPersonalRecipes(data.personalRecipes);
-                if (data.scheduledMeals !== undefined) setScheduledMeals(data.scheduledMeals);
-                if (data.scheduledActivities !== undefined) setScheduledActivities(data.scheduledActivities);
-                if (data.scheduledMeds !== undefined) setScheduledMeds(data.scheduledMeds);
-                if (data.reminders !== undefined) setReminders(data.reminders);
-                if (data.vaccineSchedule !== undefined) setVaccineSchedule(sanitizeVaccineSchedule(data.vaccineSchedule));
-                if (data.userRole !== undefined) setUserRole(data.userRole);
-                if (data.memories !== undefined) setMemories(data.memories);
+                applyCloudWorkspacePayload(data, activeInviteToken);
               }
 
               setLastLocalUpdate(cloudTime);
               localStorage.setItem('lastLocalUpdate', cloudTime.toString());
-              addAuditLog('Database Loaded', 'End-to-end encrypted backup loaded and decrypted locally.', 'DATA_ACCESS');
+              addAuditLog('Database Loaded', 'Synced workspace loaded from Firestore over HTTPS and decoded locally.', 'DATA_ACCESS');
             } else {
               // Local changes are newer: push to cloud to resolve conflict (skip personal child logs if currently viewing another baby's village)
               if (!isJoinedRemoteVillage) {
-                const statePayload = {
-                  isPremium,
-                  babyName,
-                  parentName,
-                  parentDob,
-                  villageConnections: loadVillageConnections(),
-                  allergenMatrix,
-                  weeklyPlan,
-                  groceryChecked,
-                  diaperLogs,
-                  notifications,
-                  growthLogs,
-                  allTimePoints,
-                  dailyStreak,
-                  lastQuestDate,
-                  lastStreakDate,
-                  activities,
-                  fluidMl,
-                  fluidTarget,
-                  loggedMeals,
-                  observationLogs,
-                  loggedMoods,
-                  personalRecipes,
-                  scheduledMeals,
-                  scheduledActivities,
-                  scheduledMeds,
-                  reminders,
-                  vaccineSchedule,
-                  userRole,
-                  memories
-                };
+                const statePayload = buildCloudStatePayload();
                 const encryptedPayload = encryptString(JSON.stringify(statePayload));
+                const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
                 try {
                   await setDoc(userDocRef, {
                     userId: user.uid,
                     encryptedPayload,
+                    villageIndex,
+                    ownedVillageIds,
+                    joinedVillageIds,
                     updatedAt: new Date(localTime).toISOString()
                   });
                 } catch (err) {
-                  handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+                  try {
+                    handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+                  } catch (loggedErr) {
+                    console.warn('Firestore user profile write warning:', loggedErr);
+                  }
                 }
-                addAuditLog('Database Synced', 'Local newer changes encrypted and synchronized to cloud.', 'DATA_ACCESS');
+                addAuditLog('Database Synced', 'Local workspace updates synchronized to Firestore over HTTPS.', 'DATA_ACCESS');
               }
             }
           } else if (!isJoinedRemoteVillage) {
             // No Cloud document exists: push local data to Cloud for own parent workspace
             const localSaved = localStorage.getItem('lastLocalUpdate');
-            const localTime = localSaved ? parseInt(localSaved, 10) : Date.now();
-            const statePayload = {
-              isPremium,
-              babyName,
-              parentName,
-              parentDob,
-              villageConnections: loadVillageConnections(),
-              allergenMatrix,
-              weeklyPlan,
-              groceryChecked,
-              diaperLogs,
-              notifications,
-              growthLogs,
-              allTimePoints,
-              dailyStreak,
-              lastQuestDate,
-              lastStreakDate,
-              activities,
-              fluidMl,
-              fluidTarget,
-              loggedMeals,
-              observationLogs,
-              loggedMoods,
-              personalRecipes,
-              scheduledMeals,
-              scheduledActivities,
-              scheduledMeds,
-              reminders,
-              vaccineSchedule,
-              userRole,
-              memories
-            };
+            const localTime = localSaved ? Number.parseInt(localSaved, 10) : Date.now();
+            const statePayload = buildCloudStatePayload();
             const encryptedPayload = encryptString(JSON.stringify(statePayload));
+            const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
             try {
               await setDoc(userDocRef, {
                 userId: user.uid,
                 encryptedPayload,
+                villageIndex,
+                ownedVillageIds,
+                joinedVillageIds,
                 updatedAt: new Date(localTime).toISOString()
               });
             } catch (err) {
-              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+              try {
+                handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+              } catch (loggedErr) {
+                console.warn('Firestore initial profile write warning:', loggedErr);
+              }
             }
-            addAuditLog('Account Initialized', 'Secure end-to-end cloud workspace initialized for user.', 'ACCOUNT');
+            addAuditLog('Account Initialized', 'Cloud workspace initialized and synced to Firestore over HTTPS.', 'ACCOUNT');
           }
+
+          // Hydrate any /villages/{token} where user.uid is in memberUids or ownerId
+          listUserVillages(user.uid).then((discoveredVillages) => {
+            if (!discoveredVillages.length) return;
+            const localConns = loadVillageConnections();
+            const mergedMap = new Map<string, VillageConnectionEntry>();
+            localConns.forEach((c) => mergedMap.set(c.villageToken, c));
+            discoveredVillages.forEach((v) => {
+              if (!v?.villageToken || mergedMap.has(v.villageToken)) return;
+              const roleFromMap = v.memberRoles?.[user.uid];
+              const inferredRole: VillageRole =
+                v.ownerId === user.uid
+                  ? 'admin'
+                  : roleFromMap === 'nanny' || roleFromMap === 'family' || roleFromMap === 'admin'
+                    ? roleFromMap
+                    : Array.isArray(v.familyUids) && v.familyUids.includes(user.uid)
+                      ? 'family'
+                      : 'nanny';
+              mergedMap.set(v.villageToken, {
+                villageToken: v.villageToken,
+                villageOwnerId: v.ownerId,
+                babyName: v.babyName || 'Baby',
+                babyAge: v.babyAge,
+                babyDob: v.babyDob,
+                role: inferredRole,
+                isOwnChild: v.ownerId === user.uid,
+                addedAt: v.updatedAt || new Date().toISOString(),
+                lastSyncedAt: v.updatedAt
+              });
+            });
+            const mergedList = Array.from(mergedMap.values());
+            if (mergedList.length !== localConns.length) {
+              saveVillageConnections(mergedList);
+              setVillageConnections(mergedList);
+            }
+          }).catch(() => {});
         } catch (err) {
-          console.error("Failed to load user data from Firestore:", err);
+          console.warn("Firestore user data fallback to local workspace:", err);
         } finally {
           setIsInitialLoadComplete(true);
         }
       } else {
-        // Do NOT auto-register guest accounts on boot; guest sign-in happens only when
-        // the user opens the onboarding form, fills details, and chooses Continue as Guest.
+        const storedAdmin = sessionStorage.getItem('ama_admin_token');
+        if (storedAdmin && storedAdmin.startsWith('adm.')) {
+          setShowOnboarding(false);
+          setIsInitialLoadComplete(true);
+          return;
+        }
+        setServerAdminStatus({ isSuperAdmin: false, isVerifiedFirebaseSuperAdmin: false });
+        localStorage.removeItem('ama_onboarded');
         setCurrentUser(null);
+        setShowOnboarding(false);
         setIsInitialLoadComplete(true);
+        setActiveScreen((currentScreen) => {
+          const publicScreens = ['landing', 'blog', 'blog-article', 'about', 'contact', 'user-guide', 'legal-terms', 'safety-guide', 'admin-studio'];
+          if (currentScreen === 'feeding' && feedingTrackerTabRef.current === 'guide') {
+            return currentScreen;
+          }
+          if (!publicScreens.includes(currentScreen)) {
+            return 'landing';
+          }
+          return currentScreen;
+        });
       }
     });
     return () => unsubscribe();
@@ -1890,7 +2844,7 @@ export default function App() {
   // Real-time Cloud Sync Listener
   useEffect(() => {
     const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
-    if (!currentUser || !isInitialLoadComplete || !isOnline || !isOnboarded || showOnboarding) return;
+    if (isSuperAdmin || !currentUser || !isInitialLoadComplete || !isOnline || !isOnboarded || showOnboarding) return;
 
     const userDocRef = doc(db, 'users', currentUser.uid);
     const unsubscribe = onSnapshot(
@@ -1906,12 +2860,37 @@ export default function App() {
               setIsSyncing(true);
               if (cloudData.parentName !== undefined) setParentName(cloudData.parentName);
               if (cloudData.parentDob !== undefined) setParentDob(cloudData.parentDob);
-              if (Array.isArray(cloudData.villageConnections) && cloudData.villageConnections.length > 0) {
+              if (rawCloudData?.villageIndex && typeof rawCloudData.villageIndex === 'object') {
+                const localConns = loadVillageConnections();
+                const mergedMap = new Map<string, VillageConnectionEntry>();
+                localConns.forEach((c) => mergedMap.set(c.villageToken, c));
+                Object.values(rawCloudData.villageIndex as Record<string, Partial<UserVillageIndexEntry>>).forEach((entry) => {
+                  if (entry?.villageToken && isValidFirestoreDocId(entry.villageToken) && !mergedMap.has(entry.villageToken)) {
+                    mergedMap.set(entry.villageToken, {
+                      villageToken: entry.villageToken,
+                      villageOwnerId: entry.villageOwnerId || (entry.isOwnChild ? currentUser.uid : ''),
+                      babyName: entry.babyName || 'Baby',
+                      role: entry.role || (entry.isOwnChild ? 'admin' : 'family'),
+                      isOwnChild: Boolean(entry.isOwnChild || entry.role === 'admin'),
+                      addedAt: entry.updatedAt || new Date().toISOString(),
+                      lastSyncedAt: entry.updatedAt
+                    });
+                  }
+                });
+                if (Array.isArray(cloudData.villageConnections)) {
+                  cloudData.villageConnections.forEach((c: VillageConnectionEntry) => {
+                    if (c?.villageToken && !mergedMap.has(c.villageToken)) mergedMap.set(c.villageToken, c);
+                  });
+                }
+                const mergedList = Array.from(mergedMap.values());
+                saveVillageConnections(mergedList);
+                setVillageConnections(mergedList);
+              } else if (Array.isArray(cloudData.villageConnections) && cloudData.villageConnections.length > 0) {
                 const localConns = loadVillageConnections();
                 const mergedMap = new Map<string, VillageConnectionEntry>();
                 localConns.forEach((c) => mergedMap.set(c.villageToken, c));
                 cloudData.villageConnections.forEach((c: VillageConnectionEntry) => {
-                  if (c && c.villageToken && !mergedMap.has(c.villageToken)) mergedMap.set(c.villageToken, c);
+                  if (c?.villageToken && !mergedMap.has(c.villageToken)) mergedMap.set(c.villageToken, c);
                 });
                 const mergedList = Array.from(mergedMap.values());
                 saveVillageConnections(mergedList);
@@ -1941,7 +2920,7 @@ export default function App() {
                 if (cloudData.scheduledMeds !== undefined) setScheduledMeds(cloudData.scheduledMeds);
                 if (cloudData.reminders !== undefined) setReminders(cloudData.reminders);
                 if (cloudData.vaccineSchedule !== undefined) setVaccineSchedule(sanitizeVaccineSchedule(cloudData.vaccineSchedule));
-                if (cloudData.userRole !== undefined) setUserRole(cloudData.userRole);
+                if (cloudData.userRole === 'admin' && !activeVillageToken) setUserRole('admin');
                 if (cloudData.memories !== undefined) setMemories(cloudData.memories);
               }
               
@@ -1955,20 +2934,24 @@ export default function App() {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, `users/${currentUser.uid}`);
+        try {
+          handleFirestoreError(error, OperationType.GET, `users/${currentUser.uid}`);
+        } catch (loggedErr) {
+          console.warn('Firestore real-time listener fallback:', loggedErr);
+        }
       }
     );
 
     return () => unsubscribe();
-  }, [currentUser, isInitialLoadComplete, isOnline, showOnboarding, isViewingRemoteVillage]);
+  }, [isSuperAdmin, currentUser, isInitialLoadComplete, isOnline, showOnboarding, isViewingRemoteVillage]);
 
   const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Auto Cloud Sync Effect with network state check and conflict resolution
-  // Guarded so viewing someone else's baby village NEVER overwrites personal /users/{uid} child logs
+  // Guarded so viewing someone else's baby village or monitoring as Super Admin NEVER writes personal /users/{uid} child logs
   useEffect(() => {
     const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
-    if (!currentUser || !isInitialLoadComplete || !isOnline || !isOnboarded || showOnboarding || isViewingRemoteVillage) return;
+    if (isSuperAdmin || !currentUser || !isInitialLoadComplete || !isOnline || !isOnboarded || showOnboarding || isViewingRemoteVillage) return;
 
     if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
 
@@ -1979,7 +2962,11 @@ export default function App() {
         try {
           docSnap = await getDoc(userDocRef);
         } catch (err) {
-          handleFirestoreError(err, OperationType.GET, `users/${currentUser.uid}`);
+          try {
+            handleFirestoreError(err, OperationType.GET, `users/${currentUser.uid}`);
+          } catch (loggedErr) {
+            console.warn('Firestore sync read fallback:', loggedErr);
+          }
           return;
         }
         
@@ -1996,30 +2983,7 @@ export default function App() {
             if (cloudData.babyName !== undefined) setBabyName(cloudData.babyName);
             if (cloudData.parentName !== undefined) setParentName(cloudData.parentName);
             if (cloudData.parentDob !== undefined) setParentDob(cloudData.parentDob);
-            if (cloudData.allergenMatrix !== undefined) setAllergenMatrix(cloudData.allergenMatrix);
-            if (cloudData.weeklyPlan !== undefined) setWeeklyPlan(cloudData.weeklyPlan);
-            if (cloudData.groceryChecked !== undefined) setGroceryChecked(cloudData.groceryChecked);
-            if (cloudData.diaperLogs !== undefined) setDiaperLogs(cloudData.diaperLogs);
-            if (cloudData.notifications !== undefined) setNotifications(cloudData.notifications);
-            if (cloudData.growthLogs !== undefined) setGrowthLogs(cloudData.growthLogs);
-            if (cloudData.allTimePoints !== undefined) setAllTimePoints(cloudData.allTimePoints);
-            if (cloudData.dailyStreak !== undefined) setDailyStreak(cloudData.dailyStreak);
-            if (cloudData.lastQuestDate !== undefined) setLastQuestDate(cloudData.lastQuestDate);
-            if (cloudData.lastStreakDate !== undefined) setLastStreakDate(cloudData.lastStreakDate);
-            if (cloudData.activities !== undefined) setActivities(cloudData.activities);
-            if (cloudData.fluidMl !== undefined) setFluidMl(cloudData.fluidMl);
-            if (cloudData.fluidTarget !== undefined) setFluidTarget(cloudData.fluidTarget);
-            if (cloudData.loggedMeals !== undefined) setLoggedMeals(cloudData.loggedMeals);
-            if (cloudData.observationLogs !== undefined) setObservationLogs(cloudData.observationLogs);
-            if (cloudData.loggedMoods !== undefined) setLoggedMoods(cloudData.loggedMoods);
-            if (cloudData.personalRecipes !== undefined) setPersonalRecipes(cloudData.personalRecipes);
-            if (cloudData.scheduledMeals !== undefined) setScheduledMeals(cloudData.scheduledMeals);
-            if (cloudData.scheduledActivities !== undefined) setScheduledActivities(cloudData.scheduledActivities);
-            if (cloudData.scheduledMeds !== undefined) setScheduledMeds(cloudData.scheduledMeds);
-            if (cloudData.reminders !== undefined) setReminders(cloudData.reminders);
-            if (cloudData.vaccineSchedule !== undefined) setVaccineSchedule(sanitizeVaccineSchedule(cloudData.vaccineSchedule));
-            if (cloudData.userRole !== undefined) setUserRole(cloudData.userRole);
-            if (cloudData.memories !== undefined) setMemories(cloudData.memories);
+            applyCloudWorkspacePayload(cloudData, activeVillageToken);
 
             setLastLocalUpdate(cloudTime);
             localStorage.setItem('lastLocalUpdate', cloudTime.toString());
@@ -2028,51 +2992,29 @@ export default function App() {
         }
 
         if (proceedWithWrite) {
-          const statePayload = {
-            isPremium,
-            babyName,
-            parentName,
-            parentDob,
-            villageConnections: loadVillageConnections(),
-            allergenMatrix,
-            weeklyPlan,
-            groceryChecked,
-            diaperLogs,
-            notifications,
-            growthLogs,
-            allTimePoints,
-            dailyStreak,
-            lastQuestDate,
-            lastStreakDate,
-            activities,
-            fluidMl,
-            fluidTarget,
-            loggedMeals,
-            observationLogs,
-            loggedMoods,
-            personalRecipes,
-            scheduledMeals,
-            scheduledActivities,
-            scheduledMeds,
-            reminders,
-            vaccineSchedule,
-            userRole,
-            memories
-          };
+          const statePayload = buildCloudStatePayload();
           const encryptedPayload = encryptString(JSON.stringify(statePayload));
+          const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
           try {
             await setDoc(userDocRef, {
               userId: currentUser.uid,
               encryptedPayload,
+              villageIndex,
+              ownedVillageIds,
+              joinedVillageIds,
               updatedAt: new Date(lastLocalUpdate).toISOString()
             });
           } catch (err) {
-            handleFirestoreError(err, OperationType.WRITE, `users/${currentUser.uid}`);
+            try {
+              handleFirestoreError(err, OperationType.WRITE, `users/${currentUser.uid}`);
+            } catch (loggedErr) {
+              console.warn('Firestore sync write fallback:', loggedErr);
+            }
           }
-          addAuditLog('Database Auto-Sync', 'Encrypted local telemetry backup uploaded to cloud.', 'DATA_ACCESS');
+          addAuditLog('Database Auto-Sync', 'Local workspace backup synchronized to Firestore over HTTPS.', 'DATA_ACCESS');
         }
       } catch (err) {
-        console.error("Failed to sync to Firestore:", err);
+        console.warn("Firestore auto-sync fallback to local:", err);
       } finally {
         setIsSyncing(false);
       }
@@ -2124,9 +3066,62 @@ export default function App() {
     showOnboarding
   ]);
 
-  // =========================================================================
-  // REAL-TIME FIRESTORE VILLAGE CONNECTION & ROLE-AWARE SYNC
-  // =========================================================================
+  const lastHubIndexSigRef = useRef<string>('');
+  useEffect(() => {
+    const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
+    if (isSuperAdmin || !currentUser || !isInitialLoadComplete || !isOnline || !isOnboarded || showOnboarding) return;
+    const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(villageConnections);
+    const sig = JSON.stringify({ ownedVillageIds, joinedVillageIds, keys: Object.keys(villageIndex).sort() });
+    if (sig === lastHubIndexSigRef.current) return;
+    lastHubIndexSigRef.current = sig;
+
+    const userDocRef = doc(db, 'users', currentUser.uid);
+    const nowIso = new Date().toISOString();
+    updateDoc(userDocRef, {
+      userId: currentUser.uid,
+      villageIndex,
+      ownedVillageIds,
+      joinedVillageIds,
+      updatedAt: nowIso
+    }).catch(async () => {
+      try {
+        const existingSnap = await getDoc(userDocRef).catch(() => null);
+        if (existingSnap?.exists() && typeof existingSnap.data()?.encryptedPayload === 'string') {
+          await setDoc(
+            userDocRef,
+            {
+              userId: currentUser.uid,
+              encryptedPayload: existingSnap.data()?.encryptedPayload,
+              villageIndex,
+              ownedVillageIds,
+              joinedVillageIds,
+              updatedAt: nowIso
+            },
+            { merge: true }
+          );
+          return;
+        }
+        const minimalPayload = encryptString(
+          JSON.stringify({ parentName, parentDob, userRole, villageConnections })
+        );
+        await setDoc(
+          userDocRef,
+          {
+            userId: currentUser.uid,
+            encryptedPayload: minimalPayload,
+            villageIndex,
+            ownedVillageIds,
+            joinedVillageIds,
+            updatedAt: nowIso
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Hub villageIndex sync skipped:', err);
+      }
+    });
+  }, [isSuperAdmin, currentUser, isInitialLoadComplete, isOnline, showOnboarding, villageConnections]);
+
   const connectedSessionKeyRef = useRef<string>('');
   const isApplyingRemoteVillageRef = useRef<boolean>(false);
   const remoteVillageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2145,10 +3140,9 @@ export default function App() {
     }, 900);
   };
 
-  // Connect current signed-in user to active Village hub and apply dynamic member accessType
   useEffect(() => {
     const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
-    if (!isOnboarded || showOnboarding) return;
+    if (isSuperAdmin || !isOnboarded || showOnboarding) return;
 
     const pendingInvite = parseVillageInviteFromUrl();
     const isVillageMemberAccount = localStorage.getItem('ama_onboarding_account_type') === 'village_member';
@@ -2159,7 +3153,6 @@ export default function App() {
         ? pendingRoleRaw
         : null);
 
-    // Only auto-generate a new personal Village hub for Primary Parents (admin)
     const shouldAutoProvisionHub =
       Boolean(currentUser) &&
       !isVillageMemberAccount &&
@@ -2178,29 +3171,7 @@ export default function App() {
       setActiveVillageToken(resolvedToken);
     }
 
-    // If user is not signed in yet, still hydrate any server backup snapshot and invite them to sign in
     if (!currentUser) {
-      if (pendingInvite.villageToken) {
-        (async () => {
-          try {
-            const res = await fetch(`/api/sync/restore/${encodeURIComponent(resolvedToken)}`);
-            if (res.ok) {
-              const result = await res.json();
-              if (result?.data) {
-                markApplyingRemoteVillage();
-                if (result.data.babyName) setBabyName(result.data.babyName);
-                if (result.data.babyDob) setBabyDob(result.data.babyDob);
-                if (result.data.babyAge) setBabyAge(result.data.babyAge);
-                if (Array.isArray(result.data.sleepLogs)) setSleepLogs(result.data.sleepLogs);
-                if (Array.isArray(result.data.feedingLogs)) setFeedingLogs(result.data.feedingLogs);
-                if (Array.isArray(result.data.diaperLogs)) setDiaperLogs(result.data.diaperLogs);
-                if (Array.isArray(result.data.growthLogs)) setGrowthLogs(result.data.growthLogs);
-              }
-            }
-          } catch {}
-          showAppToast('Sign in to connect live to this Baby Village!', 'success');
-        })();
-      }
       return;
     }
 
@@ -2209,6 +3180,7 @@ export default function App() {
     const sessionKey = `${currentUser.uid}:${resolvedToken}`;
     if (connectedSessionKeyRef.current === sessionKey) return;
     connectedSessionKeyRef.current = sessionKey;
+    setVerifiedVillageKey('');
 
     (async () => {
       const allowCreate =
@@ -2218,28 +3190,56 @@ export default function App() {
         requestedRole !== 'nanny' &&
         userRole === 'admin';
 
-      const { village, member, notFound } = await ensureVillageConnection({
-        villageToken: resolvedToken,
-        user: currentUser,
-        displayName: parentName || currentUser.displayName || 'Caregiver',
-        requestedRole,
-        allowCreateIfMissing: allowCreate,
-        babyName,
-        babyDob,
-        babyAge,
-        fluidTarget
-      });
+      const activeConnOwner = villageConnections.find((c) => c.villageToken === resolvedToken)?.villageOwnerId || '';
+      const storedOwnerFallback = localStorage.getItem('ama_village_owner_id') || '';
+      const resolvedOwnerId =
+        pendingInvite.ownerId ||
+        activeConnOwner ||
+        (resolvedToken === activeVillageToken ? villageOwnerId : '') ||
+        storedOwnerFallback ||
+        (allowCreate ? currentUser.uid : '');
+
+      let village: Awaited<ReturnType<typeof ensureVillageConnection>>['village'] = null;
+      let member: Awaited<ReturnType<typeof ensureVillageConnection>>['member'] = null;
+      let notFound: boolean | undefined = false;
+      try {
+        const res = await ensureVillageConnection({
+          villageToken: resolvedToken,
+          villageOwnerId: resolvedOwnerId || undefined,
+          user: currentUser,
+          displayName: parentName || currentUser.displayName || 'Caregiver',
+          requestedRole,
+          allowCreateIfMissing: allowCreate,
+          babyName,
+          babyDob,
+          babyAge,
+          fluidTarget
+        });
+        village = res.village;
+        member = res.member;
+        notFound = res.notFound;
+      } catch (err) {
+        console.warn('Village sync paused until Firestore permissions/connection succeed:', err);
+        connectedSessionKeyRef.current = '';
+        setVerifiedVillageKey('');
+        return;
+      }
 
       if (notFound) {
         // Fallback to server snapshot if parent hasn't synced Firestore hub yet
         let restoredFromServer = false;
         try {
-          const res = await fetch(`/api/sync/restore/${encodeURIComponent(resolvedToken)}`);
+          const ownerQuery = resolvedOwnerId ? `?owner=${encodeURIComponent(resolvedOwnerId)}` : '';
+          const res = await apiFetch(`/api/sync/restore/${encodeURIComponent(resolvedToken)}${ownerQuery}`);
           if (res.ok) {
             const result = await res.json();
             if (result?.data) {
               restoredFromServer = true;
               markApplyingRemoteVillage();
+              if (typeof result.data.villageOwnerId === 'string' && result.data.villageOwnerId) {
+                setVillageOwnerId(result.data.villageOwnerId);
+                localStorage.setItem('ama_village_owner_id', result.data.villageOwnerId);
+              }
               if (result.data.babyName) setBabyName(result.data.babyName);
               if (result.data.babyDob) setBabyDob(result.data.babyDob);
               if (result.data.babyAge) setBabyAge(result.data.babyAge);
@@ -2250,7 +3250,9 @@ export default function App() {
               showAppToast(`Loaded ${result.data.babyName || 'Baby'}'s Village snapshot. Ask the parent to stay signed in for live updates.`, 'success');
             }
           }
-        } catch {}
+        } catch (err) {
+          console.warn('Village server backup restore failed:', err);
+        }
 
         if (!restoredFromServer) {
           connectedSessionKeyRef.current = '';
@@ -2259,7 +3261,9 @@ export default function App() {
           setVillageOwnerId('');
           try {
             localStorage.removeItem('ama_pending_village_role');
-          } catch {}
+          } catch (err) {
+            console.warn('Failed clearing pending village role:', err);
+          }
           showAppToast('Village hub not found. Ask the Primary Parent to copy a fresh Village Invite Link from Settings.', 'error');
         }
         return;
@@ -2267,13 +3271,14 @@ export default function App() {
 
       try {
         localStorage.removeItem('ama_pending_village_role');
-      } catch {}
+      } catch (err) {
+        console.warn('Failed clearing pending village role:', err);
+      }
 
       if (village?.ownerId) {
         setVillageOwnerId(village.ownerId);
         localStorage.setItem('ama_village_owner_id', village.ownerId);
 
-        // Immediately hydrate remote Village baby details & encrypted snapshot for joining members
         if (village.ownerId !== currentUser.uid) {
           markApplyingRemoteVillage();
           localStorage.setItem('ama_onboarding_account_type', 'village_member');
@@ -2319,9 +3324,10 @@ export default function App() {
               if (Array.isArray(dec.growthLogs)) {
                 setGrowthLogs((prev) => mergeLogArraysByIdentity(prev, dec.growthLogs.map((p: any, i: number) => ({ docId: p.id || `vg_${i}`, payload: p }))));
               }
-            } catch {}
+            } catch (err) {
+              console.warn('Village encrypted payload hydration warning:', err);
+            }
           }
-          // Fetch shared_logs/latest catch-up bundle immediately
           try {
             const sharedSnap = await getDoc(doc(db, 'villages', resolvedToken, 'shared_logs', 'latest'));
             if (sharedSnap.exists()) {
@@ -2333,7 +3339,9 @@ export default function App() {
               if (Array.isArray(bundle.growthLogs)) setGrowthLogs((prev) => mergeLogArraysByIdentity(prev, bundle.growthLogs.map((p: any, i: number) => ({ docId: p.id || `slg_${i}`, payload: p }))));
               if (Array.isArray(bundle.loggedMoods)) setLoggedMoods((prev) => mergeLogArraysByIdentity(prev, bundle.loggedMoods.map((p: any, i: number) => ({ docId: p.id || `slmo_${i}`, payload: p }))));
             }
-          } catch {}
+          } catch (err) {
+            console.warn('Village shared_logs catch-up warning:', err);
+          }
           showAppToast(`Connected live to ${village.babyName || 'Baby'}'s Care Village!`, 'success');
         }
       }
@@ -2356,6 +3364,12 @@ export default function App() {
         }
       }
 
+      if (village?.ownerId && (!member || member.status !== 'revoked')) {
+        setVerifiedVillageKey(sessionKey);
+      } else {
+        setVerifiedVillageKey('');
+      }
+
       if (village?.ownerId) {
         const updatedList = upsertVillageConnectionEntry({
           villageToken: resolvedToken,
@@ -2369,14 +3383,26 @@ export default function App() {
           lastSyncedAt: new Date().toISOString()
         });
         setVillageConnections(updatedList);
+        clearVillageInviteFromUrl();
       }
     })();
-  }, [currentUser, isInitialLoadComplete, isOnline, showOnboarding, activeVillageToken, userRole]);
+  }, [isSuperAdmin, currentUser, isInitialLoadComplete, isOnline, showOnboarding, activeVillageToken, userRole]);
 
   // Real-time Firestore subscriptions for Hub metadata, Member roles, Granular baby logs, and Shielded Family Diary
   useEffect(() => {
     const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
-    if (!currentUser || !activeVillageToken || !villageOwnerId || !isOnline || !isOnboarded || showOnboarding) {
+    const expectedKey = currentUser && activeVillageToken ? `${currentUser.uid}:${activeVillageToken}` : '';
+    if (
+      isSuperAdmin ||
+      !currentUser ||
+      !activeVillageToken ||
+      !villageOwnerId ||
+      !expectedKey ||
+      verifiedVillageKey !== expectedKey ||
+      !isOnline ||
+      !isOnboarded ||
+      showOnboarding
+    ) {
       return;
     }
 
@@ -2416,16 +3442,13 @@ export default function App() {
         }
         if (member.accessType !== userRole) {
           setUserRole(member.accessType);
-          showAppToast(
-            `Your Village access was updated to ${
-              member.accessType === 'admin'
-                ? 'Parent (Admin)'
-                : member.accessType === 'family'
-                  ? 'Family Circle'
-                  : 'Caregiver / Nanny'
-            }.`,
-            'success'
-          );
+          let roleLabel = 'Caregiver / Nanny';
+          if (member.accessType === 'admin') {
+            roleLabel = 'Parent (Admin)';
+          } else if (member.accessType === 'family') {
+            roleLabel = 'Family Circle';
+          }
+          showAppToast(`Your Village access was updated to ${roleLabel}.`, 'success');
           if (member.accessType === 'nanny') {
             markApplyingRemoteVillage();
             setObservationLogs((prev) =>
@@ -2444,12 +3467,14 @@ export default function App() {
         ).slice(0, 25);
         try {
           localStorage.setItem('ama_village_family_uids', JSON.stringify(familyUids));
-        } catch {}
+        } catch (err) {
+          console.warn('Failed storing village family UIDs:', err);
+        }
 
         if (currentUser.uid === villageOwnerId) {
-          const permKey = members
-            .map((m) => `${m.uid}:${m.accessType}:${m.status}`)
-            .sort()
+          const permKey = [...members
+            .map((m) => `${m.uid}:${m.accessType}:${m.status}`)]
+            .sort((a, b) => a.localeCompare(b))
             .join('|');
           if (permKey && permKey !== lastPropagatedPermKeyRef.current) {
             lastPropagatedPermKeyRef.current = permKey;
@@ -2465,26 +3490,33 @@ export default function App() {
         if (updatedBy === currentUser.uid) return;
         markApplyingRemoteVillage();
         if (Array.isArray(bundle.loggedMeals)) {
-          setLoggedMeals((prev) => mergeLogArraysByIdentity(prev, bundle.loggedMeals!.map((p, i) => ({ docId: p.id || `sm_${i}`, payload: p }))));
+          const incoming = bundle.loggedMeals;
+          setLoggedMeals((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `sm_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.feedingLogs)) {
-          setFeedingLogs((prev) => mergeLogArraysByIdentity(prev, bundle.feedingLogs!.map((p, i) => ({ docId: p.id || `sf_${i}`, payload: p }))));
+          const incoming = bundle.feedingLogs;
+          setFeedingLogs((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `sf_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.sleepLogs)) {
-          setSleepLogs((prev) => mergeLogArraysByIdentity(prev, bundle.sleepLogs!.map((p, i) => ({ docId: p.id || `ss_${i}`, payload: p }))));
+          const incoming = bundle.sleepLogs;
+          setSleepLogs((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `ss_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.diaperLogs)) {
-          setDiaperLogs((prev) => mergeLogArraysByIdentity(prev, bundle.diaperLogs!.map((p, i) => ({ docId: p.id || `sd_${i}`, payload: p }))));
+          const incoming = bundle.diaperLogs;
+          setDiaperLogs((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `sd_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.growthLogs)) {
-          setGrowthLogs((prev) => mergeLogArraysByIdentity(prev, bundle.growthLogs!.map((p, i) => ({ docId: p.id || `sg_${i}`, payload: p }))));
+          const incoming = bundle.growthLogs;
+          setGrowthLogs((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `sg_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.loggedMoods)) {
-          setLoggedMoods((prev) => mergeLogArraysByIdentity(prev, bundle.loggedMoods!.map((p, i) => ({ docId: p.id || `smo_${i}`, payload: p }))));
+          const incoming = bundle.loggedMoods;
+          setLoggedMoods((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `smo_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.publicObservations)) {
+          const rawObs = bundle.publicObservations;
           setObservationLogs((prev) => {
-            const incoming = bundle.publicObservations!.map((p, i) => ({ docId: p.id || `so_${i}`, payload: p }));
+            const incoming = rawObs.map((p, i) => ({ docId: p.id || `so_${i}`, payload: p }));
             const merged = mergeLogArraysByIdentity(prev, incoming);
             return userRole === 'nanny'
               ? merged.filter((o) => o?.type !== 'diary' || o?.isPublic || o?.authorRole === 'nanny')
@@ -2497,32 +3529,41 @@ export default function App() {
         if (typeof bundle.sunlightToday === 'number') setSunlightToday(bundle.sunlightToday);
         if (bundle.teethingMap && typeof bundle.teethingMap === 'object') setTeethingMap(bundle.teethingMap);
         if (Array.isArray(bundle.checkedMilestones)) {
-          setCheckedMilestones((prev) => Array.from(new Set([...prev, ...bundle.checkedMilestones!])));
+          const incomingMilestones = bundle.checkedMilestones;
+          setCheckedMilestones((prev) => Array.from(new Set([...prev, ...incomingMilestones])));
         }
         if (typeof bundle.questTimeToday === 'number') setQuestTimeToday(bundle.questTimeToday);
         if (Array.isArray(bundle.questLogs)) {
-          setQuestLogs((prev) => mergeLogArraysByIdentity(prev, bundle.questLogs!.map((p, i) => ({ docId: p.id || `sq_${i}`, payload: p }))));
+          const incoming = bundle.questLogs;
+          setQuestLogs((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `sq_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.readingLogs)) {
-          setReadingLogs((prev) => mergeLogArraysByIdentity(prev, bundle.readingLogs!.map((p, i) => ({ docId: p.id || `sr_${i}`, payload: p }))));
+          const incoming = bundle.readingLogs;
+          setReadingLogs((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `sr_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.scheduledMeals)) {
-          setScheduledMeals((prev) => mergeLogArraysByIdentity(prev, bundle.scheduledMeals!.map((p, i) => ({ docId: p.id || `ssm_${i}`, payload: p }))));
+          const incoming = bundle.scheduledMeals;
+          setScheduledMeals((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `ssm_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.scheduledActivities)) {
-          setScheduledActivities((prev) => mergeLogArraysByIdentity(prev, bundle.scheduledActivities!.map((p, i) => ({ docId: p.id || `ssa_${i}`, payload: p }))));
+          const incoming = bundle.scheduledActivities;
+          setScheduledActivities((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `ssa_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.scheduledMeds)) {
-          setScheduledMeds((prev) => mergeLogArraysByIdentity(prev, bundle.scheduledMeds!.map((p, i) => ({ docId: p.id || `ssmed_${i}`, payload: p }))));
+          const incoming = bundle.scheduledMeds;
+          setScheduledMeds((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `ssmed_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.reminders)) {
-          setReminders((prev) => mergeLogArraysByIdentity(prev, bundle.reminders!.map((p, i) => ({ docId: p.id || `srem_${i}`, payload: p }))));
+          const incoming = bundle.reminders;
+          setReminders((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `srem_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.memories)) {
-          setMemories((prev) => mergeLogArraysByIdentity(prev, bundle.memories!.map((p, i) => ({ docId: p.id || `smem_${i}`, payload: p }))));
+          const incoming = bundle.memories;
+          setMemories((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `smem_${i}`, payload: p }))));
         }
         if (Array.isArray(bundle.personalRecipes)) {
-          setPersonalRecipes((prev) => mergeLogArraysByIdentity(prev, bundle.personalRecipes!.map((p, i) => ({ docId: p.id || `srec_${i}`, payload: p }))));
+          const incoming = bundle.personalRecipes;
+          setPersonalRecipes((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `srec_${i}`, payload: p }))));
         }
         if (bundle.weeklyPlan && Object.keys(bundle.weeklyPlan).length > 0) setWeeklyPlan(bundle.weeklyPlan);
         if (Array.isArray(bundle.groceryChecked)) setGroceryChecked(bundle.groceryChecked);
@@ -2588,8 +3629,7 @@ export default function App() {
         }
 
         const latestRemoteDoc = (type: string) =>
-          docs
-            .filter((d) => d.logType === type && d.authorId !== currentUser.uid)
+          [...docs.filter((d) => d.logType === type && d.authorId !== currentUser.uid)]
             .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())[0];
 
         const hyg = latestRemoteDoc('hygiene');
@@ -2623,15 +3663,19 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [currentUser, activeVillageToken, villageOwnerId, userRole, isOnline, showOnboarding]);
+  }, [isSuperAdmin, currentUser, activeVillageToken, villageOwnerId, verifiedVillageKey, userRole, isOnline, showOnboarding]);
 
   // Debounced Village Push: syncs local baby logs, milestones, schedules & family diary to Firestore
   useEffect(() => {
     const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
+    const expectedKey = currentUser && activeVillageToken ? `${currentUser.uid}:${activeVillageToken}` : '';
     if (
+      isSuperAdmin ||
       !currentUser ||
       !activeVillageToken ||
       !villageOwnerId ||
+      !expectedKey ||
+      verifiedVillageKey !== expectedKey ||
       !isInitialLoadComplete ||
       !isOnline ||
       !isOnboarded ||
@@ -2696,7 +3740,9 @@ export default function App() {
               payload,
               babyId: activeBabyId
             });
-          } catch {}
+          } catch (err) {
+            console.warn('Village log push warning:', err);
+          }
         }
       };
 
@@ -2707,7 +3753,6 @@ export default function App() {
         (o) => o?.type === 'diary' && !o?.isPublic && o?.authorRole !== 'nanny'
       );
 
-      // Granular baby logs synced for ALL active roles (nanny feeds/sleep/diapers/public notes sync live to parents & family)
       await Promise.all([
         pushChangedArrayItems('meal', loggedMeals),
         pushChangedArrayItems('milk_feed', feedingLogs),
@@ -2726,7 +3771,6 @@ export default function App() {
         pushChangedArrayItems('schedule', scheduledMeds, { _schedKind: 'med' })
       ]);
 
-      // Compact single-record states (hydration, hygiene, sunlight, teething)
       const pushSingleton = async (logType: 'hydration' | 'hygiene' | 'sunlight' | 'teething', docId: string, payload: Record<string, any>) => {
         const sig = JSON.stringify(payload);
         if (pushedLogSignaturesRef.current.get(docId) === sig) return;
@@ -2746,7 +3790,9 @@ export default function App() {
             payload,
             babyId: activeBabyId
           });
-        } catch {}
+        } catch (err) {
+          console.warn('Village singleton push warning:', err);
+        }
       };
 
       await Promise.all([
@@ -2756,7 +3802,6 @@ export default function App() {
         pushSingleton('teething', `${logIdPrefix(activeVillageToken)}_teething`, { map: teethingMap })
       ]);
 
-      // Catch-up shared bundle + Hub metadata + Shielded Family Diary (Admin & Family only)
       if (userRole !== 'nanny') {
         for (let i = 0; i < Math.min(privateDiaryEntries.length, 35); i++) {
           const entry = privateDiaryEntries[i];
@@ -2777,7 +3822,9 @@ export default function App() {
               familyUids,
               payload: entry
             });
-          } catch {}
+          } catch (err) {
+            console.warn('Family diary push warning:', err);
+          }
         }
 
         const sharedBundle = {
@@ -2830,25 +3877,28 @@ export default function App() {
           }).catch(() => {});
         }
 
-        const hubUpdates = {
-          babyName,
-          babyDob,
-          babyAge,
-          activeBabyId,
-          babyProfiles,
-          fluidTarget,
-          allergenMatrix,
-          vaccineSchedule
-        };
-        const hubHash = JSON.stringify(hubUpdates);
-        if (hubHash !== lastHubHashRef.current) {
-          lastHubHashRef.current = hubHash;
-          await updateVillageHubMetadata({
-            villageToken: activeVillageToken,
-            userId: currentUser.uid,
-            role: userRole,
-            updates: hubUpdates
-          }).catch(() => {});
+        if (userRole === 'admin' && villageOwnerId === currentUser.uid) {
+          const hubUpdates = {
+            babyName,
+            babyDob,
+            babyAge,
+            activeBabyId,
+            babyProfiles,
+            fluidTarget,
+            allergenMatrix,
+            vaccineSchedule
+          };
+          const hubHash = JSON.stringify(hubUpdates);
+          if (hubHash !== lastHubHashRef.current) {
+            lastHubHashRef.current = hubHash;
+            await updateVillageHubMetadata({
+              villageToken: activeVillageToken,
+              villageOwnerId,
+              userId: currentUser.uid,
+              role: userRole,
+              updates: hubUpdates
+            }).catch(() => {});
+          }
         }
       }
     }, 1200);
@@ -2896,16 +3946,68 @@ export default function App() {
     weeklyPlan,
     groceryChecked,
     isInitialLoadComplete,
+    verifiedVillageKey,
     isOnline,
+    isSuperAdmin,
     showOnboarding
   ]);
 
+  // Monitoring-only isolation: whenever Super Admin is active, wipe any village tokens/invites and unlock full app navigation without extra sign-in/onboarding
+  useEffect(() => {
+    if (!isSuperAdmin) {
+      if (!auth.currentUser && currentUser?.uid === 'super-admin') {
+        setCurrentUser(null);
+      }
+      return;
+    }
+    clearVillageInviteFromUrl();
+    clearStoredVillageConnection();
+    try {
+      localStorage.setItem('ama_onboarded', 'true');
+      localStorage.removeItem('ama_village_sync_token');
+      localStorage.removeItem('ama_village_owner_id');
+      localStorage.removeItem('ama_pending_village_role');
+      localStorage.removeItem('ama_onboarding_account_type');
+      localStorage.removeItem('ama_village_connections');
+      localStorage.removeItem('ama_village_family_uids');
+    } catch {
+      // ignore storage errors
+    }
+    if (!auth.currentUser && !currentUser) {
+      setCurrentUser({
+        uid: 'super-admin',
+        displayName: 'Super Admin',
+        emailVerified: true,
+        isAnonymous: false,
+      } as any);
+    }
+    connectedSessionKeyRef.current = '';
+    pushedLogSignaturesRef.current.clear();
+    setShowOnboarding(false);
+    setShowLegalConsent(false);
+    setIsAuthModalOpen(false);
+    setActiveVillageToken('');
+    setVillageOwnerId('');
+    setVerifiedVillageKey('');
+    setVillageConnections([]);
+    setVillageMembers([]);
+    setOnboardingVillageInviteInput('');
+    setIsQrModalOpen(false);
+    setUserRole('admin');
+  }, [isSuperAdmin, currentUser]);
+
   function logIdPrefix(token: string) {
-    return token.slice(0, 32).replace(/[^a-zA-Z0-9_-]/g, '_');
+    return token.slice(0, 32).replaceAll(/[^a-zA-Z0-9_-]/g, '_');
+  }
+
+  function decodeSyncHashPayload(raw: string): Record<string, any> | null {
+    const normalized = raw.replaceAll('-', '+').replaceAll('_', '/');
+    return JSON.parse(decodeBase64Utf8(normalized));
   }
 
   const resetVillagePushRefs = () => {
     connectedSessionKeyRef.current = '';
+    setVerifiedVillageKey('');
     pushedLogSignaturesRef.current.clear();
     lastSharedBundleHashRef.current = '';
     lastFamilyDiaryHashRef.current = '';
@@ -3011,7 +4113,7 @@ export default function App() {
       { id: 'wheat', name: 'Wheat', status: 'Not Introduced', progressDay: 0 },
       { id: 'shellfish', name: 'Shellfish', status: 'Not Introduced', progressDay: 0 }
     ]);
-    setVaccineSchedule(sanitizeVaccineSchedule(DEFAULT_WHO_CDC_VACCINE_SCHEDULE));
+    setVaccineSchedule(sanitizeVaccineSchedule(DEFAULT_VACCINE_SCHEDULE));
   };
 
   const applyVillageCacheSnapshot = (snap: VillageLocalCacheSnapshot) => {
@@ -3061,6 +4163,10 @@ export default function App() {
   };
 
   const handleSwitchVillage = (targetToken: string) => {
+    if (isSuperAdmin) {
+      showAppToast('Super Admin enters for monitoring only and cannot create or join a Care Village.', 'error');
+      return;
+    }
     if (!targetToken || targetToken === activeVillageToken) return;
     if (activeVillageToken) {
       saveVillageLocalCache(
@@ -3095,13 +4201,23 @@ export default function App() {
     localStorage.setItem('ama_user_role', nextRole);
     localStorage.removeItem('ama_pending_village_role');
 
+    clearVillageInviteFromUrl();
     setVillageOwnerId(nextOwnerId);
     setUserRole(nextRole);
     setActiveVillageToken(targetToken);
-    showAppToast(`Switched to ${targetConn?.babyName || cached?.babyName || 'Baby'}'s Care Hub (${nextRole === 'admin' ? 'Parent' : nextRole === 'nanny' ? 'Caregiver' : 'Family'})`, 'success');
+    showAppToast(`Switched to ${targetConn?.babyName || cached?.babyName || 'Baby'}'s Care Hub (${ROLE_TOAST_LABELS[nextRole]})`, 'success');
   };
 
   const handleCreateOwnBabyHub = ({ babyName: newName, babyDob: newDob, babyAge: newAge }: { babyName: string; babyDob: string; babyAge: string }) => {
+    if (isSuperAdmin) {
+      showAppToast('Super Admin enters for monitoring only and cannot create or have a Care Village.', 'error');
+      return;
+    }
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      showAppToast('Please sign in with Google or Email before adding your own child hub.', 'error');
+      setShowOnboarding(true);
+      return;
+    }
     const cleanName = newName.trim() || 'Baby';
     const cleanAge = newAge.trim() || '6 Months Old';
     if (activeVillageToken) {
@@ -3110,8 +4226,8 @@ export default function App() {
         buildCurrentVillageCacheSnapshot(activeVillageToken, villageOwnerId, userRole)
       );
     }
-    const newToken = generateNewVillageToken(cleanName, currentUser?.uid);
-    const ownerUid = currentUser?.uid || '';
+    const newToken = generateNewVillageToken(cleanName, auth.currentUser.uid);
+    const ownerUid = auth.currentUser.uid;
 
     resetVillagePushRefs();
     setVillageMembers([]);
@@ -3136,6 +4252,7 @@ export default function App() {
     localStorage.setItem('ama_user_role', 'admin');
     localStorage.removeItem('ama_pending_village_role');
 
+    clearVillageInviteFromUrl();
     setVillageOwnerId(ownerUid);
     setUserRole('admin');
     setActiveVillageToken(newToken);
@@ -3159,6 +4276,7 @@ export default function App() {
         setUserRole(nextHub.role);
         setActiveVillageToken(nextHub.villageToken);
       } else {
+        resetVillagePushRefs();
         clearStoredVillageConnection();
         setActiveVillageToken('');
         setVillageOwnerId('');
@@ -3168,7 +4286,44 @@ export default function App() {
     showAppToast('Removed Village connection.', 'success');
   };
 
-  const handleConnectVillageToken = (token: string, role?: VillageRole, hintBabyName?: string, initialData?: any) => {
+  const handleConnectVillageToken = (
+    token: string,
+    role?: VillageRole,
+    hintBabyName?: string,
+    initialData?: any,
+    ownerId?: string
+  ) => {
+    if (isSuperAdmin) {
+      clearVillageInviteFromUrl();
+      showAppToast('Super Admin enters for monitoring only and cannot join a Care Village.', 'error');
+      return;
+    }
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      showAppToast('Please sign in with Google or Email before joining a child’s Village.', 'error');
+      setShowOnboarding(true);
+      return;
+    }
+    const existingConn = villageConnections.find((c) => c.villageToken === token);
+    let effectiveRole: VillageRole | null = null;
+    if (role === 'family' || role === 'nanny') {
+      effectiveRole = role;
+    } else if (existingConn && existingConn.role !== 'admin') {
+      effectiveRole = existingConn.role;
+    } else if (existingConn?.isOwnChild) {
+      effectiveRole = 'admin';
+    }
+
+    if (!effectiveRole) {
+      showAppToast('Caregiver and family roles can only be added using a valid Village invite link.', 'error');
+      return;
+    }
+
+    const resolvedOwnerId =
+      (ownerId && isValidFirestoreDocId(ownerId) ? ownerId : '') ||
+      (typeof initialData?.villageOwnerId === 'string' && isValidFirestoreDocId(initialData.villageOwnerId) ? initialData.villageOwnerId : '') ||
+      existingConn?.villageOwnerId ||
+      (effectiveRole === 'admin' ? auth.currentUser.uid : '');
+
     if (activeVillageToken && activeVillageToken !== token) {
       saveVillageLocalCache(
         activeVillageToken,
@@ -3197,40 +4352,192 @@ export default function App() {
       resetVillagePushRefs();
     }
 
-    const effectiveRole: VillageRole = role || 'family';
-    if (role) {
-      localStorage.setItem('ama_pending_village_role', role);
-      setUserRole(role);
-    }
+    localStorage.setItem('ama_pending_village_role', effectiveRole);
+    setUserRole(effectiveRole);
     if (effectiveRole !== 'admin') {
       localStorage.setItem('ama_onboarding_account_type', 'village_member');
-      setVillageOwnerId('');
+    }
+    if (resolvedOwnerId) {
+      localStorage.setItem('ama_village_owner_id', resolvedOwnerId);
+      setVillageOwnerId(resolvedOwnerId);
+    } else {
       localStorage.removeItem('ama_village_owner_id');
+      setVillageOwnerId('');
     }
 
     const updatedConns = upsertVillageConnectionEntry({
       villageToken: token,
-      villageOwnerId: '',
-      babyName: hintBabyName || initialData?.babyName || 'Baby',
-      babyAge: initialData?.babyAge,
-      babyDob: initialData?.babyDob,
+      villageOwnerId: resolvedOwnerId,
+      babyName: hintBabyName || initialData?.babyName || existingConn?.babyName || 'Baby',
+      babyAge: initialData?.babyAge || existingConn?.babyAge,
+      babyDob: initialData?.babyDob || existingConn?.babyDob,
       role: effectiveRole,
       isOwnChild: effectiveRole === 'admin',
-      addedAt: new Date().toISOString()
+      addedAt: existingConn?.addedAt || new Date().toISOString()
     });
     setVillageConnections(updatedConns);
 
+    clearVillageInviteFromUrl();
     localStorage.setItem('ama_village_sync_token', token);
     setActiveVillageToken(token);
   };
 
   const handleChangeMemberAccess = async (targetUid: string, accessType?: VillageRole, status?: 'active' | 'revoked') => {
-    if (!activeVillageToken) return;
+    if (isSuperAdmin || !activeVillageToken) return;
     await updateVillageMemberAccess({
       villageToken: activeVillageToken,
+      villageOwnerId: villageOwnerId || currentUser?.uid,
       targetUid,
       accessType,
       status
+    });
+  };
+
+  const sanitizeMemoriesForCloud = (items: any[]): any[] => {
+    if (!Array.isArray(items)) return [];
+    let totalImageChars = 0;
+    return items.slice(0, 20).map((item) => {
+      if (!item || typeof item !== 'object') return item;
+      const url = typeof item.url === 'string' ? item.url : '';
+      if (!url.startsWith('data:image/')) return item;
+      if (url.length > 250_000 || totalImageChars + url.length > 420_000) {
+        return { ...item, url: '' };
+      }
+      totalImageChars += url.length;
+      return item;
+    });
+  };
+
+  const buildCloudStatePayload = () => {
+    const currentSnapshot = captureCurrentBabyWorkspace();
+    const mergedWorkspaces: Record<string, any> = {
+      ...babyWorkspaces,
+      [activeBabyId]: {
+        ...currentSnapshot,
+        memories: sanitizeMemoriesForCloud(currentSnapshot.memories),
+      },
+    };
+    Object.keys(mergedWorkspaces).forEach((key) => {
+      if (mergedWorkspaces[key]?.memories) {
+        mergedWorkspaces[key] = {
+          ...mergedWorkspaces[key],
+          memories: sanitizeMemoriesForCloud(mergedWorkspaces[key].memories),
+        };
+      }
+    });
+
+    return {
+      isPremium,
+      babyName,
+      babyDob,
+      babyAge,
+      babyProfiles,
+      activeBabyId,
+      babyWorkspaces: mergedWorkspaces,
+      parentName,
+      parentDob,
+      villageConnections: loadVillageConnections(),
+      allergenMatrix,
+      weeklyPlan,
+      groceryChecked,
+      diaperLogs,
+      notifications,
+      growthLogs,
+      allTimePoints,
+      dailyStreak,
+      lastQuestDate,
+      lastStreakDate,
+      activities,
+      fluidMl,
+      fluidTarget,
+      loggedMeals,
+      observationLogs,
+      loggedMoods,
+      personalRecipes,
+      scheduledMeals,
+      scheduledActivities,
+      scheduledMeds,
+      reminders,
+      vaccineSchedule,
+      feedingLogs,
+      sleepLogs,
+      hygieneLog,
+      sunlightToday,
+      teethingMap,
+      checkedMilestones,
+      questTimeToday,
+      questLogs,
+      readingLogs,
+      userRole,
+      memories: sanitizeMemoriesForCloud(memories)
+    };
+  };
+
+  const applyCloudWorkspacePayload = (payload: any, activeTokenForRole?: string | null) => {
+    if (Array.isArray(payload.babyProfiles) && payload.babyProfiles.length > 0) {
+      setBabyProfiles(payload.babyProfiles);
+      localStorage.setItem('ama_baby_profiles', JSON.stringify(payload.babyProfiles));
+    }
+    if (typeof payload.activeBabyId === 'string' && payload.activeBabyId) {
+      setActiveBabyId(payload.activeBabyId);
+      localStorage.setItem('ama_active_baby_id', payload.activeBabyId);
+    }
+    if (payload.babyWorkspaces && typeof payload.babyWorkspaces === 'object') {
+      setBabyWorkspaces(payload.babyWorkspaces);
+    }
+    if (payload.allergenMatrix !== undefined) setAllergenMatrix(payload.allergenMatrix);
+    if (payload.weeklyPlan !== undefined) setWeeklyPlan(payload.weeklyPlan);
+    if (payload.groceryChecked !== undefined) setGroceryChecked(payload.groceryChecked);
+    if (payload.diaperLogs !== undefined) setDiaperLogs(payload.diaperLogs);
+    if (payload.notifications !== undefined) setNotifications(payload.notifications);
+    if (payload.growthLogs !== undefined) setGrowthLogs(payload.growthLogs);
+    if (payload.allTimePoints !== undefined) setAllTimePoints(payload.allTimePoints);
+    if (payload.dailyStreak !== undefined) setDailyStreak(payload.dailyStreak);
+    if (payload.lastQuestDate !== undefined) setLastQuestDate(payload.lastQuestDate);
+    if (payload.lastStreakDate !== undefined) setLastStreakDate(payload.lastStreakDate);
+    if (payload.activities !== undefined) setActivities(payload.activities);
+    if (payload.fluidMl !== undefined) setFluidMl(payload.fluidMl);
+    if (payload.fluidTarget !== undefined) setFluidTarget(payload.fluidTarget);
+    if (payload.loggedMeals !== undefined) setLoggedMeals(payload.loggedMeals);
+    if (payload.observationLogs !== undefined) setObservationLogs(payload.observationLogs);
+    if (payload.loggedMoods !== undefined) setLoggedMoods(payload.loggedMoods);
+    if (payload.personalRecipes !== undefined) setPersonalRecipes(payload.personalRecipes);
+    if (payload.scheduledMeals !== undefined) setScheduledMeals(payload.scheduledMeals);
+    if (payload.scheduledActivities !== undefined) setScheduledActivities(payload.scheduledActivities);
+    if (payload.scheduledMeds !== undefined) setScheduledMeds(payload.scheduledMeds);
+    if (payload.reminders !== undefined) setReminders(payload.reminders);
+    if (payload.vaccineSchedule !== undefined) setVaccineSchedule(sanitizeVaccineSchedule(payload.vaccineSchedule));
+    if (Array.isArray(payload.feedingLogs)) setFeedingLogs(payload.feedingLogs);
+    if (Array.isArray(payload.sleepLogs)) setSleepLogs(payload.sleepLogs);
+    if (payload.hygieneLog && typeof payload.hygieneLog === 'object') setHygieneLog(payload.hygieneLog);
+    if (typeof payload.sunlightToday === 'number') setSunlightToday(payload.sunlightToday);
+    if (payload.teethingMap && typeof payload.teethingMap === 'object') setTeethingMap(payload.teethingMap);
+    if (Array.isArray(payload.checkedMilestones)) setCheckedMilestones(payload.checkedMilestones);
+    if (typeof payload.questTimeToday === 'number') setQuestTimeToday(payload.questTimeToday);
+    if (Array.isArray(payload.questLogs)) setQuestLogs(payload.questLogs);
+    if (Array.isArray(payload.readingLogs)) setReadingLogs(payload.readingLogs);
+    if (payload.userRole === 'admin' && !activeTokenForRole) setUserRole('admin');
+    if (payload.memories !== undefined) setMemories(payload.memories);
+  };
+
+  const mergeSyncArray = <T extends Record<string, any>>(
+    setter: React.Dispatch<React.SetStateAction<T[]>>,
+    incoming: T[] | undefined,
+    fallbackKeyField?: 'time' | 'date',
+    maxItems?: number
+  ) => {
+    if (!Array.isArray(incoming)) return;
+    setter((prev) => {
+      const combined = [...incoming, ...prev];
+      const unique = Array.from(
+        new Map(
+          combined.map((item) => [
+            item.id || (fallbackKeyField ? item[fallbackKeyField] : undefined) || JSON.stringify(item),
+            item
+          ])
+        ).values()
+      );
+      return typeof maxItems === 'number' ? unique.slice(0, maxItems) : unique;
     });
   };
 
@@ -3238,71 +4545,15 @@ export default function App() {
     try {
       const remoteTime = data.updatedAt ? new Date(data.updatedAt).getTime() : 0;
       const localTime = lastLocalUpdate;
-      
-      // Merge Diaper Logs (union by ID or timestamp)
-      if (data.diaperLogs) {
-        setDiaperLogs(prev => {
-          const combined = [...data.diaperLogs, ...prev];
-          const unique = Array.from(new Map(combined.map(item => [item.id || item.time || JSON.stringify(item), item])).values());
-          return unique.slice(0, 50); // Keep max 50
-        });
-      }
-      
-      if (data.growthLogs) {
-        setGrowthLogs(prev => {
-          const combined = [...data.growthLogs, ...prev];
-          const unique = Array.from(new Map(combined.map(item => [item.id || item.date || JSON.stringify(item), item])).values());
-          return unique.slice(0, 50);
-        });
-      }
-      
-      if (data.loggedMeals) {
-        setLoggedMeals(prev => {
-          const combined = [...data.loggedMeals, ...prev];
-          const unique = Array.from(new Map(combined.map(item => [item.id || item.time || JSON.stringify(item), item])).values());
-          return unique.slice(0, 50);
-        });
-      }
-      
-      if (data.loggedMoods) {
-        setLoggedMoods(prev => {
-          const combined = [...data.loggedMoods, ...prev];
-          const unique = Array.from(new Map(combined.map(item => [item.id || item.time || JSON.stringify(item), item])).values());
-          return unique.slice(0, 50);
-        });
-      }
-      
-      if (data.scheduledMeals) {
-        setScheduledMeals(prev => {
-          const combined = [...data.scheduledMeals, ...prev];
-          const unique = Array.from(new Map(combined.map(item => [item.id || JSON.stringify(item), item])).values());
-          return unique;
-        });
-      }
 
-      if (data.scheduledActivities) {
-        setScheduledActivities(prev => {
-          const combined = [...data.scheduledActivities, ...prev];
-          const unique = Array.from(new Map(combined.map(item => [item.id || JSON.stringify(item), item])).values());
-          return unique;
-        });
-      }
-
-      if (data.scheduledMeds) {
-        setScheduledMeds(prev => {
-          const combined = [...data.scheduledMeds, ...prev];
-          const unique = Array.from(new Map(combined.map(item => [item.id || JSON.stringify(item), item])).values());
-          return unique;
-        });
-      }
-
-      if (data.reminders) {
-        setReminders(prev => {
-          const combined = [...data.reminders, ...prev];
-          const unique = Array.from(new Map(combined.map(item => [item.id || JSON.stringify(item), item])).values());
-          return unique;
-        });
-      }
+      mergeSyncArray(setDiaperLogs, data.diaperLogs, 'time', 50);
+      mergeSyncArray(setGrowthLogs, data.growthLogs, 'date', 50);
+      mergeSyncArray(setLoggedMeals, data.loggedMeals, 'time', 50);
+      mergeSyncArray(setLoggedMoods, data.loggedMoods, 'time', 50);
+      mergeSyncArray(setScheduledMeals, data.scheduledMeals);
+      mergeSyncArray(setScheduledActivities, data.scheduledActivities);
+      mergeSyncArray(setScheduledMeds, data.scheduledMeds);
+      mergeSyncArray(setReminders, data.reminders);
 
       // Update basic fields if the remote data is newer or local is blank/default
       if (remoteTime > localTime || !localStorage.getItem('lastLocalUpdate')) {
@@ -3344,9 +4595,8 @@ export default function App() {
       if (hash.startsWith('#sync=')) {
         const encodedData = hash.replace('#sync=', '');
         try {
-          const decodedJson = decodeURIComponent(escape(atob(encodedData.replace(/-/g, '+').replace(/_/g, '/'))));
-          const parsed = JSON.parse(decodedJson);
-          if (parsed && parsed.babyName) {
+          const parsed = decodeSyncHashPayload(encodedData);
+          if (parsed?.babyName) {
             const success = applySyncData(parsed);
             if (success) {
               showAppToast(`Synced "${parsed.babyName}"'s baby logs from your partner's link!`, 'success');
@@ -3367,31 +4617,90 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [lastLocalUpdate]);
 
+  const syncBrowserUrlForScreen = (screen: string, slug?: string) => {
+    try {
+      const publicPathMap: Record<string, string> = {
+        landing: '/',
+        blog: '/blog',
+        about: '/about',
+        contact: '/contact',
+        'user-guide': '/user-manual',
+        'safety-guide': '/safety-guide',
+        'safety-guide-meal': '/safety-guides',
+        'legal-terms': '/privacy',
+        'admin-studio': '/admin-studio',
+      };
+      if (screen === 'blog-article' && slug) {
+        const cleanBlogPath = `/blog/${encodeURIComponent(slug)}`;
+        if (window.location.pathname !== cleanBlogPath || window.location.hash) {
+          window.history.pushState({}, '', cleanBlogPath);
+        }
+        return;
+      }
+      const nextPath = publicPathMap[screen];
+      if (nextPath && (window.location.pathname !== nextPath || window.location.hash)) {
+        window.history.pushState({}, '', nextPath);
+      }
+    } catch {
+      // Ignore history API restrictions in embedded frames
+    }
+  };
+
   const handleNavigate = (screen: string, data?: any, autoOpenLog?: boolean) => {
-    if (screen === 'safety-guide-meal') {
+    const isAuthed = isAuthenticated;
+    const publicScreens = ['landing', 'blog', 'blog-article', 'about', 'contact', 'user-guide', 'legal-terms', 'safety-guide', 'food-safety', 'admin-studio'];
+
+    if (data?.editCmsPageId) {
+      setEditingCmsPageId(data.editCmsPageId);
+    }
+
+    if (screen === 'safety-guide-meal' || screen === 'food-safety') {
       setFeedingTrackerTab('guide');
+      syncBrowserUrlForScreen('safety-guide-meal');
       setActiveScreen('feeding');
       return;
     }
     if (screen === 'safety-guide') {
+      syncBrowserUrlForScreen('safety-guide');
       setActiveScreen('safety-guide');
       return;
     }
+    if (screen === 'blog-article' && data?.slug) {
+      const found = mergedBlogArticles.find((a) => a.slug === data.slug || a.id === data.slug);
+      if (found) {
+        setSelectedBlogArticle(found);
+        syncBrowserUrlForScreen('blog-article', found.slug);
+      }
+      setActiveScreen('blog-article');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (!isAuthed && !isSuperAdmin && !publicScreens.includes(screen)) {
+      setShowOnboarding(true);
+      setActiveScreen('home');
+      return;
+    }
+
     if (screen === 'recipe-detail') {
       setSelectedMeal(data || MOCK_MEALS[0]);
       setAutoOpenLogModal(!!autoOpenLog);
-    } else if (screen === 'journal') {
+    } else if (screen === 'journal' || screen === 'activities') {
       setNavData(data);
     } else if (screen === 'feeding') {
       setFeedingTrackerTab('today');
     }
+    syncBrowserUrlForScreen(screen);
     setActiveScreen(screen);
   };
 
   const getSyncLink = () => {
-    const token = activeVillageToken || getStoredVillageToken() || (userRole === 'admin' ? ensureVillageToken(babyName, currentUser?.uid) : '');
+    if (isSuperAdmin || userRole !== 'admin') return '';
+    const token = activeVillageToken || getStoredVillageToken() || ensureVillageToken(babyName, currentUser?.uid);
     if (token) {
-      return `${window.location.origin}${window.location.pathname}#role=family&village=${token}&baby=${encodeURIComponent(babyName || 'Baby')}`;
+      const ownerUid = villageOwnerId || currentUser?.uid || auth.currentUser?.uid || '';
+      const ownerParam = ownerUid ? `&owner=${encodeURIComponent(ownerUid)}` : '';
+      return `${window.location.origin}${window.location.pathname}#role=family${ownerParam}&village=${token}&baby=${encodeURIComponent(babyName || 'Baby')}`;
     }
     const syncState = {
       isPremium,
@@ -3413,9 +4722,9 @@ export default function App() {
       updatedAt: new Date(lastLocalUpdate).toISOString()
     };
     const syncString = JSON.stringify(syncState);
-    const b64 = btoa(unescape(encodeURIComponent(syncString)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
+    const b64 = encodeBase64Utf8(syncString)
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
       .replace(/=+$/, '');
     return `${window.location.origin}${window.location.pathname}#sync=${b64}`;
   };
@@ -3432,7 +4741,7 @@ export default function App() {
 
   const getCurrentPageContext = () => {
     const babyLabel = babyName || 'Baby';
-    if (showOnboarding && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'user-guide' && activeScreen !== 'legal-terms' && !(activeScreen === 'feeding' && feedingTrackerTab === 'guide')) {
+    if (showOnboarding && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'user-guide' && activeScreen !== 'safety-guide' && activeScreen !== 'legal-terms' && activeScreen !== 'admin-studio' && !(activeScreen === 'feeding' && feedingTrackerTab === 'guide')) {
       return {
         pageTitle: 'Welcome Setup & Account Registration',
         pageContentSummary: 'User is currently seeing the Welcome to Ama Baby onboarding form collecting User Name / Parent Name, 18+ Guardian Date of Birth, Baby details, and authentication via Email & Password, Google Account, or Guest Sign-In.'
@@ -3442,13 +4751,13 @@ export default function App() {
       case 'landing':
         return { pageTitle: 'Welcome Page', pageContentSummary: 'Public Ama Baby landing page introducing feeding logs, sleep & cry analysis, global baby names, postpartum Mother Care, and parent community.' };
       case 'home':
-        return { pageTitle: 'Dashboard', pageContentSummary: `Main Dashboard for ${babyLabel} (${babyAge || 'Infant'}) showing daily Growth Quests, fluid intake (${fluidMl}/${fluidTarget} ml), streak (${dailyStreak} days), scheduled meals/meds/activities, and navigation tiles.` };
+        return { pageTitle: 'Dashboard', pageContentSummary: `Main Dashboard for ${babyLabel} (${babyAge || 'Infant'}) showing gentle play ideas, fluids noted (${fluidMl} ml today), scheduled meals/meds/activities, and navigation tiles.` };
       case 'feeding':
         return {
           pageTitle: feedingTrackerTab === 'guide' ? 'Solid Food Safety Guide' : 'Meal Log & Feeding Tracker',
           pageContentSummary: feedingTrackerTab === 'guide'
             ? 'Interactive Solid Food & Meal Safety Guide covering choking prevention, safe textures, and top allergen timing.'
-            : `Feeding & Hydration Tracker for ${babyLabel} (${fluidMl}/${fluidTarget} ml today), scheduled feeds, and Allergen Introduction Matrix.`
+            : `Feeding & Hydration Tracker for ${babyLabel} (${fluidMl} ml noted today), scheduled feeds, and Allergen Introduction Matrix.`
         };
       case 'sleep':
         return { pageTitle: 'Activity & Sleep Tracker', pageContentSummary: `Activity, Sleep & Naps, Immunizations/Vaccines, Care & Moments (where Parents & Family view Caregiver Shift & Handover Records), and Developmental Milestones for ${babyLabel}.` };
@@ -3457,15 +4766,17 @@ export default function App() {
       case 'recipes':
         return { pageTitle: 'Recipe Library', pageContentSummary: `Stage-by-stage baby food recipes (First Purees, Soft Solids, Finger Foods) plus ${personalRecipes.length} personal saved recipes.` };
       case 'recipe-detail':
-        return { pageTitle: selectedMeal ? `Recipe: ${selectedMeal.title}` : 'Recipe Detail', pageContentSummary: selectedMeal ? `Viewing recipe "${selectedMeal.title}" (${selectedMeal.stage}, prep time ${selectedMeal.time}) with ingredients and log meal button.` : 'Viewing detailed baby food recipe.' };
+        return selectedMeal
+          ? { pageTitle: `Recipe: ${selectedMeal.title}`, pageContentSummary: `Viewing recipe "${selectedMeal.title}" (${selectedMeal.stage}, prep time ${selectedMeal.time}) with ingredients and log meal button.` }
+          : { pageTitle: 'Recipe Detail', pageContentSummary: 'Viewing detailed baby food recipe.' };
       case 'add-recipe':
         return { pageTitle: 'Add Custom Recipe', pageContentSummary: 'Form for adding a custom family puree, solid food, or snack recipe to the Recipe Library.' };
       case 'ai-meal-planner':
         return { pageTitle: 'AI Weekly Meal Planner', pageContentSummary: `AI-powered 7-day meal schedule and localized grocery list builder tailored to ${babyLabel}.` };
       case 'journal':
-        return { pageTitle: 'Baby Journal & Growth', pageContentSummary: `Baby Journal for ${babyLabel} showing daily meals (${loggedMeals.length}), diapers (${diaperLogs.length}), moods/notes (${loggedMoods.length}), Caregiver Shift & Handover Records for Parents & Family, WHO Growth Charts, and AI Storybook.` };
+        return { pageTitle: 'Baby Journal & Growth', pageContentSummary: `Baby Journal for ${babyLabel} showing daily meals (${loggedMeals.length}), diapers (${diaperLogs.length}), moods/notes (${loggedMoods.length}), Caregiver Shift & Handover Records for Parents & Family, Growth Charts, and AI Storybook.` };
       case 'activities':
-        return { pageTitle: 'Activities & Milestones', pageContentSummary: `Daily play quests, growth log measurements, and streak tracker (${dailyStreak} days).` };
+        return { pageTitle: 'Growth Activities', pageContentSummary: `Daily baby growth quests, developmental milestones, language quests, and activity timer for ${babyLabel}.` };
       case 'community':
         return { pageTitle: 'Community & Marketplace', pageContentSummary: 'Community Support Hub featuring parent forums, live chat rooms, Care Services & Goods Marketplace (post goods for sale or needed, chat to negotiate, settle privately), and Free Gifts (give or receive free goods and services directly onto posted needs or gift listings).' };
       case 'local-directories':
@@ -3487,21 +4798,59 @@ export default function App() {
       case 'safety-guide':
         return { pageTitle: 'Infant Safety Guide', pageContentSummary: 'Practical infant safety guidelines, safe sleep checklist, choking first aid, and emergency readiness.' };
       case 'blog':
-        return { pageTitle: 'Parenting Blog', pageContentSummary: 'Evidence-backed articles on infant feeding, sleep rhythms, allergies, and postpartum wellness.' };
+        return { pageTitle: 'Parenting Blog', pageContentSummary: 'Engaging, entertaining, and educational stories and articles on infant feeding, sleep rhythms, allergies, and real-life parenting.' };
       case 'blog-article':
-        return { pageTitle: selectedBlogArticle ? selectedBlogArticle.title : 'Parenting Article', pageContentSummary: selectedBlogArticle ? `Reading article: "${selectedBlogArticle.title}".` : 'Reading an Ama Baby parenting article.' };
+        return selectedBlogArticle
+          ? { pageTitle: selectedBlogArticle.title, pageContentSummary: `Reading article: "${selectedBlogArticle.title}".` }
+          : { pageTitle: 'Parenting Article', pageContentSummary: 'Reading an Ama Baby parenting article.' };
       case 'about':
         return { pageTitle: 'About Ama Baby', pageContentSummary: 'Mission, heritage, and story behind Ama Baby Companion.' };
       case 'contact':
         return { pageTitle: 'Contact & Support', pageContentSummary: 'Help and support contact page for Ama Baby families.' };
       case 'legal-terms':
         return { pageTitle: 'Terms & Privacy', pageContentSummary: 'Privacy Policy, Terms of Use, and data protection standards.' };
+      case 'admin-studio':
+        return { pageTitle: 'Super Admin Studio', pageContentSummary: 'Ama Baby Super Admin Studio for editorial blog writing, no-code content page management, community moderation, and AI-assisted dispute resolution.' };
       default:
         return { pageTitle: 'Ama Baby', pageContentSummary: 'Ama Baby parenting and infant care companion.' };
     }
   };
 
   const currentPageContext = getCurrentPageContext();
+
+  const renderActivityTracker = (initialTab: 'sleep' | 'cry') => (
+    <ActivityTracker
+      loggedMoods={loggedMoods}
+      setLoggedMoods={setLoggedMoods}
+      scheduledActivities={scheduledActivities}
+      setScheduledActivities={setScheduledActivities}
+      vaccineSchedule={vaccineSchedule}
+      setVaccineSchedule={setVaccineSchedule}
+      babyName={babyName}
+      babyAge={babyAge}
+      loggedMeals={loggedMeals}
+      diaperLogs={diaperLogs}
+      onNavigate={handleNavigate}
+      initialTab={initialTab}
+      isPremium={isPremium}
+      setIsSubscriptionModalOpen={setIsSubscriptionModalOpen}
+      memories={memories}
+      setMemories={setMemories}
+      observationLogs={observationLogs}
+      userRole={userRole}
+      parentName={parentName}
+      currentUser={currentUser}
+      sleepLogs={sleepLogs}
+      setSleepLogs={setSleepLogs}
+      sunlightToday={sunlightToday}
+      setSunlightToday={setSunlightToday}
+      hygieneLog={hygieneLog}
+      setHygieneLog={setHygieneLog}
+      teethingMap={teethingMap}
+      setTeethingMap={setTeethingMap}
+      isSuperAdmin={isSuperAdmin}
+    />
+  );
 
   return (
     <div className="min-h-screen bg-background font-sans text-gray-900 w-full max-w-7xl mx-auto relative overflow-x-clip transition-all duration-300 pb-28 md:pb-32">
@@ -3519,59 +4868,14 @@ export default function App() {
             </a>{' '}
             for instructions to update your account.
           </span>
-          <button 
+          <button
+            type="button"
             onClick={() => setHasQuotaExceeded(false)}
             className="text-sky-800 hover:text-sky-950 text-xs font-bold border-none bg-transparent cursor-pointer ml-2"
           >
             ✕
           </button>
         </div>
-      )}
-      {activeScreen === 'home' && !showOnboarding && (
-        (() => {
-          const isVillageMemberNoHub =
-            localStorage.getItem('ama_onboarding_account_type') === 'village_member' &&
-            !activeVillageToken &&
-            !villageOwnerId;
-          if (!isVillageMemberNoHub) return null;
-          return (
-            <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-3 text-emerald-950">
-              <div className="max-w-3xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-                <div>
-                  <p className="font-black text-emerald-900">Ready to Join a Baby&apos;s Village?</p>
-                  <p className="text-[11px] text-emerald-800">Paste the Village invite link or token from the baby&apos;s parent to connect.</p>
-                </div>
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <input
-                    type="text"
-                    value={bannerVillageInput}
-                    onChange={(e) => setBannerVillageInput(e.target.value)}
-                    placeholder="Paste Village link or token..."
-                    className="flex-1 sm:w-52 bg-white border border-emerald-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-800 outline-none focus:border-emerald-600"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const parsed = extractVillageInviteFromInput(bannerVillageInput);
-                      if (!parsed.villageToken) {
-                        showAppToast('Please paste a valid Village invite link or token.', 'error');
-                        return;
-                      }
-                      handleConnectVillageToken(parsed.villageToken, parsed.role || userRole);
-                      setBannerVillageInput('');
-                      if (!currentUser) {
-                        setIsAuthModalOpen(true);
-                      }
-                    }}
-                    className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black uppercase tracking-wider border-none cursor-pointer shrink-0"
-                  >
-                    Connect
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })()
       )}
       <AnimatePresence mode="wait">
         {activeScreen === 'home' && (
@@ -3594,6 +4898,7 @@ export default function App() {
               setScheduledMeds={setScheduledMeds}
               activities={activities}
               dailyStreak={dailyStreak}
+              allTimePoints={allTimePoints}
               onToggleActivity={handleToggleActivity}
               currentUser={currentUser}
               onGoogleSignIn={handleGoogleSignIn}
@@ -3606,7 +4911,6 @@ export default function App() {
               setVaccineSchedule={setVaccineSchedule}
               allMeals={[...MOCK_MEALS, ...personalRecipes]}
               userRole={userRole}
-              setUserRole={setUserRole}
               babyProfiles={babyProfiles}
               activeBabyId={activeBabyId}
               onSelectBaby={handleSelectBaby}
@@ -3626,11 +4930,13 @@ export default function App() {
               setObservationLogs={setObservationLogs}
               memories={memories}
               setMemories={setMemories}
-              villageConnections={villageConnections}
-              activeVillageToken={activeVillageToken}
-              onSwitchVillage={handleSwitchVillage}
-              onCreateOwnBabyHub={handleCreateOwnBabyHub}
-              onConnectVillageToken={handleConnectVillageToken}
+              isSuperAdmin={isSuperAdmin}
+              villageConnections={isSuperAdmin ? [] : villageConnections}
+              activeVillageToken={isSuperAdmin ? '' : activeVillageToken}
+              onSwitchVillage={isSuperAdmin ? undefined : handleSwitchVillage}
+              onCreateOwnBabyHub={isSuperAdmin ? undefined : handleCreateOwnBabyHub}
+              onConnectVillageToken={isSuperAdmin ? undefined : handleConnectVillageToken}
+              unreadNotificationsCount={notifications.filter((n) => !n?.read).length}
             />
           </motion.div>
         )}
@@ -3651,6 +4957,11 @@ export default function App() {
               setFeedingLogs={setFeedingLogs}
               userRole={userRole}
               initialTab={feedingTrackerTab}
+              onTabChange={setFeedingTrackerTab}
+              isAuthenticated={isAuthenticated || isSuperAdmin}
+              foodSafetyOverride={cmsPages['food-safety']}
+              isSuperAdmin={isSuperAdmin}
+              onEditFoodSafety={() => setEditingCmsPageId('food-safety')}
             />
           </motion.div>
         )}
@@ -3711,51 +5022,24 @@ export default function App() {
               reminders={reminders}
               setReminders={setReminders}
               userRole={userRole}
-              setUserRole={setUserRole}
               currentUser={currentUser}
+              isSuperAdmin={isSuperAdmin}
             />
           </motion.div>
         )}
         {activeScreen === 'sleep' && (
           <motion.div key="sleep" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <ActivityTracker 
-              loggedMoods={loggedMoods} 
-              setLoggedMoods={setLoggedMoods} 
-              scheduledActivities={scheduledActivities}
-              setScheduledActivities={setScheduledActivities}
-              vaccineSchedule={vaccineSchedule}
-              setVaccineSchedule={setVaccineSchedule}
-              babyName={babyName}
-              babyAge={babyAge}
-              parentName={parentName}
-              currentUser={currentUser}
-              loggedMeals={loggedMeals}
-              diaperLogs={diaperLogs}
-              onNavigate={handleNavigate}
-              initialTab="sleep"
-              isPremium={isPremium}
-              setIsSubscriptionModalOpen={setIsSubscriptionModalOpen}
-              memories={memories}
-              setMemories={setMemories}
-              observationLogs={observationLogs}
-              userRole={userRole}
-              sleepLogs={sleepLogs}
-              setSleepLogs={setSleepLogs}
-              sunlightToday={sunlightToday}
-              setSunlightToday={setSunlightToday}
-              hygieneLog={hygieneLog}
-              setHygieneLog={setHygieneLog}
-              teethingMap={teethingMap}
-              setTeethingMap={setTeethingMap}
-            />
+            {renderActivityTracker('sleep')}
           </motion.div>
         )}
         {activeScreen === 'monitor' && (
           <motion.div key="monitor" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <BabyMonitor 
               onBack={() => setActiveScreen('home')} 
-              villageToken={activeVillageToken || localStorage.getItem('ama_village_sync_token') || undefined}
+              villageToken={isSuperAdmin ? undefined : (activeVillageToken || localStorage.getItem('ama_village_sync_token') || undefined)}
               babyName={babyName}
+              userRole={userRole}
+              isSuperAdmin={isSuperAdmin}
             />
           </motion.div>
         )}
@@ -3802,12 +5086,16 @@ export default function App() {
           <AddRecipeScreen 
             onBack={() => setActiveScreen('recipes')}
             onSave={(recipe) => {
+              const recipeStageMap: Record<string, Meal['stage']> = {
+                Purees: 'First Purees',
+                Solids: 'Soft Solids',
+              };
               const newRecipe: Meal = {
                 id: `personal-${Date.now()}`,
                 ...recipe,
                 image: 'https://picsum.photos/seed/recipe/400/300',
                 time: '20m',
-                stage: recipe.category === 'Purees' ? 'First Purees' : recipe.category === 'Solids' ? 'Soft Solids' : 'Finger Foods',
+                stage: recipeStageMap[recipe.category] || 'Finger Foods',
                 type: recipe.category === 'Snacks' ? 'snack' : 'lunch',
                 nutrients: [
                   { label: 'Protein', value: '2g' },
@@ -3844,22 +5132,28 @@ export default function App() {
             parentName={parentName}
             currentUser={currentUser}
             userRole={userRole}
+            initialSection={navData?.section}
           />
         )}
         {activeScreen === 'notifications' && (
-          <NotificationsScreen 
-            onBack={() => setActiveScreen('home')} 
-            notifications={notifications}
-            setNotifications={setNotifications}
-          />
+          <motion.div key="notifications" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <NotificationsScreen 
+              onBack={() => setActiveScreen('home')} 
+              notifications={notifications}
+              setNotifications={setNotifications}
+            />
+          </motion.div>
         )}
         {activeScreen === 'reminders' && (
-          <RemindersScreen 
-            reminders={reminders} 
-            setReminders={setReminders} 
-            onBack={() => setActiveScreen('home')} 
-            setNotifications={setNotifications}
-          />
+          <motion.div key="reminders" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <RemindersScreen 
+              reminders={reminders} 
+              setReminders={setReminders} 
+              onBack={() => setActiveScreen('home')} 
+              setNotifications={setNotifications}
+              userRole={userRole}
+            />
+          </motion.div>
         )}
         {activeScreen === 'settings' && (
           <motion.div key="settings" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -3869,7 +5163,7 @@ export default function App() {
               onBack={() => setActiveScreen('home')}
               currentUser={currentUser}
               onGoogleSignIn={handleGoogleSignIn}
-              onOpenAuthModal={() => setIsAuthModalOpen(true)}
+              onOpenAuthModal={isSuperAdmin ? undefined : () => setIsAuthModalOpen(true)}
               onSignOut={handleSignOut}
               babyName={babyName}
               setBabyName={setBabyName}
@@ -3885,27 +5179,28 @@ export default function App() {
               setZeroThirdPartyTracking={setZeroThirdPartyTracking}
               auditLogs={auditLogs}
               onDeleteAccount={handleDeleteAccount}
+              onDeleteChildLogs={handleDeleteChildLogs}
               isOnline={isOnline}
               addAuditLog={addAuditLog}
+              isSuperAdmin={isSuperAdmin}
               userRole={userRole}
-              setUserRole={setUserRole}
-              villageMembers={villageMembers}
-              activeVillageToken={activeVillageToken}
-              villageOwnerId={villageOwnerId}
-              villageConnections={villageConnections}
-              onSwitchVillage={handleSwitchVillage}
-              onCreateOwnBabyHub={handleCreateOwnBabyHub}
-              onRemoveVillageConnection={handleRemoveVillageConnection}
-              onConnectVillageToken={handleConnectVillageToken}
-              onChangeMemberAccess={handleChangeMemberAccess}
-              onNavigate={(screen) => setActiveScreen(screen)}
+              villageMembers={isSuperAdmin ? [] : villageMembers}
+              activeVillageToken={isSuperAdmin ? '' : activeVillageToken}
+              villageOwnerId={isSuperAdmin ? '' : villageOwnerId}
+              villageConnections={isSuperAdmin ? [] : villageConnections}
+              onSwitchVillage={isSuperAdmin ? undefined : handleSwitchVillage}
+              onCreateOwnBabyHub={isSuperAdmin ? undefined : handleCreateOwnBabyHub}
+              onRemoveVillageConnection={isSuperAdmin ? undefined : handleRemoveVillageConnection}
+              onConnectVillageToken={isSuperAdmin ? undefined : handleConnectVillageToken}
+              onChangeMemberAccess={isSuperAdmin ? undefined : handleChangeMemberAccess}
+              onNavigate={(screen) => handleNavigate(screen)}
             />
           </motion.div>
         )}
 
         {/* AI Weekly Solid Meal & Localized Grocery Planner */}
         {activeScreen === 'ai-meal-planner' && (
-          <motion.div key="ai-meal-planner" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="p-4 sm:p-6 pb-28 max-w-4xl mx-auto">
+          <motion.div key="ai-meal-planner" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="p-4 sm:p-6 md:p-8 lg:p-10 pb-32 max-w-4xl mx-auto">
             <AiMealPlanner 
               onClose={() => setActiveScreen('home')}
               babyName={babyName}
@@ -3923,36 +5218,7 @@ export default function App() {
         {/* AI Baby Cry Acoustic Analyzer - Integrated into Activity Tracker */}
         {activeScreen === 'cry-analyzer' && (
           <motion.div key="cry-analyzer-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <ActivityTracker 
-              loggedMoods={loggedMoods} 
-              setLoggedMoods={setLoggedMoods} 
-              scheduledActivities={scheduledActivities}
-              setScheduledActivities={setScheduledActivities}
-              vaccineSchedule={vaccineSchedule}
-              setVaccineSchedule={setVaccineSchedule}
-              babyName={babyName}
-              babyAge={babyAge}
-              parentName={parentName}
-              currentUser={currentUser}
-              loggedMeals={loggedMeals}
-              diaperLogs={diaperLogs}
-              onNavigate={handleNavigate}
-              initialTab="cry"
-              isPremium={isPremium}
-              setIsSubscriptionModalOpen={setIsSubscriptionModalOpen}
-              memories={memories}
-              setMemories={setMemories}
-              observationLogs={observationLogs}
-              userRole={userRole}
-              sleepLogs={sleepLogs}
-              setSleepLogs={setSleepLogs}
-              sunlightToday={sunlightToday}
-              setSunlightToday={setSunlightToday}
-              hygieneLog={hygieneLog}
-              setHygieneLog={setHygieneLog}
-              teethingMap={teethingMap}
-              setTeethingMap={setTeethingMap}
-            />
+            {renderActivityTracker('cry')}
           </motion.div>
         )}
 
@@ -3960,8 +5226,17 @@ export default function App() {
         {activeScreen === 'user-guide' && (
           <motion.div key="user-guide" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="p-4 sm:p-6 pb-28 max-w-4xl mx-auto">
             <AppUserGuide 
-              onClose={() => setActiveScreen('home')} 
-              onNavigateToScreen={(screen) => setActiveScreen(screen)}
+              onClose={() => {
+                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
+                  handleNavigate('home');
+                } else {
+                  handleNavigate('landing');
+                }
+              }} 
+              onNavigateToScreen={(screen) => handleNavigate(screen)}
+              cmsOverride={cmsPages['user-guide']}
+              isSuperAdmin={isSuperAdmin}
+              onEditPage={() => setEditingCmsPageId('user-guide')}
             />
           </motion.div>
         )}
@@ -3969,7 +5244,18 @@ export default function App() {
         {/* Full Page Legal Terms & Privacy Screen */}
         {activeScreen === 'legal-terms' && (
           <motion.div key="legal-terms" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="p-4 sm:p-6 pb-28 max-w-5xl mx-auto">
-            <LegalTermsScreen onBack={() => setActiveScreen('settings')} />
+            <LegalTermsScreen
+              onBack={() => {
+                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
+                  handleNavigate('settings');
+                } else {
+                  handleNavigate('landing');
+                }
+              }}
+              cmsOverride={cmsPages['legal-terms']}
+              isSuperAdmin={isSuperAdmin}
+              onEditPage={() => setEditingCmsPageId('legal-terms')}
+            />
           </motion.div>
         )}
 
@@ -3978,20 +5264,31 @@ export default function App() {
           <motion.div key="blog" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="min-h-screen">
             <BlogScreen 
               isPremium={isPremium}
+              articles={mergedBlogArticles}
+              isSuperAdmin={isSuperAdmin}
+              onOpenBlogEditor={() => {
+                setArticleToEdit(null);
+                setBlogEditorOpen(true);
+              }}
+              onEditArticle={(art) => {
+                const match = cmsArticles.find((a) => a.slug === art.slug || a.id === art.id);
+                setArticleToEdit(match || blogArticleToCmsRecord(art));
+                setBlogEditorOpen(true);
+              }}
               onSelectArticle={(art) => {
                 setSelectedBlogArticle(art);
-                window.location.hash = `article=${art.slug}`;
+                syncBrowserUrlForScreen('blog-article', art.slug);
                 setActiveScreen('blog-article');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onBack={() => {
-                if (localStorage.getItem('ama_onboarded')) {
-                  setActiveScreen('home');
+                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
+                  handleNavigate('home');
                 } else {
-                  setActiveScreen('landing');
+                  handleNavigate('landing');
                 }
               }}
-              onNavigateApp={(screen) => setActiveScreen(screen)}
+              onNavigateApp={(screen) => handleNavigate(screen)}
             />
           </motion.div>
         )}
@@ -4001,16 +5298,22 @@ export default function App() {
           <motion.div key="blog-article" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="min-h-screen">
             <BlogArticleDetail 
               article={selectedBlogArticle}
+              articles={mergedBlogArticles}
               isPremium={isPremium}
+              isSuperAdmin={isSuperAdmin}
+              onEditArticle={(art) => {
+                const match = cmsArticles.find((a) => a.slug === art.slug || a.id === art.id);
+                setArticleToEdit(match || blogArticleToCmsRecord(art));
+                setBlogEditorOpen(true);
+              }}
               onBack={() => {
-                window.location.hash = 'blog';
-                setActiveScreen('blog');
+                handleNavigate('blog');
               }}
               onSelectArticle={(art) => {
                 setSelectedBlogArticle(art);
-                window.location.hash = `article=${art.slug}`;
+                syncBrowserUrlForScreen('blog-article', art.slug);
               }}
-              onNavigateApp={(screen) => setActiveScreen(screen)}
+              onNavigateApp={(screen) => handleNavigate(screen)}
             />
           </motion.div>
         )}
@@ -4019,8 +5322,18 @@ export default function App() {
         {activeScreen === 'landing' && (
           <motion.div key="landing" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="pb-28">
             <LandingPage 
-              onGetStarted={() => setActiveScreen('home')} 
-              onNavigate={(screen) => setActiveScreen(screen)} 
+              cmsOverride={cmsPages.landing}
+              isSuperAdmin={isSuperAdmin}
+              onEditPage={() => setEditingCmsPageId('landing')}
+              onGetStarted={() => {
+                if (!isAuthenticated && !isSuperAdmin) {
+                  setShowOnboarding(true);
+                  setActiveScreen('home');
+                } else {
+                  setActiveScreen('home');
+                }
+              }} 
+              onNavigate={handleNavigate} 
             />
           </motion.div>
         )}
@@ -4029,14 +5342,17 @@ export default function App() {
         {activeScreen === 'about' && (
           <motion.div key="about" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="min-h-screen">
             <AboutScreen 
+              cmsOverride={cmsPages.about}
+              isSuperAdmin={isSuperAdmin}
+              onEditPage={() => setEditingCmsPageId('about')}
               onBack={() => {
-                if (localStorage.getItem('ama_onboarded')) {
-                  setActiveScreen('home');
+                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
+                  handleNavigate('home');
                 } else {
-                  setActiveScreen('landing');
+                  handleNavigate('landing');
                 }
               }}
-              onNavigateApp={(screen) => setActiveScreen(screen)}
+              onNavigateApp={(screen) => handleNavigate(screen)}
             />
           </motion.div>
         )}
@@ -4045,14 +5361,17 @@ export default function App() {
         {activeScreen === 'contact' && (
           <motion.div key="contact" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="min-h-screen">
             <ContactScreen 
+              cmsOverride={cmsPages.contact}
+              isSuperAdmin={isSuperAdmin}
+              onEditPage={() => setEditingCmsPageId('contact')}
               onBack={() => {
-                if (localStorage.getItem('ama_onboarded')) {
-                  setActiveScreen('home');
+                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
+                  handleNavigate('home');
                 } else {
-                  setActiveScreen('landing');
+                  handleNavigate('landing');
                 }
               }}
-              onNavigateApp={(screen) => setActiveScreen(screen)}
+              onNavigateApp={(screen) => handleNavigate(screen)}
             />
           </motion.div>
         )}
@@ -4061,12 +5380,14 @@ export default function App() {
         {activeScreen === 'community' && (
           <motion.div key="community" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="min-h-screen">
             <CommunitySupportScreen
-              onBack={() => setActiveScreen('home')}
+              onBack={() => handleNavigate('home')}
               parentName={parentName}
               babyName={babyName}
               babyAge={babyAge}
               userId={currentUser?.uid}
-              onNavigate={(screen) => setActiveScreen(screen)}
+              onNavigate={(screen) => handleNavigate(screen)}
+              isSuperAdmin={isSuperAdmin}
+              onOpenAdminStudio={() => handleNavigate('admin-studio')}
             />
           </motion.div>
         )}
@@ -4077,11 +5398,12 @@ export default function App() {
             <LocalDirectoriesScreen
               onBack={() => setActiveScreen('home')}
               onNavigate={handleNavigate}
-              onOpenAuthModal={() => setIsAuthModalOpen(true)}
+              onOpenAuthModal={isSuperAdmin ? undefined : () => setIsAuthModalOpen(true)}
               parentName={parentName}
               initialTab={activeScreen === 'baby-names' ? 'baby-names' : 'hospitals'}
               scheduledActivities={scheduledActivities}
               setScheduledActivities={setScheduledActivities}
+              isSuperAdmin={isSuperAdmin}
             />
           </motion.div>
         )}
@@ -4089,21 +5411,17 @@ export default function App() {
         {activeScreen === 'safety-guide' && (
           <motion.div key="safety-guide" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="min-h-screen">
             <SafetyGuideScreen 
+              cmsOverride={cmsPages['safety-guide']}
+              isSuperAdmin={isSuperAdmin}
+              onEditPage={() => setEditingCmsPageId('safety-guide')}
               onBack={() => {
-                if (localStorage.getItem('ama_onboarded')) {
+                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
                   setActiveScreen('home');
                 } else {
                   setActiveScreen('landing');
                 }
               }}
-              onNavigateApp={(screen) => {
-                if (screen === 'safety-guide-meal') {
-                  setFeedingTrackerTab('guide');
-                  setActiveScreen('feeding');
-                } else {
-                  setActiveScreen(screen);
-                }
-              }}
+              onNavigateApp={(screen) => handleNavigate(screen)}
               onConnectMealSafety={() => {
                 setFeedingTrackerTab('guide');
                 setActiveScreen('feeding');
@@ -4117,11 +5435,35 @@ export default function App() {
             <MotherCareScreen onBack={() => setActiveScreen('home')} parentName={parentName} />
           </motion.div>
         )}
+
+        {activeScreen === 'admin-studio' && (
+          <motion.div key="admin-studio" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="min-h-screen">
+            <SuperAdminStudio
+              currentUser={currentUser}
+              superAdminToken={superAdminToken}
+              isServerSuperAdmin={serverAdminStatus.isSuperAdmin}
+              isVerifiedFirebaseSuperAdmin={serverAdminStatus.isVerifiedFirebaseSuperAdmin}
+              onRefreshAdminStatus={refreshAdminStatus}
+              onSetSuperAdminToken={updateSuperAdminToken}
+              cmsArticles={cmsArticles}
+              cmsPages={cmsPages}
+              onCmsUpdated={reloadCmsContent}
+              onBack={() => {
+                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
+                  setActiveScreen('home');
+                } else {
+                  setActiveScreen('landing');
+                }
+              }}
+              onNavigateApp={(screen, data) => handleNavigate(screen, data)}
+            />
+          </motion.div>
+        )}
         
       </AnimatePresence>
 
-      {/* Bottom Navigation: Clean 5 Core Baby Care Tabs (Community accessible via Dashboard) */}
-      {activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'user-guide' && activeScreen !== 'safety-guide' && activeScreen !== 'legal-terms' && activeScreen !== 'about' && activeScreen !== 'contact' && (
+      {/* Bottom Navigation: Clean 5 Core Baby Care Tabs */}
+      {(isAuthenticated || isSuperAdmin) && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'user-guide' && activeScreen !== 'safety-guide' && activeScreen !== 'legal-terms' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'admin-studio' && (
         <nav className="fixed bottom-0 sm:bottom-4 left-0 right-0 w-full max-w-lg sm:max-w-xl md:max-w-2xl mx-auto bg-white/95 backdrop-blur-xl border border-gray-200/80 rounded-t-3xl sm:rounded-full px-3 sm:px-6 py-2 sm:py-2.5 flex justify-around items-center z-40 shadow-xl shadow-gray-900/10 transition-all">
           <NavButton active={activeScreen === 'home'} icon={<Home />} label="Dashboard" onClick={() => setActiveScreen('home')} />
           <NavButton active={activeScreen === 'feeding'} icon={<Utensils />} label="Meal Log" onClick={() => setActiveScreen('feeding')} />
@@ -4131,54 +5473,9 @@ export default function App() {
         </nav>
       )}
 
-      {/* Celebration Streak Level-Up Modal Overlay */}
-      <AnimatePresence>
-        {showStreakPopup && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm">
-            <motion.div 
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.8, opacity: 0 }}
-              className="bg-white rounded-[48px] p-8 text-center space-y-6 max-w-sm w-full border border-gray-100 shadow-2xl relative overflow-hidden"
-            >
-              {/* Animated Background Confetti sparkles */}
-              <div className="absolute inset-0 pointer-events-none opacity-20">
-                <div className="absolute top-10 left-10 text-xl animate-bounce">✨</div>
-                <div className="absolute top-24 right-12 text-2xl animate-pulse">🎉</div>
-                <div className="absolute bottom-12 left-16 text-lg animate-bounce">🎈</div>
-                
-    </div>
-
-              <div className="w-24 h-24 bg-primary/10 text-primary rounded-full flex items-center justify-center text-5xl mx-auto shadow-inner animate-pulse">
-                🔥
-              </div>
-
-              <div className="space-y-2">
-                <h3 className="text-2xl font-serif font-black text-gray-800">Streak Advanced!</h3>
-                <p className="text-xs text-muted font-medium">
-                  You have completed all 3 Growth Quests today! Baby is thriving!
-                </p>
-              </div>
-
-              <div className="bg-primary text-white py-3 px-6 rounded-3xl font-black text-xs uppercase tracking-widest shadow-md shadow-primary/20">
-                🔥 {dailyStreak} Day Streak
-              </div>
-
-              <button 
-                onClick={() => setShowStreakPopup(false)}
-                className="w-full py-4 rounded-3xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-black text-xs uppercase tracking-widest transition-colors cursor-pointer"
-              >
-                Awesome!
-              </button>
-            </motion.div>
-            
-    </div>
-        )}
-      </AnimatePresence>
-
       {/* Direct QR Sync Modal Overlay */}
       <AnimatePresence>
-        {isQrModalOpen && (
+        {isQrModalOpen && !isSuperAdmin && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm">
             <motion.div 
               initial={{ scale: 0.8, opacity: 0 }}
@@ -4187,51 +5484,64 @@ export default function App() {
               className="bg-white rounded-[48px] p-8 max-w-sm w-full border border-gray-100 shadow-2xl space-y-6 relative overflow-hidden"
             >
               <div className="flex justify-between items-center">
-                <h3 className="text-xl font-serif font-black text-gray-800">Multi-Device Sync</h3>
-                <button 
+                <h3 className="text-xl font-serif font-black text-gray-800">
+                  {userRole === 'admin' ? 'Multi-Device Sync' : 'Join Care Village'}
+                </h3>
+                <button
+                  type="button"
                   onClick={() => setIsQrModalOpen(false)}
                   className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 font-bold flex items-center justify-center cursor-pointer transition-colors"
                 >
                   ✕
                 </button>
-                
-    </div>
-
-              <p className="text-xs text-muted leading-relaxed">
-                Share your encrypted Village Care Hub link or scan this QR code from a partner or caregiver&apos;s device.
-              </p>
-
-              {/* QR Image display */}
-              <div className="flex flex-col items-center justify-center space-y-4 p-4 bg-gray-50 rounded-3xl">
-                <div className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100">
-                  <img 
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(getSyncLink())}`}
-                    alt="Sync QR Code"
-                    className="w-48 h-48"
-                  />
-                </div>
-                <span className="text-[10px] font-black uppercase text-gray-400 tracking-wider">Scan with partner&apos;s camera</span>
               </div>
 
+              {userRole === 'admin' ? (
+                <>
+                  <p className="text-xs text-muted leading-relaxed">
+                    Share your encrypted Village invite link or scan this QR code from a partner or caregiver&apos;s device.
+                  </p>
+
+                  {/* QR Image display */}
+                  <div className="flex flex-col items-center justify-center space-y-4 p-4 bg-gray-50 rounded-3xl">
+                    <div className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100">
+                      <img 
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(getSyncLink())}`}
+                        alt="Sync QR Code"
+                        className="w-48 h-48"
+                      />
+                    </div>
+                    <span className="text-[10px] font-black uppercase text-gray-400 tracking-wider">Scan with partner&apos;s camera</span>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-muted leading-relaxed">
+                  Only the child&apos;s Parent shares invite links. Paste a new Village invite link below to join another baby&apos;s hub.
+                </p>
+              )}
+
               <div className="space-y-2.5">
-                <button
-                  onClick={() => {
-                    const link = getSyncLink();
-                    navigator.clipboard?.writeText(link).catch(() => {});
-                    showAppToast('Village invite link copied to clipboard!', 'success');
-                  }}
-                  className="w-full py-3 rounded-2xl bg-primary text-white font-bold text-xs uppercase tracking-wider shadow-md hover:opacity-90 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 border-none"
-                >
-                  <Link className="w-3.5 h-3.5" />
-                  <span>Copy Village Sync Link</span>
-                </button>
+                {userRole === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const link = getSyncLink();
+                      navigator.clipboard?.writeText(link).catch(() => {});
+                      showAppToast('Village invite link copied to clipboard!', 'success');
+                    }}
+                    className="w-full py-3 rounded-2xl bg-primary text-white font-bold text-xs uppercase tracking-wider shadow-md hover:opacity-90 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 border-none"
+                  >
+                    <Link className="w-3.5 h-3.5" />
+                    <span>Copy Village Sync Link</span>
+                  </button>
+                )}
 
                 <div className="flex items-center gap-2 pt-1">
                   <input
                     type="text"
                     value={qrPasteInput}
                     onChange={(e) => setQrPasteInput(e.target.value)}
-                    placeholder="Paste Village link, token, or #sync code..."
+                    placeholder="Paste Village invite link (#role=...&village=...)"
                     className="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 outline-none focus:border-primary"
                   />
                   <button
@@ -4241,7 +5551,19 @@ export default function App() {
                       if (!pasted) return;
                       const parsedVillage = extractVillageInviteFromInput(pasted);
                       if (parsedVillage.villageToken) {
-                        handleConnectVillageToken(parsedVillage.villageToken, parsedVillage.role || 'family');
+                        const existingConn = villageConnections.find((c) => c.villageToken === parsedVillage.villageToken);
+                        const inviteRole = parsedVillage.role || (existingConn && existingConn.role !== 'admin' ? existingConn.role : undefined);
+                        if (!inviteRole) {
+                          showAppToast('Please paste the full Village invite link (containing the Family or Caregiver role).', 'error');
+                          return;
+                        }
+                        handleConnectVillageToken(
+                          parsedVillage.villageToken,
+                          inviteRole,
+                          parsedVillage.babyName || undefined,
+                          undefined,
+                          parsedVillage.ownerId || undefined
+                        );
                         setQrPasteInput('');
                         setIsQrModalOpen(false);
                         showAppToast('Connecting to Village Care Hub...', 'success');
@@ -4253,9 +5575,8 @@ export default function App() {
                         hashData = pasted.split('#sync=')[1];
                       }
                       try {
-                        const decodedJson = decodeURIComponent(escape(atob(hashData.replace(/-/g, '+').replace(/_/g, '/'))));
-                        const parsed = JSON.parse(decodedJson);
-                        if (parsed && parsed.babyName) {
+                        const parsed = decodeSyncHashPayload(hashData);
+                        if (parsed?.babyName) {
                           const success = applySyncData(parsed);
                           if (success) {
                             showAppToast('Sync applied! Baby logs and status are updated.', 'success');
@@ -4282,385 +5603,335 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Interactive First-Launch Onboarding Overlay with Email/Password, Google & Guest Sign-In */}
-      {showOnboarding && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'user-guide' && activeScreen !== 'legal-terms' && !(activeScreen === 'feeding' && feedingTrackerTab === 'guide') && (
+      {/* Auth-First 2-Step Onboarding Overlay (No Guest / Anonymous Access) */}
+      {!isSuperAdmin && (showOnboarding || !isAuthenticated) && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'user-guide' && activeScreen !== 'safety-guide' && activeScreen !== 'legal-terms' && activeScreen !== 'admin-studio' && !(activeScreen === 'feeding' && feedingTrackerTab === 'guide') && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/45 backdrop-blur-md overflow-y-auto">
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 24 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             className="w-full max-w-md max-h-[92vh] overflow-y-auto bg-white rounded-[36px] border border-solid border-gray-100 shadow-2xl p-6 sm:p-8 space-y-5 text-center relative"
           >
-            <div className="space-y-2 relative z-10">
-              <div className="w-14 h-14 bg-primary/10 rounded-2xl mx-auto flex items-center justify-center text-2xl shadow-inner border border-primary/20">
-                {onboardingAccountType === 'village_member' ? '🏘️✨' : '👶✨'}
-              </div>
-              <div>
-                <h2 className="text-2xl font-serif font-black text-gray-800 leading-tight">Welcome to Ama Baby</h2>
-                <p className="text-xs text-gray-500 mt-1 font-medium leading-relaxed">
-                  {onboardingAccountType === 'village_member'
-                    ? 'Join a baby’s care village as a partner, family member, or caregiver.'
-                    : 'Set up your baby’s workspace, then create your account or sign in to begin.'}
-                </p>
-              </div>
-            </div>
-
-            {/* Who are you setting this up for? */}
-            <div className="space-y-2 text-left relative z-10">
-              <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest block pl-1">
-                How are you using Ama Baby? *
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOnboardingAccountType('parent');
-                    setAgeGateError('');
-                  }}
-                  className={`p-3 rounded-2xl text-left border-2 transition-all cursor-pointer ${
-                    onboardingAccountType === 'parent'
-                      ? 'bg-primary/5 border-primary shadow-xs'
-                      : 'bg-gray-50 border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  <p className="text-xs font-black text-gray-900">Parent / Guardian</p>
-                  <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">
-                    I have a child &amp; want to create their workspace
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOnboardingAccountType('village_member');
-                    setAgeGateError('');
-                  }}
-                  className={`p-3 rounded-2xl text-left border-2 transition-all cursor-pointer ${
-                    onboardingAccountType === 'village_member'
-                      ? 'bg-emerald-50 border-emerald-600 shadow-xs'
-                      : 'bg-gray-50 border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  <p className="text-xs font-black text-gray-900">Joining a Village</p>
-                  <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">
-                    Partner, relative, granny, or caregiver — no child needed
-                  </p>
-                </button>
-              </div>
-            </div>
-
-            {onboardingAccountType === 'village_member' && (() => {
+            {(() => {
+              const parsedInput = extractVillageInviteFromInput(onboardingVillageInviteInput);
               const urlInvite = parseVillageInviteFromUrl();
-              if (!urlInvite.villageToken) return null;
+              const resolvedToken = parsedInput.villageToken || urlInvite.villageToken;
+              const resolvedRole = resolveInviteRoleFromInputs(parsedInput, urlInvite, onboardingVillageInviteInput);
+              const resolvedBaby = parsedInput.babyName || urlInvite.babyName;
+              const hasPendingInviteBanner = Boolean(resolvedToken && resolvedRole);
+              const isAuthedStep = isAuthenticated;
+
               return (
-                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-left relative z-10">
-                  <p className="text-[11px] font-black text-emerald-900">
-                    Invited to {urlInvite.babyName || 'Baby'}&apos;s Care Village
-                  </p>
-                  <p className="text-[10px] text-emerald-700 mt-0.5">
-                    Role: {onboardingVillageRole === 'nanny' ? 'Caregiver / Nanny' : 'Family Member / Partner'} • Your invite link is pre-filled below.
-                  </p>
-                </div>
+                <>
+                  {!isAuthedStep && (
+                    <div className="flex justify-end relative z-10 -mb-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowOnboarding(false);
+                          setActiveScreen('landing');
+                        }}
+                        className="text-[11px] font-bold text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer px-2 py-1"
+                      >
+                        ✕ Back to Home
+                      </button>
+                    </div>
+                  )}
+                  <div className="space-y-1.5 relative z-10">
+                    <h2 className="text-2xl font-serif font-black text-gray-800 leading-tight">Welcome to Ama Baby</h2>
+                    <p className="text-xs text-gray-500 font-medium leading-relaxed">
+                      {isAuthedStep
+                        ? 'Select your role and confirm your details.'
+                        : 'Sign in or register to continue.'}
+                    </p>
+                  </div>
+
+                  {hasPendingInviteBanner && (
+                    <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-left relative z-10">
+                      <p className="text-[11px] font-black text-emerald-900">
+                        Invited to {resolvedBaby || 'Baby'}&apos;s Care Village
+                      </p>
+                      <p className="text-[10px] text-emerald-700 mt-0.5">
+                        Assigned Role: {resolvedRole === 'nanny' ? 'Caregiver / Nanny' : 'Family Member / Partner'}
+                      </p>
+                    </div>
+                  )}
+
+                  {ageGateError && (
+                    <div className="p-3.5 bg-red-50 rounded-2xl border border-solid border-red-200 text-left text-red-800 text-xs font-bold leading-relaxed relative z-10">
+                      ⚠️ {ageGateError}
+                    </div>
+                  )}
+
+                  {onboardingAuthStatus && (
+                    <div className="p-3.5 bg-emerald-50 rounded-2xl border border-solid border-emerald-200 text-left text-emerald-800 text-xs font-bold leading-relaxed relative z-10">
+                      ✓ {onboardingAuthStatus}
+                    </div>
+                  )}
+
+                  {!isAuthedStep && (
+                    <div className="space-y-3.5 pt-1 text-left relative z-10">
+                      <button
+                        type="button"
+                        disabled={isOnboardingAuthLoading}
+                        onClick={handleOnboardingGoogleAuth}
+                        className="w-full py-3 px-4 rounded-2xl font-bold text-xs cursor-pointer border-2 border-solid border-gray-200 transition-all bg-white text-gray-800 hover:bg-gray-50 flex items-center justify-center gap-2 shadow-2xs disabled:opacity-50"
+                      >
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                        </svg>
+                        <span>Continue with Google</span>
+                      </button>
+
+                      <div className="flex items-center gap-3">
+                        <div className="flex-1 h-px bg-gray-200" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">or with email</span>
+                        <div className="flex-1 h-px bg-gray-200" />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-2xl">
+                        <button
+                          type="button"
+                          onClick={() => { setOnboardingAuthMode('signup'); setAgeGateError(''); }}
+                          className={`py-2 rounded-xl text-xs font-black border-none cursor-pointer transition-all ${
+                            onboardingAuthMode === 'signup' ? 'bg-white text-gray-900 shadow-2xs' : 'bg-transparent text-gray-500'
+                          }`}
+                        >
+                          Register
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setOnboardingAuthMode('signin'); setAgeGateError(''); }}
+                          className={`py-2 rounded-xl text-xs font-black border-none cursor-pointer transition-all ${
+                            onboardingAuthMode === 'signin' ? 'bg-white text-gray-900 shadow-2xs' : 'bg-transparent text-gray-500'
+                          }`}
+                        >
+                          Sign In
+                        </button>
+                      </div>
+
+                      <form onSubmit={handleOnboardingEmailAuth} className="space-y-2.5">
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="email"
+                            autoComplete="email"
+                            required
+                            value={onboardingEmail}
+                            onChange={(e) => setOnboardingEmail(e.target.value)}
+                            placeholder="Email address *"
+                            className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-10 pr-4 py-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-primary"
+                          />
+                        </div>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={onboardingPassword}
+                            onChange={(e) => setOnboardingPassword(e.target.value)}
+                            placeholder="Password (min. 6 characters) *"
+                            className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-10 pr-4 py-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-primary"
+                          />
+                        </div>
+                        {onboardingAuthMode === 'signup' && (
+                          <div className="relative">
+                            <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="password"
+                              required
+                              minLength={6}
+                              value={onboardingConfirmPassword}
+                              onChange={(e) => setOnboardingConfirmPassword(e.target.value)}
+                              placeholder="Confirm password *"
+                              className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-10 pr-4 py-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-primary"
+                            />
+                          </div>
+                        )}
+                        <button
+                          type="submit"
+                          disabled={isOnboardingAuthLoading}
+                          className="w-full py-3 rounded-2xl font-black text-xs uppercase tracking-widest cursor-pointer border-none shadow-md transition-all bg-primary text-white hover:bg-primary/90 disabled:opacity-50"
+                        >
+                          {(() => {
+                            if (isOnboardingAuthLoading) return 'Authenticating...';
+                            return onboardingAuthMode === 'signup' ? 'Create Account & Continue' : 'Sign In & Continue';
+                          })()}
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  {isAuthedStep && (
+                    <div className="space-y-4 text-left relative z-10">
+                      <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-bold flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          Signed in as {currentUser?.email || currentUser?.displayName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleSignOut}
+                          className="text-[10px] font-black text-emerald-800 underline bg-transparent border-none cursor-pointer shrink-0"
+                        >
+                          Switch Account
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest block pl-1">
+                          How are you using Ama Baby? *
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOnboardingAccountType('parent');
+                              setAgeGateError('');
+                            }}
+                            className={`p-3 rounded-2xl text-left border-2 transition-all cursor-pointer ${
+                              onboardingAccountType === 'parent'
+                                ? 'bg-primary/5 border-primary shadow-xs'
+                                : 'bg-gray-50 border-gray-200 hover:border-gray-300'
+                            }`}
+                          >
+                            <p className="text-xs font-black text-gray-900">Parent / Guardian</p>
+                            <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">
+                              Add my child&apos;s workspace
+                            </p>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOnboardingAccountType('village_member');
+                              setAgeGateError('');
+                            }}
+                            className={`p-3 rounded-2xl text-left border-2 transition-all cursor-pointer ${
+                              onboardingAccountType === 'village_member'
+                                ? 'bg-emerald-50 border-emerald-600 shadow-xs'
+                                : 'bg-gray-50 border-gray-200 hover:border-gray-300'
+                            }`}
+                          >
+                            <p className="text-xs font-black text-gray-900">Joining a Village</p>
+                            <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">
+                              Use parent invite link
+                            </p>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="onboarding-parent-name" className="text-[10px] font-black text-primary uppercase tracking-widest block pl-1">
+                          {onboardingAccountType === 'village_member' ? 'Your Name *' : 'Parent / Guardian Name *'}
+                        </label>
+                        <div className="relative">
+                          <User className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            id="onboarding-parent-name"
+                            type="text"
+                            value={onboardingParentName}
+                            onChange={(e) => {
+                              setOnboardingParentName(e.target.value);
+                              setAgeGateError('');
+                            }}
+                            placeholder={onboardingAccountType === 'village_member' ? 'e.g. Auntie Kemi or Nana' : 'e.g. Amara Okafor'}
+                            className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl pl-10 pr-4 py-3 text-xs font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-primary transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      {onboardingAccountType === 'village_member' && (
+                        <div className="space-y-1.5">
+                          <label htmlFor="onboarding-village-invite" className="text-[10px] font-black text-emerald-700 uppercase tracking-widest block pl-1">
+                            Village Invite Link *
+                          </label>
+                          <input
+                            id="onboarding-village-invite"
+                            type="text"
+                            value={onboardingVillageInviteInput}
+                            onChange={(e) => {
+                              setOnboardingVillageInviteInput(e.target.value);
+                              setAgeGateError('');
+                            }}
+                            placeholder="Paste full #role=...&village=... invite link"
+                            className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl px-4 py-2.5 text-xs font-mono font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-emerald-600 transition-all"
+                          />
+                        </div>
+                      )}
+
+                      <div className="space-y-1">
+                        <label htmlFor="onboarding-parent-dob" className="text-[10px] font-black text-primary uppercase tracking-widest block pl-1">
+                          Your Date of Birth (18+) *
+                        </label>
+                        <input
+                          id="onboarding-parent-dob"
+                          type="date"
+                          value={onboardingParentDob}
+                          onChange={(e) => {
+                            setOnboardingParentDob(e.target.value);
+                            setAgeGateError('');
+                          }}
+                          className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl px-4 py-3 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary transition-all"
+                        />
+                      </div>
+
+                      {onboardingAccountType === 'parent' && (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+                            <div className="space-y-1">
+                              <label htmlFor="onboarding-baby-name" className="text-[10px] font-black text-primary uppercase tracking-widest block pl-1">
+                                Baby&apos;s Name
+                              </label>
+                              <input
+                                id="onboarding-baby-name"
+                                type="text"
+                                value={onboardingBabyName}
+                                onChange={(e) => setOnboardingBabyName(e.target.value)}
+                                placeholder="e.g. Leo"
+                                className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-primary transition-all"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label htmlFor="onboarding-baby-dob" className="text-[10px] font-black text-primary uppercase tracking-widest block pl-1">
+                                Baby&apos;s Date of Birth
+                              </label>
+                              <input
+                                id="onboarding-baby-dob"
+                                type="date"
+                                value={onboardingBabyDob}
+                                onChange={(e) => {
+                                  const dob = e.target.value;
+                                  setOnboardingBabyDob(dob);
+                                  const calculated = calculateBabyAge(dob);
+                                  setOnboardingBabyAge(calculated);
+                                }}
+                                className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary transition-all"
+                              />
+                            </div>
+                          </div>
+                          {onboardingBabyAge && onboardingBabyDob && (
+                            <p className="text-[11px] text-primary font-bold pl-1 -mt-2">
+                              Calculated Age: {onboardingBabyAge}
+                            </p>
+                          )}
+                        </>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleFinishOnboarding}
+                        className="w-full py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest cursor-pointer border-none shadow-lg transition-all bg-primary text-white hover:bg-primary/90"
+                      >
+                        Complete Setup &amp; Start Journey
+                      </button>
+                    </div>
+                  )}
+                </>
               );
             })()}
-
-            {/* Profile & Role Details */}
-            <div className="space-y-4 text-left relative z-10">
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-primary uppercase tracking-widest block pl-1">
-                  {onboardingAccountType === 'village_member' ? 'Your Name *' : 'Parent / Guardian Name *'}
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={onboardingParentName}
-                    onChange={(e) => {
-                      setOnboardingParentName(e.target.value);
-                      setAgeGateError('');
-                    }}
-                    placeholder={onboardingAccountType === 'village_member' ? 'e.g. Auntie Kemi, Nana, or Coach Sam' : 'e.g. Amara Okafor or Mom'}
-                    className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl pl-10 pr-4 py-3 text-xs font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-primary transition-all"
-                  />
-                </div>
-              </div>
-
-              {onboardingAccountType === 'village_member' && (
-                <>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-emerald-700 uppercase tracking-widest block pl-1">
-                      Your Village Role *
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setOnboardingVillageRole('family')}
-                        className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                          onboardingVillageRole === 'family'
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-gray-50 text-gray-800 border-gray-200'
-                        }`}
-                      >
-                        <p className="text-[11px] font-black">Family / Partner</p>
-                        <p className={`text-[10px] mt-0.5 ${onboardingVillageRole === 'family' ? 'text-white/85' : 'text-gray-500'}`}>
-                          Partner, grandparent, aunt, uncle, granny
-                        </p>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setOnboardingVillageRole('nanny')}
-                        className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                          onboardingVillageRole === 'nanny'
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-gray-50 text-gray-800 border-gray-200'
-                        }`}
-                      >
-                        <p className="text-[11px] font-black">Nanny / Caregiver</p>
-                        <p className={`text-[10px] mt-0.5 ${onboardingVillageRole === 'nanny' ? 'text-white/85' : 'text-gray-500'}`}>
-                          Daily care logs &amp; shifts
-                        </p>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black text-emerald-700 uppercase tracking-widest block pl-1">
-                      Village Invite Link or Token (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={onboardingVillageInviteInput}
-                      onChange={(e) => {
-                        setOnboardingVillageInviteInput(e.target.value);
-                        setAgeGateError('');
-                      }}
-                      placeholder="Paste invite link or VILLAGE_... token (or add later in Settings)"
-                      className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl px-4 py-2.5 text-xs font-mono font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-emerald-600 transition-all"
-                    />
-                  </div>
-                </>
-              )}
-
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-primary uppercase tracking-widest block pl-1">
-                  {onboardingAccountType === 'village_member' ? 'Your Date of Birth (18+ Verification) *' : 'Guardian Date of Birth (18+ Verification) *'}
-                </label>
-                <input
-                  type="date"
-                  value={onboardingParentDob}
-                  onChange={(e) => {
-                    setOnboardingParentDob(e.target.value);
-                    setAgeGateError('');
-                  }}
-                  className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl px-4 py-3 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary transition-all"
-                />
-                <p className="text-[10px] text-gray-500 pl-1 leading-normal">
-                  {onboardingAccountType === 'village_member'
-                    ? 'Adult Verification: Confirmed 18+ age is required to collaborate inside a family’s baby care village.'
-                    : 'Guardian Notice: Child tracking workspaces must be created and managed by an adult parent or guardian.'}
-                </p>
-              </div>
-
-              {onboardingAccountType === 'parent' && (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-primary uppercase tracking-widest block pl-1">
-                        Baby&apos;s Name
-                      </label>
-                      <input
-                        type="text"
-                        value={onboardingBabyName}
-                        onChange={(e) => setOnboardingBabyName(e.target.value)}
-                        placeholder="e.g. Leo"
-                        className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-primary transition-all"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-primary uppercase tracking-widest block pl-1">
-                        Baby&apos;s Date of Birth
-                      </label>
-                      <input
-                        type="date"
-                        value={onboardingBabyDob}
-                        onChange={(e) => {
-                          const dob = e.target.value;
-                          setOnboardingBabyDob(dob);
-                          const calculated = calculateBabyAge(dob);
-                          setOnboardingBabyAge(calculated);
-                        }}
-                        className="w-full bg-gray-50 border border-solid border-gray-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary transition-all"
-                      />
-                    </div>
-                  </div>
-                  {onboardingBabyAge && onboardingBabyDob && (
-                    <p className="text-[11px] text-primary font-bold pl-1 -mt-2">
-                      Calculated Age: {onboardingBabyAge}
-                    </p>
-                  )}
-                </>
-              )}
-
-              {/* 1-Step Microphone Access Verification */}
-              <div className="p-3 bg-slate-50 rounded-2xl border border-gray-200/80 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Mic className="w-4 h-4 text-primary shrink-0" />
-                    <span className="text-xs font-bold text-gray-800">
-                      {onboardingMicStatus === 'granted' ? 'Mic Access Granted' : onboardingMicStatus === 'denied' ? 'Mic Blocked' : 'Microphone Check (Optional)'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleTestOnboardingMic}
-                    disabled={isOnboardingMicTesting}
-                    className="px-3 py-1.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 text-[10px] font-black uppercase tracking-wider transition-all border-none cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {isOnboardingMicTesting ? 'Testing...' : onboardingMicStatus === 'granted' ? 'Re-test' : 'Test Mic'}
-                  </button>
-                </div>
-                {onboardingMicStatus === 'granted' && (
-                  <p className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Ready for Cry Analyzer & voice logs.</span>
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {ageGateError && (
-              <div className="p-3.5 bg-red-50 rounded-2xl border border-solid border-red-200 text-left text-red-800 text-xs font-bold leading-relaxed relative z-10">
-                ⚠️ {ageGateError}
-              </div>
-            )}
-
-            {onboardingAuthStatus && (
-              <div className="p-3.5 bg-emerald-50 rounded-2xl border border-solid border-emerald-200 text-left text-emerald-800 text-xs font-bold leading-relaxed relative z-10">
-                ✓ {onboardingAuthStatus}
-              </div>
-            )}
-
-            {/* Account Authentication Section */}
-            {currentUser && !currentUser.isAnonymous ? (
-              <div className="space-y-3 pt-2 border-t border-gray-100 text-left relative z-10">
-                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-bold flex items-center justify-between gap-2">
-                  <span className="truncate">Signed in as {currentUser.email || currentUser.displayName}</span>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleFinishOnboarding}
-                  className="w-full py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest cursor-pointer border-none shadow-lg transition-all bg-primary text-white hover:bg-primary/90"
-                >
-                  Complete Setup & Start Journey
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3.5 pt-3 border-t border-gray-100 text-left relative z-10">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-black text-gray-700 uppercase tracking-widest">
-                    Account & Authentication
-                  </span>
-                  <div className="flex bg-gray-100 p-0.5 rounded-xl gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() => { setOnboardingAuthMode('signup'); setAgeGateError(''); }}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border-none cursor-pointer transition-all whitespace-nowrap ${
-                        onboardingAuthMode === 'signup' ? 'bg-white text-gray-900 shadow-2xs' : 'bg-transparent text-gray-500'
-                      }`}
-                    >
-                      Register
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setOnboardingAuthMode('signin'); setAgeGateError(''); }}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border-none cursor-pointer transition-all whitespace-nowrap ${
-                        onboardingAuthMode === 'signin' ? 'bg-white text-gray-900 shadow-2xs' : 'bg-transparent text-gray-500'
-                      }`}
-                    >
-                      Sign In
-                    </button>
-                  </div>
-                </div>
-
-                {/* User Name / Email & Password Form */}
-                <form onSubmit={handleOnboardingEmailAuth} className="space-y-2.5">
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      required
-                      value={onboardingEmail}
-                      onChange={(e) => setOnboardingEmail(e.target.value)}
-                      placeholder="Email address *"
-                      className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-10 pr-4 py-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-primary"
-                    />
-                  </div>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={onboardingPassword}
-                      onChange={(e) => setOnboardingPassword(e.target.value)}
-                      placeholder="Password (min. 6 characters) *"
-                      className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-10 pr-4 py-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-primary"
-                    />
-                  </div>
-                  {onboardingAuthMode === 'signup' && (
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="password"
-                        required
-                        minLength={6}
-                        value={onboardingConfirmPassword}
-                        onChange={(e) => setOnboardingConfirmPassword(e.target.value)}
-                        placeholder="Confirm password *"
-                        className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-10 pr-4 py-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-primary"
-                      />
-                    </div>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={isOnboardingAuthLoading}
-                    className="w-full py-3 rounded-2xl font-black text-xs uppercase tracking-widest cursor-pointer border-none shadow-md transition-all bg-primary text-white hover:bg-primary/90 disabled:opacity-50"
-                  >
-                    {isOnboardingAuthLoading
-                      ? 'Authenticating...'
-                      : onboardingAuthMode === 'signup'
-                      ? 'Create Account & Start Journey'
-                      : 'Sign In & Restore'}
-                  </button>
-                </form>
-
-                {/* Google Sign-In */}
-                <button
-                  type="button"
-                  disabled={isOnboardingAuthLoading}
-                  onClick={handleOnboardingGoogleAuth}
-                  className="w-full py-3 px-4 rounded-2xl font-bold text-xs cursor-pointer border border-solid border-gray-200 transition-all bg-white text-gray-800 hover:bg-gray-50 flex items-center justify-center gap-2 shadow-2xs disabled:opacity-50"
-                >
-                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-                  </svg>
-                  <span>Continue with Google Account</span>
-                </button>
-
-                {/* Gated Guest Sign-In Option */}
-                <button
-                  type="button"
-                  disabled={isOnboardingAuthLoading}
-                  onClick={handleOnboardingGuestAuth}
-                  className="w-full py-2.5 px-4 rounded-2xl font-bold text-xs cursor-pointer border border-dashed border-gray-300 transition-all bg-gray-50 hover:bg-gray-100 text-gray-700 disabled:opacity-50"
-                >
-                  Continue as Guest
-                </button>
-              </div>
-            )}
           </motion.div>
         </div>
       )}
@@ -4670,7 +5941,11 @@ export default function App() {
         babyName={babyName || 'Baby'}
         babyAge={babyAge || '6 Months'}
         stage="Purees & Finger Foods"
-        lastFeedStr={loggedMeals.length > 0 ? (loggedMeals[loggedMeals.length - 1].date ? new Date(loggedMeals[loggedMeals.length - 1].date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '2 hours ago') : 'No feed logged today'}
+        lastFeedStr={(() => {
+          if (loggedMeals.length === 0) return 'No feed logged today';
+          const lastMealDate = loggedMeals[loggedMeals.length - 1].date;
+          return lastMealDate ? new Date(lastMealDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '2 hours ago';
+        })()}
         lastSleepStr="1h 30m nap logged"
         lastDiaperStr={diaperLogs.length > 0 ? `${diaperLogs[diaperLogs.length - 1].type || 'Wet'} diaper` : 'No diaper logged today'}
         isPremium={isPremium}
@@ -4703,12 +5978,13 @@ export default function App() {
         activeScreen={activeScreen}
         pageTitle={currentPageContext.pageTitle}
         pageContentSummary={currentPageContext.pageContentSummary}
-        isOnboarded={localStorage.getItem('ama_onboarded') === 'true' && !showOnboarding}
-        authStatus={currentUser ? (currentUser.isAnonymous ? 'guest' : 'signed_in') : 'signed_out'}
+        isOnboarded={isSuperAdmin || (localStorage.getItem('ama_onboarded') === 'true' && !showOnboarding)}
+        authStatus={(isAuthenticated || isSuperAdmin) ? 'signed_in' : 'signed_out'}
         parentName={parentName || 'Parent'}
         userRole={userRole}
         onNavigate={(screen) => handleNavigate(screen)}
-        onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        onOpenAuthModal={isSuperAdmin ? undefined : () => setIsAuthModalOpen(true)}
+        hasBottomNav={Boolean((isAuthenticated || isSuperAdmin) && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'user-guide' && activeScreen !== 'safety-guide' && activeScreen !== 'legal-terms' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'admin-studio')}
       />
 
       {/* Active Scheduled Alarm Modal */}
@@ -4721,61 +5997,21 @@ export default function App() {
 
       {/* Personal Account Auth Modal (Email/Password & Google Sign-In) */}
       <AuthModal
-        isOpen={isAuthModalOpen}
+        isOpen={isAuthModalOpen && !isSuperAdmin}
         onClose={() => setIsAuthModalOpen(false)}
         currentUser={currentUser}
         defaultParentName={parentName}
+        onAdminTokenIssued={updateSuperAdminToken}
         onAuthSuccess={(user, msg) => {
           setCurrentUser(user);
           if (user.displayName && !parentName) {
             setParentName(user.displayName);
             localStorage.setItem('parentName', user.displayName);
           }
+          void refreshAdminStatus();
           showAppToast(msg, 'success');
         }}
       />
-
-      {/* Guest Account Upgrade Prompt Banner */}
-      {(!currentUser || currentUser.isAnonymous) &&
-        !dismissedGuestPrompt &&
-        !showOnboarding &&
-        !showLegalConsent &&
-        activeScreen !== 'landing' &&
-        activeScreen !== 'blog' &&
-        activeScreen !== 'blog-article' && (
-          <div className="fixed bottom-24 left-4 right-20 sm:bottom-6 sm:left-6 sm:right-auto sm:max-w-md z-40 bg-white border-2 border-primary/25 rounded-3xl shadow-xl p-4 flex items-start gap-3 text-left">
-            <div className="w-9 h-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0 font-black text-xs">
-              ID
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-black text-gray-900">
-                Personalize Your Account
-              </p>
-              <p className="text-[11px] text-gray-600 mt-0.5 leading-snug">
-                You are using a temporary guest session. Sign in with Email/Password or Google to protect your baby logs, sync Village Mode, and post in Community.
-              </p>
-              <div className="mt-2.5 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAuthModalOpen(true)}
-                  className="px-3.5 py-1.5 rounded-xl bg-primary text-white text-[11px] font-bold border-none cursor-pointer hover:bg-primary/90 transition-colors"
-                >
-                  Update Sign-In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDismissedGuestPrompt(true);
-                    sessionStorage.setItem('ama_dismissed_guest_prompt', 'true');
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-600 text-[11px] font-bold border-none cursor-pointer hover:bg-gray-200 transition-colors"
-                >
-                  Later
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
       {/* Global Inline Toast Notification */}
       {appToast && (
@@ -4792,9 +6028,34 @@ export default function App() {
 
       {/* Mandatory Terms of Use & Privacy Policy Gate for Every New Device */}
       <LegalConsentModal 
-        isOpen={showLegalConsent && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'user-guide' && activeScreen !== 'legal-terms' && !(activeScreen === 'feeding' && feedingTrackerTab === 'guide')}
+        isOpen={!isSuperAdmin && showLegalConsent && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'user-guide' && activeScreen !== 'safety-guide' && activeScreen !== 'legal-terms' && activeScreen !== 'admin-studio' && !(activeScreen === 'feeding' && feedingTrackerTab === 'guide')}
         onAccept={() => setShowLegalConsent(false)}
       />
+
+      {/* Super Admin Live On-Page CMS Editors */}
+      {editingCmsPageId && (
+        <InlinePageEditor
+          pageId={editingCmsPageId}
+          isOpen={Boolean(editingCmsPageId)}
+          onClose={() => setEditingCmsPageId(null)}
+          cmsPages={cmsPages}
+          onSavePage={handleSaveCmsPage}
+          onResetPage={handleResetCmsPage}
+        />
+      )}
+
+      {blogEditorOpen && (
+        <InlineBlogEditor
+          isOpen={blogEditorOpen}
+          onClose={() => {
+            setBlogEditorOpen(false);
+            setArticleToEdit(null);
+          }}
+          articleToEdit={articleToEdit}
+          onSaveArticle={handleSaveBlogArticle}
+          onDeleteArticle={handleDeleteBlogArticle}
+        />
+      )}
       
     </div>
   );
@@ -4802,7 +6063,8 @@ export default function App() {
 
 function NavButton({ active, icon, label, onClick }: { active: boolean; icon: React.ReactNode; label?: string; onClick: () => void }) {
   return (
-    <button 
+    <button
+      type="button"
       onClick={onClick}
       className={`relative px-2 sm:px-3.5 py-1 sm:py-2 rounded-2xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer border-none bg-transparent shrink-0 ${
         active ? 'text-primary sm:bg-primary/10 font-bold' : 'text-gray-400 hover:text-gray-600'

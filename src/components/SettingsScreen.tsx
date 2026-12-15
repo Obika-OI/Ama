@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
-import { ChevronLeft, UserCheck, ShieldCheck, FileCode, Dna, Lock, Key, Copy, Check, LogOut, Trash2, AlertCircle, RefreshCw, QrCode, Crown, EyeOff, ShieldAlert, Wifi, WifiOff, Users, Settings, CheckCircle2, Link, BookOpen, X, MapPin, Globe } from 'lucide-react';
-import { calculateBabyAge } from '../utils/helpers';
-import { AppUserGuide } from './AppUserGuide';
-import { LegalConsentModal } from './LegalConsentModal';
+import { ChevronLeft, UserCheck, ShieldCheck, FileCode, Lock, Copy, LogOut, AlertCircle, RefreshCw, QrCode, Users, CheckCircle2, Link, BookOpen, X, MapPin } from 'lucide-react';
+import { calculateBabyAge, encryptString, decryptString } from '../utils/helpers';
 import { motion, AnimatePresence } from 'motion/react';
-import { deleteUser } from 'firebase/auth';
-import { deleteDoc, doc, setDoc, getDoc } from 'firebase/firestore';
-import { auth, db, FirebaseUser, model, handleFirestoreError, OperationType } from '../firebase';
-import { encryptString, decryptString, processCloudData } from '../utils/helpers';
-import { DEFAULT_VACCINE_SCHEDULE } from '../constants/babyData';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../firebase';
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
+import { createSecureId } from '../utils/ids';
+import { apiFetch } from '../utils/apiClient';
 import {
   VillageMemberRecord,
   VillageRole,
@@ -21,6 +18,50 @@ import {
   updateVillageHubMetadata
 } from '../utils/villageSync';
 
+const ACTIVE_ROLE_LABEL: Record<string, string> = {
+  admin: 'Parent (Admin)',
+  family: 'Family Member',
+  nanny: 'Caregiver / Nanny'
+};
+
+const VIEWING_ROLE_LABEL: Record<string, string> = {
+  admin: 'Parent',
+  family: 'Granny / Family Circle',
+  nanny: 'Caregiver / Nanny'
+};
+
+const CONN_ROLE_BADGE_CLASS: Record<string, string> = {
+  admin: 'bg-primary/15 text-primary',
+  family: 'bg-sky-100 text-sky-900',
+  nanny: 'bg-slate-200 text-slate-800'
+};
+
+const CONN_ROLE_LABEL: Record<string, string> = {
+  admin: 'Parent',
+  family: 'Family',
+  nanny: 'Caregiver'
+};
+
+function inferFeedType(cat: string): string {
+  if (cat.includes('solid')) return 'Solids';
+  if (cat.includes('bottle')) return 'Bottle';
+  return 'Breast';
+}
+
+function getMemberBadgeClass(member: VillageMemberRecord): string {
+  if (member.status === 'revoked') return 'bg-red-100 text-red-700';
+  if (member.accessType === 'admin') return 'bg-primary/15 text-primary';
+  if (member.accessType === 'family') return 'bg-emerald-100 text-emerald-800';
+  return 'bg-sky-100 text-sky-800';
+}
+
+function getMemberBadgeLabel(member: VillageMemberRecord): string {
+  if (member.status === 'revoked') return 'Revoked';
+  if (member.accessType === 'admin') return 'Parent (Admin)';
+  if (member.accessType === 'family') return 'Family Circle';
+  return 'Caregiver / Nanny';
+}
+
 export const SettingsScreen = ({
   onBack,
   onNavigate,
@@ -28,8 +69,6 @@ export const SettingsScreen = ({
   onGoogleSignIn,
   onOpenAuthModal,
   onSignOut,
-  isPremium,
-  setIsSubscriptionModalOpen,
   babyName,
   setBabyName,
   babyAge,
@@ -39,15 +78,13 @@ export const SettingsScreen = ({
   parentName,
   setParentName,
   parentDob,
-  setParentDob,
   zeroThirdPartyTracking,
   setZeroThirdPartyTracking,
   auditLogs,
   onDeleteAccount,
-  isOnline,
+  onDeleteChildLogs,
   addAuditLog,
   userRole,
-  setUserRole,
   villageMembers = [],
   activeVillageToken,
   villageOwnerId = '',
@@ -56,7 +93,8 @@ export const SettingsScreen = ({
   onCreateOwnBabyHub,
   onRemoveVillageConnection,
   onConnectVillageToken,
-  onChangeMemberAccess
+  onChangeMemberAccess,
+  isSuperAdmin = false
 }: {
   onBack: () => void;
   onNavigate?: (screen: string) => void;
@@ -81,10 +119,10 @@ export const SettingsScreen = ({
   setZeroThirdPartyTracking: React.Dispatch<React.SetStateAction<boolean>>;
   auditLogs: any[];
   onDeleteAccount: () => Promise<void>;
+  onDeleteChildLogs?: () => Promise<void>;
   isOnline: boolean;
   addAuditLog: (action: string, details: string, category: 'SECURITY' | 'DATA_ACCESS' | 'HEALTH_RECORD' | 'ACCOUNT') => void;
   userRole: 'admin' | 'family' | 'nanny';
-  setUserRole: React.Dispatch<React.SetStateAction<'admin' | 'family' | 'nanny'>>;
   villageMembers?: VillageMemberRecord[];
   activeVillageToken?: string;
   villageOwnerId?: string;
@@ -92,8 +130,9 @@ export const SettingsScreen = ({
   onSwitchVillage?: (token: string) => void;
   onCreateOwnBabyHub?: (params: { babyName: string; babyDob: string; babyAge: string }) => void;
   onRemoveVillageConnection?: (token: string) => void;
-  onConnectVillageToken?: (token: string, role?: VillageRole, hintBabyName?: string, initialData?: any) => void;
+  onConnectVillageToken?: (token: string, role?: VillageRole, hintBabyName?: string, initialData?: any, ownerId?: string) => void;
   onChangeMemberAccess?: (targetUid: string, accessType?: VillageRole, status?: 'active' | 'revoked') => Promise<void> | void;
+  isSuperAdmin?: boolean;
 }) => {
   const [successMsg, setSuccessMsg] = useState('');
   const [searchLogQuery, setSearchLogQuery] = useState('');
@@ -106,6 +145,7 @@ export const SettingsScreen = ({
   // Multi-Device Sync & Village Invite states
   const [syncKeyInput, setSyncKeyInput] = useState('');
   const [activeSyncToken, setActiveSyncToken] = useState(() => {
+    if (isSuperAdmin) return '';
     const stored = activeVillageToken || localStorage.getItem('ama_village_sync_token') || '';
     if (stored) return stored;
     return userRole === 'admin' ? ensureVillageToken(babyName, auth.currentUser?.uid) : '';
@@ -131,19 +171,25 @@ export const SettingsScreen = ({
     }
   }, [activeVillageToken]);
 
-  // Global Location Settings State
   const [globalLoc, setGlobalLoc] = useState<GlobalLocation>(() => {
     const saved = localStorage.getItem('ama_global_location');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
+      try {
+        return JSON.parse(saved);
+      } catch (err) {
+        console.warn('Invalid saved location skipped:', err);
+      }
     }
     return POPULAR_GLOBAL_LOCATIONS[0];
   });
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
 
   const getSyncLink = (role: 'family' | 'nanny' = qrInviteRole) => {
+    if (isSuperAdmin) return '';
     const token = activeSyncToken || activeVillageToken || ensureVillageToken(babyName, auth.currentUser?.uid);
-    return `${window.location.origin}${window.location.pathname}#role=${role}&village=${token}&baby=${encodeURIComponent(babyName || 'Baby')}`;
+    const ownerUid = villageOwnerId || currentUser?.uid || auth.currentUser?.uid || '';
+    const ownerParam = ownerUid ? `&owner=${encodeURIComponent(ownerUid)}` : '';
+    return `${window.location.origin}${window.location.pathname}#role=${role}${ownerParam}&village=${token}&baby=${encodeURIComponent(babyName || 'Baby')}`;
   };
 
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -175,25 +221,25 @@ export const SettingsScreen = ({
 
             if (cat.includes('sleep') || cat.includes('nap')) {
               sleepArr.push({
-                id: `migrated-sleep-${Math.random().toString(36).substr(2, 9)}`,
+                id: createSecureId('migrated-sleep'),
                 date: dateStr.split('T')[0],
-                startTime: dateStr.includes('T') ? dateStr.split('T')[1].substr(0, 5) : '12:00',
-                endTime: dateStr.includes('T') ? dateStr.split('T')[1].substr(0, 5) : '13:00',
-                duration: parseFloat(value) || 60,
+                startTime: dateStr.includes('T') ? dateStr.split('T')[1].slice(0, 5) : '12:00',
+                endTime: dateStr.includes('T') ? dateStr.split('T')[1].slice(0, 5) : '13:00',
+                duration: Number.parseFloat(value) || 60,
                 quality: 'good',
                 notes: `Migrated from external ledger: ${note}`
               });
             } else if (cat.includes('feed') || cat.includes('milk') || cat.includes('breast') || cat.includes('bottle') || cat.includes('solid')) {
               feedingArr.push({
-                id: `migrated-feed-${Math.random().toString(36).substr(2, 9)}`,
+                id: createSecureId('migrated-feed'),
                 timestamp: new Date(dateStr).getTime() || Date.now(),
-                type: cat.includes('solid') ? 'Solids' : cat.includes('bottle') ? 'Bottle' : 'Breast',
+                type: inferFeedType(cat),
                 amount: value || '100ml',
                 details: note || 'Migrated feed record'
               });
             } else if (cat.includes('diaper') || cat.includes('poop') || cat.includes('wet') || cat.includes('nappy')) {
               diaperArr.push({
-                id: `migrated-diaper-${Math.random().toString(36).substr(2, 9)}`,
+                id: createSecureId('migrated-diaper'),
                 time: dateStr,
                 type: cat.includes('poop') || cat.includes('dirty') ? 'dirty' : 'wet',
                 notes: `Migrated diaper record: ${note}`,
@@ -201,9 +247,9 @@ export const SettingsScreen = ({
               });
             } else if (cat.includes('weight') || cat.includes('growth') || cat.includes('height')) {
               growthArr.push({
-                id: `migrated-growth-${Math.random().toString(36).substr(2, 9)}`,
+                id: createSecureId('migrated-growth'),
                 date: dateStr.split('T')[0],
-                weight: parseFloat(value) || 5.0,
+                weight: Number.parseFloat(value) || 5.0,
                 height: 55,
                 headSize: 38,
                 notes: `Migrated growth record: ${note}`
@@ -211,19 +257,16 @@ export const SettingsScreen = ({
             }
           });
         } else {
-          // Parse CSV
           const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
           if (lines.length > 1) {
             const headers = lines[0].toLowerCase().split(',').map(h => h.trim());
-            
-            // Map headers to indices
             const dateIdx = headers.findIndex(h => h.includes('date') || h.includes('time') || h.includes('start'));
             const catIdx = headers.findIndex(h => h.includes('category') || h.includes('type') || h.includes('activity'));
             const valIdx = headers.findIndex(h => h.includes('amount') || h.includes('quantity') || h.includes('duration') || h.includes('value'));
             const noteIdx = headers.findIndex(h => h.includes('note') || h.includes('detail') || h.includes('comment'));
 
             for (let i = 1; i < lines.length; i++) {
-              const row = lines[i].split(',').map(c => c.trim().replace(/^"|"$/g, ''));
+              const row = lines[i].split(',').map(c => c.trim().replaceAll(/^"|"$/g, ''));
               const cat = catIdx !== -1 ? row[catIdx]?.toLowerCase() : '';
               const dateStr = dateIdx !== -1 ? row[dateIdx] : new Date().toISOString();
               const val = valIdx !== -1 ? row[valIdx] : '';
@@ -231,25 +274,25 @@ export const SettingsScreen = ({
 
               if (cat.includes('sleep') || cat.includes('nap')) {
                 sleepArr.push({
-                  id: `migrated-sleep-${Math.random().toString(36).substr(2, 9)}`,
+                  id: createSecureId('migrated-sleep'),
                   date: dateStr.split(' ')[0] || new Date().toISOString().split('T')[0],
-                  startTime: dateStr.includes(' ') ? dateStr.split(' ')[1]?.substr(0, 5) : '12:00',
+                  startTime: dateStr.includes(' ') ? dateStr.split(' ')[1]?.slice(0, 5) : '12:00',
                   endTime: '13:00',
-                  duration: parseFloat(val) || 60,
+                  duration: Number.parseFloat(val) || 60,
                   quality: 'good',
                   notes: `Migrated CSV sleep: ${note}`
                 });
               } else if (cat.includes('feed') || cat.includes('milk') || cat.includes('breast') || cat.includes('bottle') || cat.includes('solid') || cat.includes('porridge') || cat.includes('formula')) {
                 feedingArr.push({
-                  id: `migrated-feed-${Math.random().toString(36).substr(2, 9)}`,
+                  id: createSecureId('migrated-feed'),
                   timestamp: Date.parse(dateStr) || Date.now(),
-                  type: cat.includes('solid') ? 'Solids' : cat.includes('bottle') ? 'Bottle' : 'Breast',
+                  type: inferFeedType(cat),
                   amount: val || '100ml',
                   details: note || 'Migrated CSV feed'
                 });
               } else if (cat.includes('diaper') || cat.includes('poop') || cat.includes('wet') || cat.includes('nappy') || cat.includes('urine') || cat.includes('bowel')) {
                 diaperArr.push({
-                  id: `migrated-diaper-${Math.random().toString(36).substr(2, 9)}`,
+                  id: createSecureId('migrated-diaper'),
                   time: dateStr,
                   type: cat.includes('poop') || cat.includes('bowel') ? 'dirty' : 'wet',
                   notes: `Migrated CSV diaper: ${note}`,
@@ -257,9 +300,9 @@ export const SettingsScreen = ({
                 });
               } else if (cat.includes('weight') || cat.includes('growth') || cat.includes('height') || cat.includes('head')) {
                 growthArr.push({
-                  id: `migrated-growth-${Math.random().toString(36).substr(2, 9)}`,
+                  id: createSecureId('migrated-growth'),
                   date: dateStr.split(' ')[0] || new Date().toISOString().split('T')[0],
-                  weight: parseFloat(val) || 5.0,
+                  weight: Number.parseFloat(val) || 5.0,
                   height: 55,
                   headSize: 38,
                   notes: `Migrated CSV growth: ${note}`
@@ -269,18 +312,14 @@ export const SettingsScreen = ({
           }
         }
 
-        // If we found zero items, make an intelligent generic map as safe fallback
         if (sleepArr.length === 0 && feedingArr.length === 0 && diaperArr.length === 0 && growthArr.length === 0) {
-          // Treat as raw lines
           const lines = text.split('\n').slice(1).filter(l => l.trim().length > 0);
           lines.forEach((line, idx) => {
-            const cells = line.split(',');
-            // Guessing columns
             const textSummary = line.toLowerCase();
             const dateStr = new Date().toISOString();
             if (textSummary.includes('sleep') || textSummary.includes('asleep') || textSummary.includes('rest')) {
               sleepArr.push({
-                id: `migrated-sleep-${idx}-${Math.random().toString(36).substr(2, 5)}`,
+                id: createSecureId(`migrated-sleep-${idx}`),
                 date: dateStr.split('T')[0],
                 startTime: '13:00',
                 endTime: '14:30',
@@ -290,7 +329,7 @@ export const SettingsScreen = ({
               });
             } else if (textSummary.includes('feed') || textSummary.includes('milk') || textSummary.includes('bottle') || textSummary.includes('cereal') || textSummary.includes('pap')) {
               feedingArr.push({
-                id: `migrated-feed-${idx}-${Math.random().toString(36).substr(2, 5)}`,
+                id: createSecureId(`migrated-feed-${idx}`),
                 timestamp: Date.now() - idx * 3600000,
                 type: textSummary.includes('cereal') || textSummary.includes('pap') ? 'Solids' : 'Breast',
                 amount: '120ml',
@@ -298,7 +337,7 @@ export const SettingsScreen = ({
               });
             } else if (textSummary.includes('diaper') || textSummary.includes('wet') || textSummary.includes('stool') || textSummary.includes('poop')) {
               diaperArr.push({
-                id: `migrated-diaper-${idx}-${Math.random().toString(36).substr(2, 5)}`,
+                id: createSecureId(`migrated-diaper-${idx}`),
                 time: dateStr,
                 type: textSummary.includes('poop') || textSummary.includes('stool') ? 'dirty' : 'wet',
                 notes: `Migrated generic diaper: ${line}`,
@@ -425,14 +464,16 @@ export const SettingsScreen = ({
 
       let csvLines = ['Date/Time,Category,Subcategory/Type,Value/Amount,Notes/Details'];
 
+      const escapeCsvCell = (val: unknown): string => `"${String(val ?? '').replaceAll('"', '""')}"`;
+
       // Add sleeps
       sleeps.forEach((s: any) => {
         const row = [
-          `"${s.date || ''} ${s.startTime || ''}"`,
+          escapeCsvCell(`${s.date || ''} ${s.startTime || ''}`),
           '"Sleep"',
           '"Nap"',
-          `"${s.duration || ''} minutes"`,
-          `"${(s.notes || '').replace(/"/g, '""')}"`
+          escapeCsvCell(`${s.duration || ''} minutes`),
+          escapeCsvCell(s.notes)
         ];
         csvLines.push(row.join(','));
       });
@@ -441,11 +482,11 @@ export const SettingsScreen = ({
       feeds.forEach((f: any) => {
         const dateStr = f.timestamp ? new Date(f.timestamp).toISOString() : '';
         const row = [
-          `"${dateStr}"`,
+          escapeCsvCell(dateStr),
           '"Feeding"',
-          `"${f.type || ''}"`,
-          `"${f.amount || ''}"`,
-          `"${(f.details || '').replace(/"/g, '""')}"`
+          escapeCsvCell(f.type),
+          escapeCsvCell(f.amount),
+          escapeCsvCell(f.details)
         ];
         csvLines.push(row.join(','));
       });
@@ -453,11 +494,11 @@ export const SettingsScreen = ({
       // Add diapers
       diapers.forEach((d: any) => {
         const row = [
-          `"${d.time || ''}"`,
+          escapeCsvCell(d.time),
           '"Diaper"',
-          `"${d.type || ''}"`,
+          escapeCsvCell(d.type),
           '"1 change"',
-          `"${(d.notes || '').replace(/"/g, '""')}"`
+          escapeCsvCell(d.notes)
         ];
         csvLines.push(row.join(','));
       });
@@ -465,11 +506,11 @@ export const SettingsScreen = ({
       // Add growths
       growths.forEach((g: any) => {
         const row = [
-          `"${g.date || ''}"`,
+          escapeCsvCell(g.date),
           '"Growth"',
           '"Weight"',
-          `"${g.weight || ''} kg"`,
-          `"${(g.notes || '').replace(/"/g, '""')}"`
+          escapeCsvCell(`${g.weight || ''} kg`),
+          escapeCsvCell(g.notes)
         ];
         csvLines.push(row.join(','));
       });
@@ -501,13 +542,10 @@ export const SettingsScreen = ({
 
   // Delete account confirmation flow states
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<'account' | 'child_logs'>('account');
   const [deleteConfirmationText, setDeleteConfirmationText] = useState('');
   const [deleteStep, setDeleteStep] = useState(1);
   const [isDeleting, setIsDeleting] = useState(false);
-
-  // Help Guide & Legal Viewer states
-  const [showGuideModal, setShowGuideModal] = useState(false);
-  const [showLegalViewerModal, setShowLegalViewerModal] = useState(false);
 
   // Data Migration states
   const [migratedStats, setMigratedStats] = useState<{ sleeps: number; feeds: number; diapers: number; growths: number } | null>(null);
@@ -545,6 +583,7 @@ export const SettingsScreen = ({
     const vaccineSchedule = readArr('vaccine_schedule');
 
     const backupData = {
+      villageOwnerId: auth.currentUser?.uid || villageOwnerId || '',
       babyName,
       babyDob,
       babyAge,
@@ -571,12 +610,12 @@ export const SettingsScreen = ({
       loggedMoods,
       publicObservations,
       activities: readArr('activities'),
-      fluidMl: parseInt(localStorage.getItem('fluidMl') || '0', 10) || 0,
+      fluidMl: Number.parseInt(localStorage.getItem('fluidMl') || '0', 10) || 0,
       hygieneLog: readObj('hygiene_log'),
-      sunlightToday: parseInt(localStorage.getItem('sun_today') || '0', 10) || 0,
+      sunlightToday: Number.parseInt(localStorage.getItem('sun_today') || '0', 10) || 0,
       teethingMap: readObj('teething_map'),
       checkedMilestones: readArr('child_milestones'),
-      questTimeToday: parseFloat(localStorage.getItem('quest_today') || '0') || 0,
+      questTimeToday: Number.parseFloat(localStorage.getItem('quest_today') || '0') || 0,
       questLogs: readArr('quest_logs'),
       readingLogs: readArr('reading_logs'),
       scheduledMeals: readArr('scheduledMeals'),
@@ -593,20 +632,26 @@ export const SettingsScreen = ({
   };
 
   const publishVillageSyncSnapshot = async (inviteRole: 'family' | 'nanny') => {
+    if (isSuperAdmin) {
+      throw new Error('Super Admin enters for monitoring only and cannot create a Care Village.');
+    }
     const tokenToUse = activeVillageToken || activeSyncToken || ensureVillageToken(babyName, auth.currentUser?.uid);
     const { backupData, sharedSnapshot } = buildVillageBackupPayloads(inviteRole);
     const encryptedPayload = encryptString(JSON.stringify(backupData));
 
-    // Also push server fallback backup so links resolve immediately even before auth completes
-    const serverBackupPromise = fetch('/api/sync/backup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ syncKey: tokenToUse, data: backupData })
-    }).catch(() => null);
+    // Also push server fallback backup so links resolve immediately when signed in
+    const serverBackupPromise = auth.currentUser
+      ? apiFetch('/api/sync/backup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ syncKey: tokenToUse, data: backupData })
+        }).catch(() => null)
+      : Promise.resolve(null);
 
     if (auth.currentUser) {
       await ensureVillageConnection({
         villageToken: tokenToUse,
+        villageOwnerId: auth.currentUser.uid,
         user: auth.currentUser,
         displayName: parentName || auth.currentUser.displayName || 'Primary Parent',
         requestedRole: 'admin',
@@ -617,6 +662,7 @@ export const SettingsScreen = ({
       });
       await updateVillageHubMetadata({
         villageToken: tokenToUse,
+        villageOwnerId: auth.currentUser.uid,
         userId: auth.currentUser.uid,
         role: 'admin',
         updates: {
@@ -638,7 +684,7 @@ export const SettingsScreen = ({
       setActiveSyncToken(tokenToUse);
       localStorage.setItem('ama_village_sync_token', tokenToUse);
       localStorage.setItem('ama_village_owner_id', auth.currentUser.uid);
-      onConnectVillageToken?.(tokenToUse, 'admin');
+      onConnectVillageToken?.(tokenToUse, 'admin', undefined, undefined, auth.currentUser.uid);
       return { tokenToUse, mode: 'firestore' as const };
     }
 
@@ -650,6 +696,11 @@ export const SettingsScreen = ({
   };
 
   const handleCreateCloudBackupAndInvite = async (inviteRole: 'family' | 'nanny' = 'nanny') => {
+    if (isSuperAdmin) {
+      setSuccessMsg('Super Admin enters for monitoring only and cannot create a Care Village.');
+      setTimeout(() => setSuccessMsg(''), 3500);
+      return;
+    }
     if (userRole !== 'admin') {
       setSuccessMsg('Only Primary Parent (Admin) can generate multi-device sync snapshots or caregiver invites.');
       setTimeout(() => setSuccessMsg(''), 3500);
@@ -659,7 +710,9 @@ export const SettingsScreen = ({
     setQrInviteRole(inviteRole);
     try {
       const { tokenToUse, mode } = await publishVillageSyncSnapshot(inviteRole);
-      const inviteUrl = `${window.location.origin}${window.location.pathname}#role=${inviteRole}&village=${tokenToUse}&baby=${encodeURIComponent(babyName || 'Baby')}`;
+      const ownerUid = auth.currentUser?.uid || villageOwnerId || '';
+      const ownerParam = ownerUid ? `&owner=${encodeURIComponent(ownerUid)}` : '';
+      const inviteUrl = `${window.location.origin}${window.location.pathname}#role=${inviteRole}${ownerParam}&village=${tokenToUse}&baby=${encodeURIComponent(babyName || 'Baby')}`;
       navigator.clipboard?.writeText(inviteUrl).catch(() => {});
 
       if (mode === 'firestore') {
@@ -682,23 +735,56 @@ export const SettingsScreen = ({
   };
 
   const handleRestoreFromSyncKey = async () => {
+    if (isSuperAdmin) {
+      setSuccessMsg('Super Admin enters for monitoring only and cannot join a Care Village.');
+      setTimeout(() => setSuccessMsg(''), 3500);
+      return;
+    }
     const rawInput = syncKeyInput.trim();
     if (!rawInput) return;
     const parsed = extractVillageInviteFromInput(rawInput);
     const token = parsed.villageToken;
     if (!token) {
-      setSuccessMsg('Please paste a valid Village invite link or token (letters, numbers, underscores, or hyphens).');
+      setSuccessMsg('Please paste a valid Village invite link (letters, numbers, underscores, or hyphens).');
       setTimeout(() => setSuccessMsg(''), 4000);
       return;
     }
-    const requestedInviteRole: VillageRole = parsed.role || (userRole === 'admin' ? 'family' : userRole);
+
+    const existingConnection = villageConnections.find((c) => c.villageToken === token);
+    let existingMemberRole: VillageRole | null = existingConnection?.role || null;
+    let resolvedOwnerId =
+      parsed.ownerId ||
+      existingConnection?.villageOwnerId ||
+      (auth.currentUser && existingMemberRole === 'admin' ? auth.currentUser.uid : '');
+
+    if (!parsed.role && !existingMemberRole && auth.currentUser) {
+      try {
+        const existingMemberSnap = await getDoc(
+          doc(db, 'villages', token, 'members', auth.currentUser.uid)
+        );
+        if (existingMemberSnap.exists()) {
+          const m = existingMemberSnap.data() as VillageMemberRecord;
+          if (m.status === 'active' && (m.accessType === 'admin' || m.accessType === 'family' || m.accessType === 'nanny')) {
+            existingMemberRole = m.accessType;
+          }
+        }
+      } catch (err) {
+        console.warn('Could not check existing village membership:', err);
+      }
+    }
+
+    const resolvedInviteRole: VillageRole | null = parsed.role || existingMemberRole;
+    if (!resolvedInviteRole) {
+      setSuccessMsg('Please paste the full Family or Caregiver Village invite link generated by the baby\'s parent so your role is securely assigned.');
+      setTimeout(() => setSuccessMsg(''), 5000);
+      return;
+    }
 
     setIsRestoringSync(true);
     try {
       let restoredData: any = null;
       let foundInFirestore = false;
 
-      // 1. Try Firestore villages/{token} + shared_logs/latest first when signed in
       if (auth.currentUser) {
         try {
           const villageSnap = await getDoc(doc(db, 'villages', token));
@@ -706,13 +792,16 @@ export const SettingsScreen = ({
             foundInFirestore = true;
             const raw = villageSnap.data();
             if (typeof raw.ownerId === 'string' && raw.ownerId) {
+              resolvedOwnerId = raw.ownerId;
               localStorage.setItem('ama_village_owner_id', raw.ownerId);
             }
             if (raw.encryptedPayload) {
               try {
                 const decrypted = decryptString(raw.encryptedPayload);
                 restoredData = JSON.parse(decrypted);
-              } catch {}
+              } catch (decErr) {
+                console.warn('Could not decrypt village payload:', decErr);
+              }
             }
             if (!restoredData) {
               restoredData = {
@@ -723,58 +812,66 @@ export const SettingsScreen = ({
                 vaccineSchedule: raw.vaccineSchedule
               };
             }
-            // Register as member first so shared_logs/latest read is permitted by security rules
             await ensureVillageConnection({
               villageToken: token,
+              villageOwnerId: resolvedOwnerId,
               user: auth.currentUser,
               displayName: parentName || auth.currentUser.displayName || 'Caregiver',
-              requestedRole: requestedInviteRole,
+              requestedRole: resolvedInviteRole,
               allowCreateIfMissing: false
             });
             try {
-              const sharedSnap = await getDoc(doc(db, 'villages', token, 'shared_logs', 'latest'));
+              const sharedSnap = await getDoc(
+                doc(db, 'villages', token, 'shared_logs', 'latest')
+              );
               if (sharedSnap.exists()) {
                 const sp = sharedSnap.data()?.payload || {};
                 restoredData = { ...restoredData, ...sp };
               }
-            } catch {}
+            } catch (sharedErr) {
+              console.warn('Could not fetch shared village logs snapshot:', sharedErr);
+            }
           }
         } catch (err) {
           console.warn('Firestore village lookup failed, trying API fallback:', err);
         }
       }
 
-      // 2. Fallback to API sync endpoint
-      if (!restoredData) {
-        const res = await fetch(`/api/sync/restore/${encodeURIComponent(token)}`);
+      if (!restoredData && auth.currentUser) {
+        const ownerQuery = resolvedOwnerId ? `?owner=${encodeURIComponent(resolvedOwnerId)}` : '';
+        const res = await apiFetch(`/api/sync/restore/${encodeURIComponent(token)}${ownerQuery}`);
         if (res.ok) {
           const result = await res.json();
           restoredData = result.data || null;
+          if (!resolvedOwnerId && typeof restoredData?.villageOwnerId === 'string' && restoredData.villageOwnerId) {
+            resolvedOwnerId = restoredData.villageOwnerId;
+            localStorage.setItem('ama_village_owner_id', resolvedOwnerId);
+          }
         }
       }
 
       if (restoredData || foundInFirestore) {
         const resolvedBaby = restoredData?.babyName || parsed.babyName || 'Baby';
         setActiveSyncToken(token);
-        onConnectVillageToken?.(token, requestedInviteRole, resolvedBaby, restoredData);
+        onConnectVillageToken?.(token, resolvedInviteRole, resolvedBaby, restoredData, resolvedOwnerId || undefined);
         if (!auth.currentUser) {
-          setSuccessMsg(`Loaded ${resolvedBaby}'s Village snapshot! Sign in to connect live Firestore updates.`);
+          setSuccessMsg(`Loaded ${resolvedBaby}'s Village snapshot! Sign in to connect live updates.`);
           onOpenAuthModal?.();
         } else {
-          setSuccessMsg(`Connected to ${resolvedBaby}'s Village Care Hub! Live Firestore sync active.`);
+          setSuccessMsg(`Connected to ${resolvedBaby}'s Village Care Hub!`);
         }
         addAuditLog('Multi-Device Sync Restored', `Connected to Village token: ${token}`, 'DATA_ACCESS');
         setSyncKeyInput('');
       } else if (!auth.currentUser) {
         setActiveSyncToken(token);
-        onConnectVillageToken?.(token, requestedInviteRole, parsed.babyName || undefined);
-        setSuccessMsg('Village link saved! Please sign in to finish connecting to the live Firestore Village hub.');
+        onConnectVillageToken?.(token, resolvedInviteRole, parsed.babyName || undefined, undefined, resolvedOwnerId || undefined);
+        setSuccessMsg('Village link saved! Sign in to connect to the Village hub.');
         onOpenAuthModal?.();
       } else {
-        setSuccessMsg('Village hub not found. Double-check the link/token or ask the Primary Parent to sign in and re-copy their invite link.');
+        setSuccessMsg('Village hub not found. Double-check the full invite link or ask the Primary Parent to re-copy it.');
       }
     } catch {
-      setSuccessMsg('Could not connect to Village Cloud Sync. Please check your connection and sign-in status.');
+      setSuccessMsg('Could not connect to Village Cloud Sync. Please check your connection.');
     } finally {
       setIsRestoringSync(false);
       setTimeout(() => setSuccessMsg(''), 5000);
@@ -859,6 +956,31 @@ export const SettingsScreen = ({
     }
   };
 
+  const executeChildLogsPurge = async () => {
+    if (userRole !== 'admin') {
+      setSuccessMsg('🔒 Permission Denied: Only Primary Parent can delete child care logs.');
+      setTimeout(() => setSuccessMsg(''), 4000);
+      setShowDeleteModal(false);
+      return;
+    }
+    setIsDeleting(true);
+    try {
+      if (onDeleteChildLogs) {
+        await onDeleteChildLogs();
+      }
+      addAuditLog('Child Logs Erased', `Primary parent erased care logs and health records for ${babyName || 'child'}.`, 'HEALTH_RECORD');
+      setSuccessMsg(`All care logs and records for ${babyName || 'child'} have been erased.`);
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err) {
+      console.error(err);
+      setSuccessMsg('Failed to erase child care logs. Please try again.');
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } finally {
+      setIsDeleting(false);
+      setShowDeleteModal(false);
+    }
+  };
+
   const filteredLogs = auditLogs.filter(log => {
     const matchesSearch = log.action.toLowerCase().includes(searchLogQuery.toLowerCase()) || 
                           log.details.toLowerCase().includes(searchLogQuery.toLowerCase());
@@ -866,10 +988,39 @@ export const SettingsScreen = ({
     return matchesSearch && matchesCategory;
   });
 
+  const handleMemberRoleChange = async (member: VillageMemberRecord, nextRole: VillageRole) => {
+    if (isSuperAdmin || !onChangeMemberAccess) return;
+    setUpdatingMemberUid(member.uid);
+    try {
+      await onChangeMemberAccess(member.uid, nextRole, member.status);
+      setSuccessMsg(`Updated ${member.displayName}'s access to ${nextRole}.`);
+      setTimeout(() => setSuccessMsg(''), 3000);
+    } finally {
+      setUpdatingMemberUid(null);
+    }
+  };
+
+  const handleMemberStatusToggle = async (member: VillageMemberRecord) => {
+    if (isSuperAdmin || !onChangeMemberAccess) return;
+    const nextStatus = member.status === 'revoked' ? 'active' : 'revoked';
+    setUpdatingMemberUid(member.uid);
+    try {
+      await onChangeMemberAccess(member.uid, member.accessType, nextStatus);
+      setSuccessMsg(
+        nextStatus === 'revoked'
+          ? `Revoked access for ${member.displayName}.`
+          : `Restored access for ${member.displayName}.`
+      );
+      setTimeout(() => setSuccessMsg(''), 3000);
+    } finally {
+      setUpdatingMemberUid(null);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 md:p-8 lg:p-10 pb-32 space-y-8 bg-background min-h-screen">
       <header className="flex justify-between items-center pt-3 sm:pt-4 pb-2 px-1">
-        <button onClick={onBack} className="w-11 h-11 rounded-full bg-white shadow-sm flex items-center justify-center text-gray-800 hover:scale-105 transition-transform cursor-pointer border-none">
+        <button type="button" onClick={onBack} className="w-11 h-11 rounded-full bg-white shadow-sm flex items-center justify-center text-gray-800 hover:scale-105 transition-transform cursor-pointer border-none">
           <ChevronLeft className="w-6 h-6" />
         </button>
         <div className="text-center">
@@ -881,7 +1032,7 @@ export const SettingsScreen = ({
       </header>
 
       {successMsg && (
-        <div className="p-4 bg-primary/10 rounded-2xl border border-solid border-primary/20 text-primary text-[10px] font-bold flex items-center gap-2 animate-bounce">
+        <div className="p-4 bg-primary/10 rounded-2xl border border-solid border-primary/20 text-primary text-[10px] font-bold flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-primary flex-shrink-0" />
           <span>{successMsg}</span>
         </div>
@@ -891,7 +1042,7 @@ export const SettingsScreen = ({
       {userRole !== 'admin' && (
         <div className="p-4 bg-primary/5 rounded-2xl border border-primary/20 text-gray-800 text-xs font-bold flex items-center gap-2.5 text-left">
           <Lock className="w-4 h-4 text-primary shrink-0" />
-          <span>🔒 Caregiver View (Read-Only): Signed in as {userRole === 'family' ? 'Family Circle Member' : 'Caregiver / Nanny'}. Only Primary Parent (Admin) can switch village roles or modify compliance settings.</span>
+          <span>Caregiver View ({userRole === 'family' ? 'Family Circle' : 'Caregiver / Nanny'}): Only the Primary Parent manages invite links and settings.</span>
         </div>
       )}
 
@@ -903,44 +1054,41 @@ export const SettingsScreen = ({
               <UserCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-gray-800">Personal Account &amp; Cloud Sign-In</h2>
-              <p className="text-[9px] text-primary font-bold uppercase tracking-wider">Email/Password &amp; Google Auth</p>
+              <h2 className="text-sm font-bold text-gray-800">Account &amp; Sync</h2>
             </div>
           </div>
-          <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${
-            currentUser && !currentUser.isAnonymous
-              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-              : 'bg-amber-50 text-amber-800 border border-amber-200'
-          }`}>
-            {currentUser && !currentUser.isAnonymous ? 'Personal Account' : 'Guest Session'}
-          </span>
         </div>
 
         <div className="p-4 rounded-2xl bg-white/80 border border-gray-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="space-y-1">
-            {currentUser && !currentUser.isAnonymous ? (
+            {isSuperAdmin ? (
+              <p className="text-xs font-bold text-gray-800">
+                Signed in as Super Admin{currentUser?.email ? ` (${currentUser.email})` : ''}
+              </p>
+            ) : currentUser && !currentUser.isAnonymous ? (
               <>
                 <p className="text-xs font-bold text-gray-800">
                   Signed in as {currentUser.displayName || parentName || 'Parent'} ({currentUser.email})
                 </p>
                 <p className="text-[10px] text-gray-500 font-medium">
-                  Your care logs, Community profile, and Village Mode sync are backed up to Firebase Firestore.
+                  Care logs, Community profile, and Village sync are linked to your account.
                 </p>
               </>
             ) : (
               <>
                 <p className="text-xs font-bold text-gray-800">
-                  Upgrade your temporary session to a personal account
+                  Sign in with Email/Password or Google
                 </p>
                 <p className="text-[10px] text-gray-500 font-medium">
-                  Link an Email &amp; Password or Google account so your baby records stay safe across phones and browsers.
+                  Sign in before adding a child or joining a Care Village.
                 </p>
               </>
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {currentUser && !currentUser.isAnonymous ? (
+            {isSuperAdmin || (currentUser && !currentUser.isAnonymous) ? (
               <button
+                type="button"
                 onClick={onSignOut}
                 className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-bold transition-all cursor-pointer border-none flex items-center gap-1.5"
               >
@@ -949,101 +1097,100 @@ export const SettingsScreen = ({
               </button>
             ) : (
               <button
+                type="button"
                 onClick={() => (onOpenAuthModal ? onOpenAuthModal() : onGoogleSignIn())}
                 className="px-4 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl text-xs font-bold transition-all cursor-pointer border-none shadow-xs"
               >
-                Personalize Account (Email / Google)
+                Sign In / Create Account
               </button>
             )}
           </div>
         </div>
       </section>
 
-      {/* Baby & Parent Profile Customization Panel */}
-      <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-6 text-left">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-xl shadow-xs">
-            👶
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-gray-800">Unique Child & Parent Profile</h2>
-            <p className="text-[9px] text-primary font-bold uppercase tracking-wider">Configure Name & Age</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
-              Baby's Unique Name
-            </label>
-            <input
-              type="text"
-              value={babyName}
-              onChange={(e) => {
-                const val = e.target.value;
-                setBabyName(val);
-                localStorage.setItem('babyName', val);
-              }}
-              disabled={userRole !== 'admin'}
-              placeholder="e.g. Leo"
-              className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl px-4 py-3.5 text-xs font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-primary transition-all disabled:opacity-50"
-            />
+      {!isSuperAdmin && (
+        <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-6 text-left">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-xl shadow-xs">
+              👶
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-gray-800">Unique Child & Parent Profile</h2>
+            </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
-              Baby's Date of Birth
-            </label>
-            <input
-              type="date"
-              value={babyDob}
-              onChange={(e) => {
-                const dob = e.target.value;
-                setBabyDob(dob);
-                localStorage.setItem('babyDob', dob);
-                const calculatedAge = calculateBabyAge(dob);
-                setBabyAge(calculatedAge);
-                localStorage.setItem('babyAge', calculatedAge);
-              }}
-              disabled={userRole !== 'admin'}
-              className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl px-4 py-3.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary transition-all disabled:opacity-50"
-            />
-            {babyAge && (
-              <p className="text-[10px] text-primary font-bold pl-1 mt-1">
-                Calculated Age: {babyAge}
-              </p>
-            )}
-          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
+                Baby's Unique Name
+              </label>
+              <input
+                type="text"
+                value={babyName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBabyName(val);
+                  localStorage.setItem('babyName', val);
+                }}
+                disabled={userRole !== 'admin'}
+                placeholder="e.g. Leo"
+                className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl px-4 py-3.5 text-xs font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-primary transition-all disabled:opacity-50"
+              />
+            </div>
 
-          <div className="space-y-1.5">
-            <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
-              Parent Name
-            </label>
-            <input
-              type="text"
-              value={parentName}
-              onChange={(e) => {
-                const val = e.target.value;
-                setParentName(val);
-                localStorage.setItem('parentName', val);
-              }}
-              disabled={userRole !== 'admin'}
-              placeholder="e.g. Mom"
-              className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl px-4 py-3.5 text-xs font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-primary transition-all disabled:opacity-50"
-            />
-          </div>
-        </div>
-        
-        {userRole === 'admin' && (
-          <p className="text-[10px] text-gray-400 pl-1">
-            ✨ Changes saved automatically to your offline storage and synchronized instantly.
-          </p>
-        )}
-      </section>
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
+                Baby's Date of Birth
+              </label>
+              <input
+                type="date"
+                value={babyDob}
+                onChange={(e) => {
+                  const dob = e.target.value;
+                  setBabyDob(dob);
+                  localStorage.setItem('babyDob', dob);
+                  const calculatedAge = calculateBabyAge(dob);
+                  setBabyAge(calculatedAge);
+                  localStorage.setItem('babyAge', calculatedAge);
+                }}
+                disabled={userRole !== 'admin'}
+                className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl px-4 py-3.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary transition-all disabled:opacity-50"
+              />
+              {babyAge && (
+                <p className="text-[10px] text-primary font-bold pl-1 mt-1">
+                  Calculated Age: {babyAge}
+                </p>
+              )}
+            </div>
 
-      {/* ========================================================================= */}
-      {/* Global Location & Google Maps Grounded Local Realities                    */}
-      {/* ========================================================================= */}
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
+                Parent Name
+              </label>
+              <input
+                type="text"
+                value={parentName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setParentName(val);
+                  localStorage.setItem('parentName', val);
+                }}
+                disabled={userRole !== 'admin'}
+                placeholder="e.g. Mom"
+                className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl px-4 py-3.5 text-xs font-bold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-primary transition-all disabled:opacity-50"
+              />
+            </div>
+          </div>
+          
+          {userRole === 'admin' && (
+            <p className="text-[10px] text-gray-400 pl-1">
+              Changes sync automatically across your connected devices.
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* Global Location & Local Realities */}
       <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-5 text-left">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -1051,25 +1198,13 @@ export const SettingsScreen = ({
               🌍
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-gray-800">Global Location & Local Realities</h2>
-                <span className="text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                  Google Maps Grounded
-                </span>
-              </div>
-              <p className="text-[9px] text-emerald-700 font-bold uppercase tracking-wider">
-                Universal World Map Picker • Local Prices & MOQ
-              </p>
+              <h2 className="text-sm font-bold text-gray-800">Location &amp; Local Market</h2>
             </div>
           </div>
           <span className="text-xs font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
             {globalLoc.currency} {globalLoc.currencyCode || ''}
           </span>
         </div>
-
-        <p className="text-xs text-gray-500 leading-relaxed">
-          Ama automatically calibrates all AI meal planning, ingredient recommendations, grocery pricing benchmarks, and authentic infant weaning staples to the real economic realities and market units of your exact chosen location.
-        </p>
 
         <div className="bg-emerald-50/60 p-4 rounded-2xl border border-emerald-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="space-y-1">
@@ -1080,16 +1215,17 @@ export const SettingsScreen = ({
               </p>
             </div>
             <p className="text-[10px] text-gray-500 font-mono">
-              Market region calibrated • Country: {globalLoc.country}
+              Country: {globalLoc.country}
             </p>
           </div>
 
           <button
+            type="button"
             onClick={() => setIsLocationPickerOpen(true)}
             className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border-none shadow-sm shrink-0"
           >
             <span>🗺️</span>
-            <span>Pick Any Global Location</span>
+            <span>Change Location</span>
           </button>
         </div>
 
@@ -1100,32 +1236,25 @@ export const SettingsScreen = ({
           onSelectLocation={(loc) => {
             setGlobalLoc(loc);
             localStorage.setItem('ama_global_location', JSON.stringify(loc));
-            setSuccessMsg(`✅ Location updated to ${loc.name}! Local prices and weaning staples calibrated.`);
+            setSuccessMsg(`Location updated to ${loc.name}.`);
             setTimeout(() => setSuccessMsg(''), 4000);
           }}
         />
       </section>
 
-      {/* ========================================================================= */}
-      {/* Competitor Data Migration Assistant (Competitor Switcher)               */}
-      {/* ========================================================================= */}
+      {/* Competitor Data Migration Assistant */}
       <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-5 text-left">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-xl shadow-xs">
             📲
           </div>
           <div>
-            <h2 className="text-sm font-bold text-gray-800">Competitor Data Migration Assistant</h2>
-            <p className="text-[9px] text-primary font-bold uppercase tracking-wider">Fast Client-Side Offline Switcher</p>
+            <h2 className="text-sm font-bold text-gray-800">Import from Another Tracker</h2>
           </div>
         </div>
 
         <p className="text-xs text-gray-500 leading-relaxed">
-          Switching to Ama Baby from Huckleberry, Baby Tracker, Sprout, or other trackers is quick and straightforward. Download your data exports (using "Export Data", "Download Data Ledger", or "Request JSON/CSV Export" in your previous app) and upload the file below. 
-        </p>
-        
-        <p className="text-[10px] text-gray-400 leading-relaxed bg-slate-50 p-3 rounded-xl border border-gray-100 italic">
-          🔒 Local-First Processing: File parsing and data merging run locally inside your browser before saving to your active workspace.
+          Import your sleep, feeding, diaper, and growth exports from Huckleberry, Baby Tracker, or Sprout locally in your browser.
         </p>
 
         {migrationError && (
@@ -1136,9 +1265,9 @@ export const SettingsScreen = ({
         )}
 
         {migrationSuccess && (
-          <div className="p-4 bg-emerald-50 text-emerald-800 text-xs font-semibold rounded-2xl border border-solid border-emerald-100 flex items-center gap-2 animate-pulse">
+          <div className="p-4 bg-emerald-50 text-emerald-800 text-xs font-semibold rounded-2xl border border-solid border-emerald-100 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>🎉 Success: Migration completed successfully! Re-initializing your offline sandbox, please wait...</span>
+            <span>Migration complete! Reloading your updated care logs...</span>
           </div>
         )}
 
@@ -1187,12 +1316,14 @@ export const SettingsScreen = ({
 
             <div className="flex gap-2">
               <button
+                type="button"
                 onClick={handleApplyMigration}
                 className="flex-1 py-3 bg-primary hover:bg-primary/95 text-white font-bold rounded-2xl text-xs uppercase tracking-wider cursor-pointer border-none shadow-md shadow-primary/15 transition-all text-center"
               >
                 Apply Data & Merge History
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setMigratedStats(null);
                   setTempMigratedData(null);
@@ -1206,9 +1337,6 @@ export const SettingsScreen = ({
         )}
       </section>
 
-      {/* ========================================================================= */}
-      {/* GDPR Data Portability: Care Logs Exporter                                */}
-      {/* ========================================================================= */}
       <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-5 text-left">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-xl shadow-xs">
@@ -1216,20 +1344,16 @@ export const SettingsScreen = ({
           </div>
           <div>
             <h2 className="text-sm font-bold text-gray-800">Personal Care Data Export (JSON/CSV)</h2>
-            <p className="text-[9px] text-primary font-bold uppercase tracking-wider">Offline Browser Packaging</p>
           </div>
         </div>
 
         <p className="text-xs text-gray-500 leading-relaxed">
-          Download your child care records at any time. Ama provides instant 1-click tools to compile and export your care logs directly from your browser.
-        </p>
-
-        <p className="text-[10px] text-gray-400 leading-relaxed bg-slate-50 p-3 rounded-xl border border-gray-100 italic">
-          🔒 Local Export Processing: Export files are packaged and formatted locally in your browser prior to download.
+          Export your child care records locally as JSON or CSV anytime.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
+            type="button"
             onClick={handleExportJSON}
             className="flex items-center justify-center gap-2 py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl text-xs uppercase tracking-wider cursor-pointer border-none shadow-sm transition-all"
           >
@@ -1237,6 +1361,7 @@ export const SettingsScreen = ({
           </button>
           
           <button
+            type="button"
             onClick={handleExportCSV}
             className="flex items-center justify-center gap-2 py-3.5 bg-white border border-solid border-gray-200 hover:bg-gray-50 text-gray-700 font-bold rounded-2xl text-xs uppercase tracking-wider cursor-pointer shadow-xs transition-all"
           >
@@ -1245,9 +1370,7 @@ export const SettingsScreen = ({
         </div>
       </section>
 
-      {/* ========================================================================= */}
-      {/* The Village: Multi-User Care Circle & Role Permissions Ecosystem         */}
-      {/* ========================================================================= */}
+      {!isSuperAdmin && (
       <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1256,32 +1379,29 @@ export const SettingsScreen = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-gray-800">The Village: Care Circle & Roles</h2>
-              <p className="text-[9px] text-primary font-bold uppercase tracking-wider">Multi-User Access Control</p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 self-start sm:self-auto bg-primary/10 px-3 py-1.5 rounded-full border border-primary/20">
-            <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-primary" />
             <span className="text-[10px] font-black uppercase tracking-wider text-primary">
-              Active: {userRole === 'admin' ? 'Parent (Admin)' : userRole === 'family' ? 'Family Member' : 'Caregiver / Nanny'}
+              Active: {ACTIVE_ROLE_LABEL[userRole] || 'Caregiver'}
             </span>
           </div>
         </div>
 
         <p className="text-xs text-gray-500 leading-relaxed">
-          "It takes a village to raise a child." Assign distinct security roles to grandparents, family members, babysitters, and au pairs to keep private diaries and administrative settings shielded while enabling coordinated care.
+          Coordinate feeds, sleeps, and diapers across parents, grandparents, and caregivers with role-based privacy.
         </p>
 
         {/* Multi-Baby & Multi-Role Connected Hubs Directory */}
         <div className="bg-emerald-50/60 p-5 rounded-3xl border border-emerald-200/80 space-y-4 text-left">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-black text-emerald-950 uppercase tracking-wider">
-                My Babies &amp; Connected Villages ({villageConnections.length})
-              </h3>
-              <p className="text-[11px] text-emerald-800 mt-0.5">
-                Be a Parent (Admin) for your own child and a Granny or Caregiver for other babies—each baby&apos;s logs stay cleanly separated.
-              </p>
-            </div>
+          <div>
+            <h3 className="text-xs font-black text-emerald-950 uppercase tracking-wider">
+              My Babies &amp; Connected Villages ({villageConnections.length})
+            </h3>
+            <p className="text-[11px] text-emerald-800 mt-0.5">
+              Each child&apos;s logs and role permissions stay separated.
+            </p>
           </div>
 
           {villageConnections.length > 0 && (
@@ -1310,14 +1430,8 @@ export const SettingsScreen = ({
                         <span className="text-xs font-black text-gray-900 truncate">
                           {conn.isOwnChild ? '👶' : '🏘️'} {conn.babyName || 'Baby'}
                         </span>
-                        <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded-full ${
-                          conn.role === 'admin'
-                            ? 'bg-primary/15 text-primary'
-                            : conn.role === 'family'
-                              ? 'bg-sky-100 text-sky-900'
-                              : 'bg-slate-200 text-slate-800'
-                        }`}>
-                          {conn.role === 'admin' ? 'Parent' : conn.role === 'family' ? 'Family' : 'Caregiver'}
+                        <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded-full ${CONN_ROLE_BADGE_CLASS[conn.role] || 'bg-slate-200 text-slate-800'}`}>
+                          {CONN_ROLE_LABEL[conn.role] || 'Caregiver'}
                         </span>
                         {isActive && (
                           <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">
@@ -1396,13 +1510,12 @@ export const SettingsScreen = ({
         {isViewingRemoteHub && (
           <p className="text-[11px] font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-2xl text-left">
             You are viewing {babyName}&apos;s joined Village as{' '}
-            <strong>{userRole === 'family' ? 'Granny / Family Circle' : userRole === 'nanny' ? 'Caregiver / Nanny' : 'Parent'}</strong>.
+            <strong>{VIEWING_ROLE_LABEL[userRole] || 'Caregiver'}</strong>.
             Your permissions here are managed by the child&apos;s Primary Parent.
           </p>
         )}
         <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 text-xs text-gray-700 text-left mb-3">
-          <strong className="text-gray-900 block mb-1">Village-Secured Role Assignment</strong>
-          Users cannot switch roles at will. Family and caregiver roles for a child are securely assigned and connected exclusively via the baby&apos;s Village invite link generated by the primary parent.
+          Roles are assigned exclusively through the parent&apos;s Village invite link and cannot be changed arbitrarily.
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           {/* Admin Role */}
@@ -1426,7 +1539,7 @@ export const SettingsScreen = ({
             <div>
               <h3 className="text-xs font-black text-gray-800">Parent (Admin)</h3>
               <p className="text-[11px] text-gray-500 leading-normal mt-1">
-                Full authority. Private diary, AI storybook, encryption sandbox, and account settings.
+                Full access to logs, private diary, village invites, and settings.
               </p>
             </div>
             <div className="text-[9px] font-bold text-primary flex items-center gap-1 pt-1 border-t border-primary/10">
@@ -1445,7 +1558,7 @@ export const SettingsScreen = ({
           >
             <div className="flex items-start justify-between">
               <div className="w-9 h-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-base">
-                🏡
+                {userRole === 'family' ? '🏡' : '👪'}
               </div>
               <span className={`text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full ${
                 userRole === 'family' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'
@@ -1454,14 +1567,18 @@ export const SettingsScreen = ({
               </span>
             </div>
             <div>
-              <h3 className="text-xs font-black text-gray-800">Family Member (Granny)</h3>
+              <h3 className="text-xs font-black text-gray-800">
+                {userRole === 'family' ? 'Family Member (Granny)' : 'Family Member'}
+              </h3>
               <p className="text-[11px] text-gray-500 leading-normal mt-1">
-                Visiting grandparents, relatives, or trusted family members. Automatically activates Granny Mode: simplified high-contrast view, one-touch care buttons, voice-activated logging, locked video monitor, and voice blessings.
+                {userRole === 'family'
+                  ? 'Simplified Granny Mode with one-touch care logs, voice logging, and monitor access.'
+                  : 'Simplified one-touch care logs, voice logging, and monitor access.'}
               </p>
             </div>
             <div className="text-[9px] font-bold text-primary flex items-center gap-1 pt-1 border-t border-primary/10">
               <CheckCircle2 className="w-3 h-3 text-primary" />
-              <span>Granny Mode Auto-Enabled</span>
+              <span>{userRole === 'family' ? 'Granny Mode Auto-Enabled' : 'Family Circle Access'}</span>
             </div>
           </div>
 
@@ -1486,12 +1603,12 @@ export const SettingsScreen = ({
             <div>
               <h3 className="text-xs font-black text-gray-800">Caregiver / Nanny</h3>
               <p className="text-[11px] text-gray-500 leading-normal mt-1">
-                Fast daily logging (bottles, diapers, meds, naps). Can write and record in the diary and voice blessings, while private family reflections and storybook creation remain shielded.
+                Fast shift logging for feeds, diapers, naps, and handover notes; private reflections shielded.
               </p>
             </div>
             <div className="text-[9px] font-bold text-primary flex items-center gap-1 pt-1 border-t border-primary/10">
               <Lock className="w-3 h-3 text-primary" />
-              <span>Diary Write & Record Active • Family Shield</span>
+              <span>Shift Logging • Family Shield</span>
             </div>
           </div>
         </div>
@@ -1500,10 +1617,7 @@ export const SettingsScreen = ({
         <div className="bg-slate-50/95 p-6 sm:p-8 rounded-[36px] border border-slate-200 shadow-xs space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-6">
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-primary">Village Care Hub</span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-extrabold uppercase">Encrypted</span>
-              </div>
+              <span className="text-[10px] font-black uppercase tracking-widest text-primary">Village Care Hub</span>
               <h3 className="text-xl font-serif font-black text-gray-900">Multi-Device Coordination</h3>
             </div>
             <div className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-emerald-700 border border-emerald-100 text-xs font-bold shadow-2xs">
@@ -1513,135 +1627,146 @@ export const SettingsScreen = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            {/* INVITE & SHARE SECTION */}
-            <div className="space-y-6">
-              <div className="space-y-2">
-                <h4 className="font-black text-gray-900 text-sm uppercase tracking-wider flex items-center gap-2">
-                  <Link className="w-4 h-4 text-primary" />
-                  Invite a Partner or Caregiver
-                </h4>
-                <p className="text-xs text-gray-500 leading-relaxed font-medium">
-                  Generate a one-tap invite link that includes your encrypted village token. Your partner or nanny can scan the QR or click the link to sync instantly.
-                </p>
-              </div>
-
-              <div className="space-y-4 bg-white p-5 rounded-3xl border border-gray-100 shadow-2xs">
-                <div className="flex flex-col gap-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleCreateCloudBackupAndInvite('family')}
-                      disabled={isCreatingSync || userRole !== 'admin'}
-                      className="w-full py-3.5 px-3 bg-primary text-white text-[11px] font-black uppercase tracking-wider rounded-2xl hover:bg-primary/95 transition-all shadow-md shadow-primary/20 border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
-                    >
-                      {isCreatingSync && qrInviteRole === 'family' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>Copy Family Invite Link</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCreateCloudBackupAndInvite('nanny')}
-                      disabled={isCreatingSync || userRole !== 'admin'}
-                      className="w-full py-3.5 px-3 bg-slate-900 text-white text-[11px] font-black uppercase tracking-wider rounded-2xl hover:bg-black transition-all shadow-sm border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
-                    >
-                      {isCreatingSync && qrInviteRole === 'nanny' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>Copy Nanny Invite Link</span>
-                    </button>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextOpen = !isQrModalOpen;
-                        setIsQrModalOpen(nextOpen);
-                        if (nextOpen && userRole === 'admin') {
-                          publishVillageSyncSnapshot(qrInviteRole).catch(() => {});
-                        }
-                      }}
-                      className="flex-1 py-3 bg-gray-50 text-gray-700 text-[10px] font-black uppercase tracking-wider rounded-xl hover:bg-gray-100 border border-gray-200 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <QrCode className="w-4 h-4" />
-                      <span>{isQrModalOpen ? 'Hide QR' : 'Show Share QR'}</span>
-                    </button>
-                    <div className="flex-[2] bg-slate-50 px-4 py-3 rounded-xl border border-gray-100 flex items-center justify-between">
-                      <code className="font-mono text-[10px] font-bold text-gray-500 truncate max-w-[140px]">
-                        {activeSyncToken || 'Not connected'}
-                      </code>
-                      <button 
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(activeSyncToken).catch(() => {});
-                          setSuccessMsg('Token copied!');
-                          setTimeout(() => setSuccessMsg(''), 2000);
-                        }}
-                        className="p-1.5 hover:bg-white rounded-md text-gray-400 hover:text-primary transition-colors cursor-pointer border-none bg-transparent"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+            {/* INVITE & SHARE SECTION — Strictly visible to Primary Parent (Admin) only */}
+            {userRole === 'admin' ? (
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <h4 className="font-black text-gray-900 text-sm uppercase tracking-wider flex items-center gap-2">
+                    <Link className="w-4 h-4 text-primary" />
+                    Invite a Partner or Caregiver
+                  </h4>
+                  <p className="text-xs text-gray-500 leading-relaxed font-medium">
+                    Share a role-specific link or QR code with your family or caregiver.
+                  </p>
                 </div>
 
-                <AnimatePresence>
-                  {isQrModalOpen && (
-                    <motion.div 
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      className="overflow-hidden pt-4 flex flex-col items-center gap-3 border-t border-gray-50 mt-2"
-                    >
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setQrInviteRole('family')}
-                          className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border-none cursor-pointer ${qrInviteRole === 'family' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}`}
-                        >
-                          Family QR
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setQrInviteRole('nanny')}
-                          className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border-none cursor-pointer ${qrInviteRole === 'nanny' ? 'bg-slate-900 text-white' : 'bg-gray-100 text-gray-600'}`}
-                        >
-                          Nanny QR
-                        </button>
-                      </div>
-                      <div className="bg-white p-4 rounded-2xl shadow-inner border border-gray-50">
-                        <img 
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(getSyncLink(qrInviteRole))}`}
-                          alt="Sync QR Code"
-                          className="w-32 h-32 mix-blend-multiply"
-                        />
-                      </div>
-                      <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest text-center">
-                        Scan to Join {babyName || 'Baby'}'s Village ({qrInviteRole === 'family' ? 'Family Circle' : 'Caregiver / Nanny'})
-                      </p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </div>
+                <div className="space-y-4 bg-white p-5 rounded-3xl border border-gray-100 shadow-2xs">
+                  <div className="flex flex-col gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCreateCloudBackupAndInvite('family')}
+                        disabled={isCreatingSync}
+                        className="w-full py-3.5 px-3 bg-primary text-white text-[11px] font-black uppercase tracking-wider rounded-2xl hover:bg-primary/95 transition-all shadow-md shadow-primary/20 border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        {isCreatingSync && qrInviteRole === 'family' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>Copy Family Invite Link</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCreateCloudBackupAndInvite('nanny')}
+                        disabled={isCreatingSync}
+                        className="w-full py-3.5 px-3 bg-slate-900 text-white text-[11px] font-black uppercase tracking-wider rounded-2xl hover:bg-black transition-all shadow-sm border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        {isCreatingSync && qrInviteRole === 'nanny' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>Copy Nanny Invite Link</span>
+                      </button>
+                    </div>
 
-            {/* JOIN SECTION */}
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextOpen = !isQrModalOpen;
+                          setIsQrModalOpen(nextOpen);
+                          if (nextOpen) {
+                            publishVillageSyncSnapshot(qrInviteRole).catch(() => {});
+                          }
+                        }}
+                        className="flex-1 py-3 bg-gray-50 text-gray-700 text-[10px] font-black uppercase tracking-wider rounded-xl hover:bg-gray-100 border border-gray-200 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        <span>{isQrModalOpen ? 'Hide QR' : 'Show Share QR'}</span>
+                      </button>
+                      <div className="flex-[2] bg-slate-50 px-4 py-3 rounded-xl border border-gray-100 flex items-center justify-between">
+                        <code className="font-mono text-[10px] font-bold text-gray-500 truncate max-w-[140px]">
+                          {activeSyncToken || 'Not connected'}
+                        </code>
+                        <button 
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(activeSyncToken).catch(() => {});
+                            setSuccessMsg('Token copied!');
+                            setTimeout(() => setSuccessMsg(''), 2000);
+                          }}
+                          className="p-1.5 hover:bg-white rounded-md text-gray-400 hover:text-primary transition-colors cursor-pointer border-none bg-transparent"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <AnimatePresence>
+                    {isQrModalOpen && (
+                      <motion.div 
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        className="overflow-hidden pt-4 flex flex-col items-center gap-3 border-t border-gray-50 mt-2"
+                      >
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setQrInviteRole('family')}
+                            className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border-none cursor-pointer ${qrInviteRole === 'family' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}`}
+                          >
+                            Family QR
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setQrInviteRole('nanny')}
+                            className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border-none cursor-pointer ${qrInviteRole === 'nanny' ? 'bg-slate-900 text-white' : 'bg-gray-100 text-gray-600'}`}
+                          >
+                            Nanny QR
+                          </button>
+                        </div>
+                        <div className="bg-white p-4 rounded-2xl shadow-inner border border-gray-50">
+                          <img 
+                            src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(getSyncLink(qrInviteRole))}`}
+                            alt="Sync QR Code"
+                            className="w-32 h-32 mix-blend-multiply"
+                          />
+                        </div>
+                        <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest text-center">
+                          Scan to Join {babyName || 'Baby'}'s Village ({qrInviteRole === 'family' ? 'Family Circle' : 'Caregiver / Nanny'})
+                        </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-2xs flex flex-col justify-center gap-2 text-left">
+                <h4 className="font-black text-gray-900 text-sm uppercase tracking-wider flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-primary" />
+                  Parent-Managed Invites
+                </h4>
+                <p className="text-xs text-gray-500 leading-relaxed font-medium">
+                  Village invite links and tokens for {babyName || 'Baby'} are restricted to the child&apos;s Primary Parent.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-6">
               <div className="space-y-2">
                 <h4 className="font-black text-gray-900 text-sm uppercase tracking-wider flex items-center gap-2">
                   <RefreshCw className="w-4 h-4 text-primary" />
-                  Join an Existing Village
+                  Join Another Child&apos;s Village
                 </h4>
                 <p className="text-xs text-gray-500 leading-relaxed font-medium">
-                  Received a token or invite link from a parent? Paste it below to connect your device live to that baby&apos;s Firestore logs.
+                  Paste the invite link sent by another child&apos;s parent to connect with your assigned role.
                 </p>
               </div>
 
               <div className="space-y-4 bg-white p-5 rounded-3xl border border-gray-100 shadow-2xs">
                 <div className="space-y-3">
-                  <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest pl-1">Input Shared Token or Link</label>
+                  <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest pl-1">Full Village Invite Link</label>
                   <input
                     type="text"
                     value={syncKeyInput}
                     onChange={(e) => setSyncKeyInput(e.target.value)}
-                    placeholder="e.g. VILLAGE_LEO_... or invite URL"
+                    placeholder="Paste #role=...&village=... invite URL"
                     className="w-full bg-slate-50 border border-gray-200 rounded-2xl px-4 py-4 text-xs font-mono font-bold text-gray-800 focus:outline-none focus:border-primary transition-colors placeholder:text-gray-300"
                   />
                   <button
@@ -1689,23 +1814,9 @@ export const SettingsScreen = ({
                             {isSelf ? ' (You)' : ''}
                           </span>
                           <span
-                            className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
-                              member.status === 'revoked'
-                                ? 'bg-red-100 text-red-700'
-                                : member.accessType === 'admin'
-                                  ? 'bg-primary/15 text-primary'
-                                  : member.accessType === 'family'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-sky-100 text-sky-800'
-                            }`}
+                            className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${getMemberBadgeClass(member)}`}
                           >
-                            {member.status === 'revoked'
-                              ? 'Revoked'
-                              : member.accessType === 'admin'
-                                ? 'Parent (Admin)'
-                                : member.accessType === 'family'
-                                  ? 'Family Circle'
-                                  : 'Caregiver / Nanny'}
+                            {getMemberBadgeLabel(member)}
                           </span>
                         </div>
                         <p className="text-[10px] text-gray-500">
@@ -1718,16 +1829,8 @@ export const SettingsScreen = ({
                           <select
                             disabled={isBusy}
                             value={member.accessType}
-                            onChange={async (e) => {
-                              const nextRole = e.target.value as VillageRole;
-                              setUpdatingMemberUid(member.uid);
-                              try {
-                                await onChangeMemberAccess(member.uid, nextRole, member.status);
-                                setSuccessMsg(`Updated ${member.displayName}'s access to ${nextRole}.`);
-                                setTimeout(() => setSuccessMsg(''), 3000);
-                              } finally {
-                                setUpdatingMemberUid(null);
-                              }
+                            onChange={(e) => {
+                              void handleMemberRoleChange(member, e.target.value as VillageRole);
                             }}
                             className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-gray-800 focus:outline-none"
                           >
@@ -1738,20 +1841,8 @@ export const SettingsScreen = ({
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={async () => {
-                              const nextStatus = member.status === 'revoked' ? 'active' : 'revoked';
-                              setUpdatingMemberUid(member.uid);
-                              try {
-                                await onChangeMemberAccess(member.uid, member.accessType, nextStatus);
-                                setSuccessMsg(
-                                  nextStatus === 'revoked'
-                                    ? `Revoked access for ${member.displayName}.`
-                                    : `Restored access for ${member.displayName}.`
-                                );
-                                setTimeout(() => setSuccessMsg(''), 3000);
-                              } finally {
-                                setUpdatingMemberUid(null);
-                              }
+                            onClick={() => {
+                              void handleMemberStatusToggle(member);
                             }}
                             className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase border-none cursor-pointer transition-colors ${
                               member.status === 'revoked'
@@ -1817,7 +1908,7 @@ export const SettingsScreen = ({
                   <td className="py-2 px-3 text-center text-gray-500 font-bold">🔒 Shielded</td>
                 </tr>
                 <tr>
-                  <td className="py-2 px-3 font-medium">🛡️ Privacy Zero-Tracking & Crypto Sandbox</td>
+                  <td className="py-2 px-3 font-medium">🛡️ Privacy &amp; Data Protection</td>
                   <td className="py-2 px-3 text-center text-primary font-bold">✅ Full</td>
                   <td className="py-2 px-3 text-center text-gray-400 font-medium">🔒 Read-Only</td>
                   <td className="py-2 px-3 text-center text-gray-400 font-medium">🔒 Read-Only</td>
@@ -1833,6 +1924,7 @@ export const SettingsScreen = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* Trust & Regulations Section */}
       <section className="bg-card p-6 rounded-[36px] shadow-sm border border-white space-y-6">
@@ -1842,7 +1934,6 @@ export const SettingsScreen = ({
           </div>
           <div>
             <h2 className="text-sm font-bold text-gray-800">Privacy & Security Settings</h2>
-            <p className="text-[9px] text-primary font-bold uppercase tracking-wider">Zero Tracker Framework</p>
           </div>
         </div>
 
@@ -1864,7 +1955,8 @@ export const SettingsScreen = ({
             )}
           </div>
           {userRole === 'admin' ? (
-            <button 
+            <button
+              type="button"
               onClick={() => handleToggleTracking(!zeroThirdPartyTracking)}
               className={`w-12 h-6 rounded-full relative transition-colors cursor-pointer border-none outline-none ${zeroThirdPartyTracking ? 'bg-primary' : 'bg-gray-200'}`}
             >
@@ -1908,7 +2000,6 @@ export const SettingsScreen = ({
           </div>
           <div>
             <h2 className="text-sm font-bold text-gray-800">Local Obfuscation Preview</h2>
-            <p className="text-[9px] text-primary font-bold uppercase tracking-wider">Lightweight Local Encoding</p>
           </div>
         </div>
 
@@ -1928,10 +2019,11 @@ export const SettingsScreen = ({
         {userRole === 'admin' ? (
           <div className="space-y-3">
             <div className="flex justify-between items-center pl-1">
-              <label className="text-[10px] font-black text-primary uppercase tracking-widest">
+              <label htmlFor="settings-live-decoder-input" className="text-[10px] font-black text-primary uppercase tracking-widest">
                 Live Decoder Tool
               </label>
-              <button 
+              <button
+                type="button"
                 onClick={handleLoadActiveTelemetryPayload}
                 className="text-[9px] font-black uppercase text-primary border border-solid border-primary/20 px-2.5 py-1 rounded-full hover:bg-primary/5 cursor-pointer bg-white transition-colors"
               >
@@ -1940,6 +2032,7 @@ export const SettingsScreen = ({
             </div>
 
             <textarea
+              id="settings-live-decoder-input"
               value={decrypterInput}
               onChange={(e) => {
                 setDecrypterInput(e.target.value);
@@ -1982,10 +2075,10 @@ export const SettingsScreen = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-gray-800">Local Care Activity Log</h2>
-              <p className="text-[9px] text-primary font-bold uppercase tracking-wider">Session Activity</p>
             </div>
           </div>
-          <button 
+          <button
+            type="button"
             onClick={handleCopyLogs}
             className="p-2 bg-gray-50 border border-solid border-gray-100 rounded-full hover:bg-gray-100 transition-colors cursor-pointer text-gray-500 border-none"
             title="Download Logs JSON"
@@ -2007,6 +2100,7 @@ export const SettingsScreen = ({
           <div className="flex flex-wrap gap-1">
             {['ALL', 'SECURITY', 'DATA_ACCESS', 'ACCOUNT', 'HEALTH_RECORD'].map(cat => (
               <button
+                type="button"
                 key={cat}
                 onClick={() => setFilterLogCategory(cat)}
                 className={`px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-wider border border-solid transition-all cursor-pointer ${
@@ -2060,11 +2154,12 @@ export const SettingsScreen = ({
         </div>
 
         <p className="text-xs text-gray-500 font-medium leading-relaxed">
-          Explore complete tutorials on feeding tracking, the AI cry acoustic analyzer, weekly meal plans & grocery generation, the Village caregiver ecosystem, vaccination schedules, and security protocols.
+          Guides for feeding, cry soothing, meal plans, Village roles, and privacy.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <button
+            type="button"
             onClick={() => onNavigate ? onNavigate('blog') : null}
             className="w-full py-3.5 px-3 bg-primary text-white hover:bg-primary-dark rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer border-none"
           >
@@ -2073,6 +2168,7 @@ export const SettingsScreen = ({
           </button>
 
           <button
+            type="button"
             onClick={() => onNavigate ? onNavigate('landing') : null}
             className="w-full py-3.5 px-3 bg-gray-900 hover:bg-gray-800 text-white rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer border-none"
           >
@@ -2081,6 +2177,7 @@ export const SettingsScreen = ({
           </button>
 
           <button
+            type="button"
             onClick={() => onNavigate ? onNavigate('user-guide') : null}
             className="w-full py-3.5 px-3 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
           >
@@ -2089,6 +2186,7 @@ export const SettingsScreen = ({
           </button>
 
           <button
+            type="button"
             onClick={() => onNavigate ? onNavigate('legal-terms') : null}
             className="w-full py-3.5 px-3 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
           >
@@ -2142,68 +2240,116 @@ export const SettingsScreen = ({
         </div>
       </section>
 
-      {/* Purge / Account Deletion Section */}
-      <section className="bg-pink-50/60 p-6 rounded-[36px] border border-pink-200 space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-pink-100 text-gray-700 flex items-center justify-center text-xl">
-            ⚠️
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-gray-800">Permanent Account Deletion</h2>
-            <p className="text-[9px] text-gray-500 font-bold uppercase tracking-wider">Account Control</p>
-          </div>
-        </div>
-
-        <p className="text-[10px] text-gray-600 leading-normal">
-          You can request <strong>permanent erasure of your account and saved care logs</strong> at any time. This clears local browser storage and deletes your cloud account records.
-        </p>
-
-        {userRole === 'admin' ? (
-          <button
-            onClick={() => {
-              setDeleteStep(1);
-              setDeleteConfirmationText('');
-              setShowDeleteModal(true);
-            }}
-            className="w-full py-3 bg-primary hover:bg-primary/90 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer border-none shadow-sm"
-          >
-            Delete Account & Purge Backups
-          </button>
-        ) : (
-          <div className="p-3.5 bg-white/80 rounded-2xl border border-pink-200 flex items-center justify-between text-left">
-            <div className="flex items-center gap-2 text-xs font-bold text-gray-800">
-              <Lock className="w-4 h-4 text-primary" />
-              <span>Admin Action Only</span>
+      {!isSuperAdmin && (
+        <>
+          {/* Child's Care Logs & Information Section (Strictly Primary Parent Only) */}
+          <section className="bg-amber-50/60 p-6 rounded-[36px] border border-amber-200 space-y-4 text-left">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center text-xl">
+                👶
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-gray-800">Child's Care Logs &amp; Information</h2>
+                <p className="text-[9px] text-amber-800 font-bold uppercase tracking-wider">Primary Parent Authority</p>
+              </div>
             </div>
-            <span className="text-[10px] text-gray-500">Account deletion is restricted to the Primary Parent.</span>
-          </div>
-        )}
-      </section>
+
+            <p className="text-[10px] text-gray-600 leading-normal">
+              {userRole === 'admin' 
+                ? `As the Primary Parent, you hold sole authority to delete or reset ${babyName || 'your baby'}'s care logs, feeding timers, sleep records, diaper history, and growth information.`
+                : `Caregiver Protection: Only the Primary Parent can delete or clear ${babyName || 'the baby'}'s care logs and history. Caregivers and family members cannot erase child care data.`}
+            </p>
+
+            {userRole === 'admin' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTarget('child_logs');
+                  setDeleteStep(1);
+                  setDeleteConfirmationText('');
+                  setShowDeleteModal(true);
+                }}
+                className="w-full py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer border-none shadow-sm"
+              >
+                Erase Child's Care Logs &amp; Records
+              </button>
+            ) : (
+              <div className="p-3.5 bg-white/80 rounded-2xl border border-amber-200 flex items-center justify-between text-left">
+                <div className="flex items-center gap-2 text-xs font-bold text-gray-800">
+                  <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Primary Parent Action Only</span>
+                </div>
+                <span className="text-[10px] text-gray-500">Caregivers cannot delete child care records.</span>
+              </div>
+            )}
+          </section>
+
+          {/* Permanent Account Deletion Section (UNRESTRICTED - Available to Everyone) */}
+          <section className="bg-pink-50/60 p-6 rounded-[36px] border border-pink-200 space-y-4 text-left">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-pink-100 text-gray-700 flex items-center justify-center text-xl">
+                ⚠️
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-gray-800">Permanent Account Deletion</h2>
+                <p className="text-[9px] text-gray-500 font-bold uppercase tracking-wider">Unrestricted User Control</p>
+              </div>
+            </div>
+
+            <p className="text-[10px] text-gray-600 leading-normal">
+              Permanent account deletion is unrestricted: anyone can permanently erase their user account and cloud data at any time. This clears your user records from the cloud, removes your login credentials, and wipes local device storage.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteTarget('account');
+                setDeleteStep(1);
+                setDeleteConfirmationText('');
+                setShowDeleteModal(true);
+              }}
+              className="w-full py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer border-none shadow-sm"
+            >
+              Permanently Erase My Account &amp; Cloud Data
+            </button>
+          </section>
+        </>
+      )}
 
       {/* Delete Confirmation Dialog Modal */}
       {showDeleteModal && (
         <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-6 z-50">
           <div className="bg-white w-full max-w-sm rounded-[36px] p-6 shadow-2xl border border-solid border-gray-100 space-y-6 relative animate-in fade-in zoom-in-95 duration-150 text-left">
-            <button 
+            <button
+              type="button"
               onClick={() => setShowDeleteModal(false)}
               className="absolute top-4 right-4 w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center text-gray-400 hover:text-gray-600 cursor-pointer border-none"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="space-y-2">
-              <h3 className="text-base font-serif font-black text-gray-800">Permanent Purge Request</h3>
-              <p className="text-[10px] text-primary font-bold uppercase tracking-wider">Verification Steps Required</p>
+            <div className="space-y-1">
+              <h3 className="text-base font-serif font-black text-gray-800">
+                {deleteTarget === 'account' ? 'Permanent Account Erasure' : "Erase Child's Care Logs"}
+              </h3>
+              <p className="text-[10px] text-primary font-bold uppercase tracking-wider">
+                {deleteTarget === 'account' ? 'Irreversible Cloud Wipe' : 'Primary Parent Security Check'}
+              </p>
             </div>
 
             {deleteStep === 1 && (
               <div className="space-y-4">
                 <p className="text-xs text-gray-600 leading-relaxed">
-                  Are you absolutely certain you want to erase all child profile trackers, vaccine schedules, meals, diaper records, and the compliance logs? This action is <strong>instant and completely irreversible</strong>.
+                  {deleteTarget === 'account'
+                    ? 'Are you certain you want to permanently delete your account and erase your personal cloud data? Your user profile, settings, and local cached session will be permanently destroyed.'
+                    : `Are you certain you want to erase all feeding logs, sleep schedules, diaper records, and health data for ${babyName || 'your baby'}? Your parent account remains active, but baby care logs will be completely wiped.`}
                 </p>
                 <button
+                  type="button"
                   onClick={() => setDeleteStep(2)}
-                  className="w-full py-3 bg-primary hover:bg-primary/90 text-white text-[10px] font-black uppercase tracking-widest rounded-2xl cursor-pointer border-none"
+                  className={`w-full py-3 text-white text-[10px] font-black uppercase tracking-widest rounded-2xl cursor-pointer border-none ${
+                    deleteTarget === 'account' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-amber-600 hover:bg-amber-700'
+                  }`}
                 >
                   Yes, I Understand. Continue.
                 </button>
@@ -2213,21 +2359,39 @@ export const SettingsScreen = ({
             {deleteStep === 2 && (
               <div className="space-y-4">
                 <p className="text-xs text-gray-600 leading-relaxed">
-                  To prevent accidental loss of baby care logs, please type the word <strong className="text-gray-800 font-bold uppercase font-mono bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded">DELETE</strong> below to finalize account purge:
+                  {deleteTarget === 'account' ? (
+                    <>
+                      To confirm permanent deletion of your account, please type the word <strong className="text-gray-800 font-bold uppercase font-mono bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded">DELETE</strong> below:
+                    </>
+                  ) : (
+                    <>
+                      To confirm erasing all care logs for {babyName || 'your child'}, please type the word <strong className="text-gray-800 font-bold uppercase font-mono bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">ERASE</strong> below:
+                    </>
+                  )}
                 </p>
                 <input 
                   type="text"
                   value={deleteConfirmationText}
                   onChange={(e) => setDeleteConfirmationText(e.target.value)}
-                  placeholder="Type DELETE"
-                  className="w-full bg-gray-50 border border-solid border-pink-200 rounded-xl px-4 py-3 text-sm font-bold text-gray-800 text-center uppercase tracking-widest focus:outline-none focus:border-primary"
+                  placeholder={deleteTarget === 'account' ? 'Type DELETE' : 'Type ERASE'}
+                  className="w-full bg-gray-50 border border-solid border-gray-200 rounded-xl px-4 py-3 text-sm font-bold text-gray-800 text-center uppercase tracking-widest focus:outline-none focus:border-primary"
                 />
                 <button
-                  onClick={executePurge}
-                  disabled={deleteConfirmationText.toUpperCase() !== 'DELETE' || isDeleting}
-                  className="w-full py-3 bg-primary hover:bg-primary/90 text-white text-[10px] font-black uppercase tracking-widest rounded-2xl disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border-none shadow-md shadow-primary/20"
+                  type="button"
+                  onClick={() => {
+                    void (deleteTarget === 'account' ? executePurge() : executeChildLogsPurge());
+                  }}
+                  disabled={
+                    (deleteTarget === 'account' ? deleteConfirmationText.toUpperCase() !== 'DELETE' : deleteConfirmationText.toUpperCase() !== 'ERASE') ||
+                    isDeleting
+                  }
+                  className={`w-full py-3 text-white text-[10px] font-black uppercase tracking-widest rounded-2xl disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border-none shadow-md ${
+                    deleteTarget === 'account' ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-200' : 'bg-amber-600 hover:bg-amber-700 shadow-amber-200'
+                  }`}
                 >
-                  {isDeleting ? "Purging records..." : "Permanently Purge My Data"}
+                  {isDeleting 
+                    ? 'Processing...' 
+                    : (deleteTarget === 'account' ? 'Permanently Erase My Account' : "Erase Child's Care Logs")}
                 </button>
               </div>
             )}

@@ -1,30 +1,32 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
-  ChevronLeft, Plus, Bell, Clock, Edit3, Trash2, CheckCircle2, 
-  Repeat, Calendar, Shield, ShieldCheck, Filter, Check, AlertTriangle, 
-  ChevronDown, ChevronUp, Sun, Moon, Info, Eye, Droplet, Heart, Utensils
+  ChevronLeft, Plus, Clock, Edit3, Trash2, CheckCircle2, 
+  Repeat, Calendar
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Reminder, ScheduleType, IntervalSchedule, SpecificTimesSchedule, WeeklySchedule, PRNSchedule, PRNDoseLog } from '../types';
 import { FlexibleScheduleBuilder } from './FlexibleScheduleBuilder';
 import { PRNSafetyCard } from './PRNSafetyCard';
 import { 
-  getDailyTimesForReminder, getNextUpcomingDose, evaluatePRNSafety, 
-  playSynthesizedChime, formatCountdown 
+  getDailyTimesForReminder, getNextUpcomingDose, 
+  playSynthesizedChime 
 } from '../utils/scheduleEngine';
+import { createSecureId } from '../utils/ids';
 
 interface RemindersScreenProps {
   reminders: Reminder[];
   setReminders: React.Dispatch<React.SetStateAction<Reminder[]>> | ((reminders: Reminder[]) => void);
   onBack: () => void;
   setNotifications?: React.Dispatch<React.SetStateAction<any[]>>;
+  userRole?: 'admin' | 'family' | 'nanny';
 }
 
 export const RemindersScreen: React.FC<RemindersScreenProps> = ({
   reminders = [],
   setReminders,
   onBack,
-  setNotifications
+  setNotifications,
+  userRole = 'admin'
 }) => {
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
@@ -32,10 +34,6 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
 
   // Filter tab state: 'all' | 'medication' | 'feeding' | 'prn' | 'routine'
   const [filterCategory, setFilterCategory] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-
-  // Expand schedule details for individual cards
-  const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
 
   // Real-time ticking for next dose badges
   const [now, setNow] = useState(new Date());
@@ -162,11 +160,18 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
       derivedTime = formWeeklyConfig.times?.[0] || '08:00 AM';
     }
 
+    let reminderType: 'Medication' | 'Fluid Intake' | 'Activity' = 'Activity';
+    if (formCategory === 'medication') {
+      reminderType = 'Medication';
+    } else if (formCategory === 'hydration') {
+      reminderType = 'Fluid Intake';
+    }
+
     const payload: Reminder = {
-      id: editingReminderId || `rem-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+      id: editingReminderId || createSecureId('rem'),
       title: formTitle.trim(),
       category: formCategory,
-      type: formCategory === 'medication' ? 'Medication' : formCategory === 'hydration' ? 'Fluid Intake' : 'Activity',
+      type: reminderType,
       scheduleType: formScheduleType,
       time: derivedTime,
       active: true,
@@ -216,6 +221,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
   };
 
   const handleDeleteReminder = (id: string) => {
+    if (userRole !== 'admin') return;
     const updated = reminders.filter(r => r.id !== id);
     setReminders(updated);
   };
@@ -267,6 +273,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
   };
 
   const handleDeletePRNLog = (reminderId: string, logId: string) => {
+    if (userRole !== 'admin') return;
     const updated = reminders.map(r => {
       if (r.id === reminderId && r.prnConfig) {
         return {
@@ -298,10 +305,6 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
     }
   };
 
-  const toggleExpandCard = (id: string) => {
-    setExpandedCards(prev => ({ ...prev, [id]: !prev[id] }));
-  };
-
   // Filtered Reminders List
   const filteredReminders = useMemo(() => {
     return reminders.filter(r => {
@@ -311,18 +314,9 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
       if (filterCategory === 'prn' && r.scheduleType !== 'prn') return false;
       if (filterCategory === 'routine' && r.category !== 'routine' && r.category !== 'activity') return false;
 
-      // Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchTitle = r.title?.toLowerCase().includes(q);
-        const matchDosage = r.dosage?.toLowerCase().includes(q);
-        const matchType = r.scheduleType?.toLowerCase().includes(q);
-        if (!matchTitle && !matchDosage && !matchType) return false;
-      }
-
       return true;
     });
-  }, [reminders, filterCategory, searchQuery]);
+  }, [reminders, filterCategory]);
 
   const activeCount = reminders.filter(r => r.active !== false && r.isActive !== false).length;
   const prnCount = reminders.filter(r => r.scheduleType === 'prn').length;
@@ -341,6 +335,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
       {/* Header */}
       <header className="flex justify-between items-center pt-2 sm:pt-4 pb-2 px-1">
         <button
+          type="button"
           onClick={onBack}
           className="w-11 h-11 rounded-full bg-white shadow-sm flex items-center justify-center text-gray-800 hover:scale-105 transition-transform cursor-pointer border-none"
           title="Back to Dashboard"
@@ -358,6 +353,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
         </div>
 
         <button
+          type="button"
           onClick={handleOpenAdd}
           className="py-2.5 px-4 rounded-full bg-primary shadow-md shadow-primary/20 flex items-center gap-1.5 text-white font-bold text-xs uppercase tracking-wider hover:scale-105 transition-transform cursor-pointer border-none"
         >
@@ -381,6 +377,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
                 {editingReminderId ? 'Edit Reminder' : 'Add New Reminder'}
               </h2>
               <button
+                type="button"
                 onClick={() => setShowAddModal(false)}
                 className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center cursor-pointer border-none"
               >
@@ -516,6 +513,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
           { id: 'routine', label: 'Routines', icon: '🧸' }
         ].map(tab => (
           <button
+            type="button"
             key={tab.id}
             onClick={() => setFilterCategory(tab.id)}
             className={`py-2 px-3.5 rounded-xl font-bold text-xs whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer border ${
@@ -538,7 +536,6 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
             const isPRN = reminder.scheduleType === 'prn';
             const dailyTimes = getDailyTimesForReminder(reminder, now);
             const nextDose = getNextUpcomingDose(reminder, now);
-            const isExpanded = !!expandedCards[reminder.id];
 
             // If PRN, render the rich PRNSafetyCard with full live countdown & dose logger
             if (isPRN) {
@@ -547,24 +544,28 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
                   <PRNSafetyCard
                     reminder={reminder}
                     onLogDose={handleLogPRNDose}
-                    onDeleteLog={handleDeletePRNLog}
+                    onDeleteLog={userRole === 'admin' ? handleDeletePRNLog : undefined}
                   />
                   {/* Floating Action Controls */}
                   <div className="absolute top-4 right-4 flex items-center gap-1.5">
                     <button
+                      type="button"
                       onClick={() => handleOpenEdit(reminder)}
                       className="p-1.5 rounded-lg bg-white/80 hover:bg-white text-gray-500 hover:text-gray-800 shadow-2xs transition-colors cursor-pointer border border-gray-200/50"
                       title="Edit Schedule"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      onClick={() => handleDeleteReminder(reminder.id)}
-                      className="p-1.5 rounded-lg bg-white/80 hover:bg-primary/10 text-gray-400 hover:text-primary shadow-2xs transition-colors cursor-pointer border border-gray-200/50"
-                      title="Delete Schedule"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {userRole === 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReminder(reminder.id)}
+                        className="p-1.5 rounded-lg bg-white/80 hover:bg-primary/10 text-gray-400 hover:text-primary shadow-2xs transition-colors cursor-pointer border border-gray-200/50"
+                        title="Delete Schedule"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -670,7 +671,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
                       </span>
                       {dailyTimes.map((t, idx) => (
                         <span
-                          key={idx}
+                          key={`${reminder.id}-${t}-${idx}`}
                           className="px-2 py-0.5 rounded-lg bg-gray-100 text-gray-700 font-mono text-[11px] font-semibold"
                         >
                           {t}
@@ -689,6 +690,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
                       </button>
 
                       <button
+                        type="button"
                         onClick={() => handleOpenEdit(reminder)}
                         className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500 hover:text-gray-800 transition-colors cursor-pointer border-none"
                         title="Edit Schedule"
@@ -696,13 +698,16 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
 
-                      <button
-                        onClick={() => handleDeleteReminder(reminder.id)}
-                        className="p-1.5 rounded-lg hover:bg-primary/10 text-gray-400 hover:text-primary transition-colors cursor-pointer border-none"
-                        title="Delete Schedule"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {userRole === 'admin' && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteReminder(reminder.id)}
+                          className="p-1.5 rounded-lg hover:bg-primary/10 text-gray-400 hover:text-primary transition-colors cursor-pointer border-none"
+                          title="Delete Schedule"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -721,6 +726,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
               Create flexible interval cycles, multiple daily alert times, or PRN safety countdowns.
             </p>
             <button
+              type="button"
               onClick={handleOpenAdd}
               className="py-2.5 px-5 rounded-full bg-primary text-white font-bold text-xs uppercase tracking-wider shadow-md shadow-primary/20 cursor-pointer border-none"
             >

@@ -1,4 +1,12 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+
+const MOOD_LABELS: Record<string, string> = {
+  '🤩': 'Super Happy',
+  '😊': 'Happy',
+  '😐': 'Neutral',
+  '😢': 'Sad',
+  '😴': 'Sleepy',
+};
 
 export const MoodTracker = () => {
   const [mood, setMood] = useState('😊');
@@ -9,8 +17,9 @@ export const MoodTracker = () => {
       <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Mood Tracker</p>
       <div className="flex gap-3">
         {moods.map(m => (
-          <button 
-            key={m} 
+          <button
+            key={m}
+            type="button"
             onClick={() => setMood(m)}
             className={`text-2xl transition-all ${mood === m ? 'scale-125 drop-shadow-md' : 'opacity-30 grayscale hover:opacity-50'}`}
           >
@@ -20,7 +29,7 @@ export const MoodTracker = () => {
         
     </div>
       <p className="text-[10px] font-bold text-primary uppercase tracking-widest">
-        {mood === '🤩' ? 'Super Happy' : mood === '😊' ? 'Happy' : mood === '😐' ? 'Neutral' : mood === '😢' ? 'Sad' : 'Sleepy'}
+        {MOOD_LABELS[mood] ?? 'Sleepy'}
       </p>
       
     </div>

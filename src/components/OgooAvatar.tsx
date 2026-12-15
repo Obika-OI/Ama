@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { OGOO_AVATAR_PRIMARY, OGOO_AVATAR_FALLBACK } from '../constants/ogoo';
-import { Heart, Bot } from 'lucide-react';
+import { Bot } from 'lucide-react';
 
 export interface OgooAvatarProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -27,7 +27,6 @@ export const OgooAvatar: React.FC<OgooAvatarProps> = ({
   hasPulse = false,
   isThinking = false,
   showOnlineDot = false,
-  showSparkleBadge = false,
   alt = 'Ogoo Assistant',
   onClick
 }) => {
@@ -44,13 +43,8 @@ export const OgooAvatar: React.FC<OgooAvatarProps> = ({
 
   const dimensionClass = SIZE_MAP[size] || SIZE_MAP.md;
 
-  return (
-    <div 
-      onClick={onClick}
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      className={`relative inline-flex items-center justify-center shrink-0 ${dimensionClass} ${onClick ? 'cursor-pointer hover:scale-105 active:scale-95 transition-transform' : ''} ${className}`}
-    >
+  const content = (
+    <>
       {/* Active Pulse Ring */}
       {hasPulse && (
         <span className="absolute inset-0 rounded-full bg-primary/30 animate-ping" />
@@ -82,6 +76,25 @@ export const OgooAvatar: React.FC<OgooAvatarProps> = ({
       {showOnlineDot && (
         <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-400 border-2 border-white rounded-full shadow-xs" />
       )}
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={alt}
+        className={`relative inline-flex items-center justify-center shrink-0 border-none bg-transparent p-0 ${dimensionClass} cursor-pointer hover:scale-105 active:scale-95 transition-transform ${className}`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div className={`relative inline-flex items-center justify-center shrink-0 ${dimensionClass} ${className}`}>
+      {content}
     </div>
   );
 };

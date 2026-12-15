@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { BabyProfile } from '../types';
-import { Plus, Check, Edit2, Trash2, X, ChevronDown, User } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, ChevronDown, Users } from 'lucide-react';
 import { calculateBabyAge } from '../utils/helpers';
+import { createSecureId } from '../utils/ids';
 
 interface BabyProfileManagerProps {
   babyProfiles: BabyProfile[];
@@ -11,6 +12,7 @@ interface BabyProfileManagerProps {
   onAddBaby: (newBaby: BabyProfile) => void;
   onUpdateBaby: (updatedBaby: BabyProfile) => void;
   onDeleteBaby?: (babyId: string) => void;
+  onOpenVillageSwitcher?: () => void;
   userRole?: 'admin' | 'family' | 'nanny';
   className?: string;
   compact?: boolean;
@@ -25,6 +27,7 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
   onAddBaby,
   onUpdateBaby,
   onDeleteBaby,
+  onOpenVillageSwitcher,
   userRole = 'admin',
   className = '',
   compact = false
@@ -95,7 +98,7 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
 
     if (modalMode === 'add') {
       const newProfile: BabyProfile = {
-        id: `baby-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+        id: createSecureId('baby'),
         name: name.trim(),
         dob,
         age: age.trim() || '6 Months Old',
@@ -124,6 +127,7 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
     <div className={`relative ${className}`}>
       {/* Trigger Button */}
       <button
+        type="button"
         onClick={() => {
           setModalMode('switch');
           setIsOpen(true);
@@ -176,6 +180,7 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setIsOpen(false)}
                   className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center border-none cursor-pointer"
                 >
@@ -198,6 +203,7 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
                           }`}
                         >
                           <button
+                            type="button"
                             onClick={() => {
                               onSelectBaby(baby.id);
                               setIsOpen(false);
@@ -225,6 +231,7 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
                           {userRole === 'admin' && (
                             <div className="flex items-center gap-1 shrink-0">
                               <button
+                                type="button"
                                 onClick={() => handleOpenEdit(baby)}
                                 className="w-8 h-8 rounded-xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-500 hover:text-gray-800 flex items-center justify-center cursor-pointer shadow-2xs"
                                 title="Edit profile"
@@ -233,6 +240,7 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
                               </button>
                               {babyProfiles.length > 1 && onDeleteBaby && (
                                 <button
+                                  type="button"
                                   onClick={() => setConfirmDeleteBaby(baby)}
                                   className="w-8 h-8 rounded-xl bg-white hover:bg-sky-50 border border-gray-200 text-gray-400 hover:text-gray-700 flex items-center justify-center cursor-pointer shadow-2xs"
                                   title="Delete profile"
@@ -277,14 +285,49 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
                     </div>
                   )}
 
-                  {userRole === 'admin' && (
-                    <button
-                      onClick={handleOpenAdd}
-                      className="w-full py-3.5 rounded-2xl bg-primary text-white text-xs font-bold uppercase tracking-wider shadow-sm hover:bg-primary/90 flex items-center justify-center gap-2 cursor-pointer border-none transition-all"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Add Sibling / Another Baby</span>
-                    </button>
+                  {userRole === 'admin' ? (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={handleOpenAdd}
+                        className="w-full py-3.5 rounded-2xl bg-primary text-white text-xs font-bold uppercase tracking-wider shadow-sm hover:bg-primary/90 flex items-center justify-center gap-2 cursor-pointer border-none transition-all"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add Sibling / Another Baby</span>
+                      </button>
+                      {onOpenVillageSwitcher && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onOpenVillageSwitcher();
+                          }}
+                          className="w-full py-2.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer border border-emerald-200 transition-all"
+                        >
+                          <Users className="w-4 h-4" />
+                          <span>Switch Child Hub or Join Another Village</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    onOpenVillageSwitcher && (
+                      <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+                        <p className="text-[11px] font-bold text-emerald-950">
+                          Need to add your own child or care for another baby?
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onOpenVillageSwitcher();
+                          }}
+                          className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer border-none transition-all"
+                        >
+                          <Users className="w-4 h-4" />
+                          <span>Add Own Child or Join Village Link</span>
+                        </button>
+                      </div>
+                    )
                   )}
                 </div>
               )}
@@ -299,9 +342,9 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
 
                   {/* Avatar Picker */}
                   <div>
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">
+                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">
                       Choose Avatar
-                    </label>
+                    </p>
                     <div className="flex gap-2 overflow-x-auto pb-1">
                       {EMOJI_AVATARS.map(emoji => (
                         <button
@@ -364,9 +407,9 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
 
                   {/* Gender */}
                   <div>
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                       Gender (Optional)
-                    </label>
+                    </p>
                     <div className="grid grid-cols-3 gap-2">
                       {[
                         { val: 'boy', label: 'Boy 👦' },

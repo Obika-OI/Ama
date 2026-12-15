@@ -1,41 +1,27 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  Heart, 
   ChevronLeft, 
-  ChevronRight, 
   Utensils, 
   Activity, 
   ShieldCheck,
-  CheckCircle2,
-  Calendar,
   Clock,
-  ExternalLink,
-  Info,
   Droplet,
   Brain,
   Zap,
   AlertTriangle,
-  Stethoscope,
-  Smile,
-  ShieldAlert,
-  HelpCircle,
   Wind,
-  PhoneCall,
   Moon,
-  Loader2,
   Play,
   Pause,
-  RotateCcw,
   Plus,
-  Soup,
-  Coffee,
-  Sparkles
+  Soup
 } from 'lucide-react';
-import { useSEO } from '../utils/seo';
+import { buildCanonicalUrl, useSEO } from '../utils/seo';
 import { EPDSTool } from './EPDSTool';
 import { db } from '../firebase';
 import { collection, doc, setDoc, query, where, onSnapshot } from 'firebase/firestore';
+import { apiFetch } from '../utils/apiClient';
 
 interface MotherCareScreenProps {
   onBack: () => void;
@@ -443,17 +429,32 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
   const [isSavingNourishment, setIsSavingNourishment] = useState(false);
   const [nourishmentSuccessMsg, setNourishmentSuccessMsg] = useState('');
   const [firestoreOmugwoLogs, setFirestoreOmugwoLogs] = useState<any[]>([]);
+  const [expressOmugwoLogs, setExpressOmugwoLogs] = useState<any[]>([]);
+
+  React.useEffect(() => {
+    let mounted = true;
+    void apiFetch('/api/omugwo/state')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!mounted || !data || !Array.isArray(data.nourishmentLogs)) return;
+        setExpressOmugwoLogs(data.nourishmentLogs);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!currentUser?.uid) return;
-    const q = query(collection(db, 'omugwo_logs'), where('userId', '==', currentUser.uid));
+    const q = query(collection(db, 'users', currentUser.uid, 'omugwo_logs'), where('userId', '==', currentUser.uid));
     const unsub = onSnapshot(
       q,
       (snapshot) => {
         const docs: any[] = [];
         snapshot.forEach((d) => docs.push({ id: d.id, ...d.data() }));
-        docs.sort((a, b) => new Date(b.loggedAt).getTime() - new Date(a.loggedAt).getTime());
-        setFirestoreOmugwoLogs(docs);
+        const sortedDocs = [...docs].sort((a, b) => new Date(b.loggedAt).getTime() - new Date(a.loggedAt).getTime());
+        setFirestoreOmugwoLogs(sortedDocs);
       },
       (err) => console.warn('Firestore omugwo_logs sync error:', err)
     );
@@ -462,12 +463,13 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
 
   const combinedOmugwoLogs = React.useMemo(() => {
     const map = new Map<string, any>();
+    expressOmugwoLogs.forEach(l => map.set(l.id, l));
     (omugwoLogs || []).forEach(l => map.set(l.id, l));
     firestoreOmugwoLogs.forEach(l => map.set(l.id, l));
     return Array.from(map.values()).sort(
       (a, b) => new Date(b.loggedAt).getTime() - new Date(a.loggedAt).getTime()
     );
-  }, [omugwoLogs, firestoreOmugwoLogs]);
+  }, [expressOmugwoLogs, omugwoLogs, firestoreOmugwoLogs]);
 
   const remainingRemTime = React.useMemo(() => {
     if (!remSleepEndTime) return null;
@@ -505,14 +507,29 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
       notes: nourishmentNotes.trim()
     };
 
-    // Save to Firestore omugwo_logs collection for the user
+    // Save to Firestore /users/{uid}/omugwo_logs collection for the user
     if (currentUser?.uid) {
       try {
-        await setDoc(doc(db, 'omugwo_logs', newLogId), newLog);
+        await setDoc(doc(db, 'users', currentUser.uid, 'omugwo_logs', newLogId), newLog);
       } catch (err) {
         console.warn('Failed to save to Firestore omugwo_logs collection:', err);
       }
     }
+
+    // Dual-write to Express omugwo nourishment backup store
+    setExpressOmugwoLogs((prev) => [newLog, ...prev.filter((l) => l.id !== newLogId)]);
+    void apiFetch('/api/omugwo/nourishment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: newLogId,
+        mode: 'log',
+        title: newLog.title,
+        category: newLog.category,
+        benefits: newLog.benefits,
+        notes: newLog.notes,
+      }),
+    }).catch(() => {});
 
     if (onAddOmugwoLog) {
       onAddOmugwoLog(newLog);
@@ -532,7 +549,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
   useSEO({
     title: 'Mother Postpartum Care & Fourth Trimester Recovery | Ama Baby',
     description: 'Evidence-based maternal recovery guides, postpartum wound and pelvic floor healing, maternal wellness nutrition, and postpartum mental health resources.',
-    canonicalUrl: 'https://amababycare.com/#mother-care'
+    canonicalUrl: buildCanonicalUrl('/mother-care')
   });
 
   const selectedRecipe = GLOBAL_WELLNESS_RECIPES.find(r => r.id === selectedRecipeId);
@@ -588,10 +605,11 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-background pb-24 text-left font-sans text-gray-800">
+    <div className="min-h-screen bg-background pb-32 text-left font-sans text-gray-800">
       {/* Top Bar */}
       <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-white/60 px-4 py-4 sm:px-8 flex items-center justify-between shadow-xs">
         <button
+          type="button"
           onClick={onBack}
           className="flex items-center gap-2 text-gray-700 hover:text-primary font-bold text-xs uppercase tracking-wider bg-transparent border-none cursor-pointer transition-colors"
         >
@@ -608,23 +626,6 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
       </header>
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-        
-        {/* Hero Card */}
-        <section className="bg-card p-6 sm:p-10 rounded-[40px] border border-white shadow-xl shadow-card/20 text-gray-800 relative overflow-hidden">
-          <div className="relative z-10 space-y-4 max-w-xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/80 backdrop-blur-md rounded-full text-[10px] font-black uppercase tracking-wider text-primary border border-white">
-              <Heart className="w-3.5 h-3.5 text-primary" />
-              <span>Evidence-Based Fourth Trimester Recovery</span>
-            </div>
-            <h2 className="text-3xl sm:text-4xl font-serif font-black text-gray-900">
-              Nurturing You, {parentName}.
-            </h2>
-            <p className="text-sm sm:text-base text-gray-700 leading-relaxed font-medium">
-              Maternal healing is a vital biological journey. This dedicated suite provides health-focused guidance on restorative recovery, lochia milestones, pelvic floor restoration, wellness nutrition, and emotional wellness.
-            </p>
-          </div>
-          <div className="absolute top-0 right-0 w-64 h-64 bg-white/30 rounded-full -mr-28 -mt-28 blur-3xl pointer-events-none" />
-        </section>
 
         {/* Wellness Warning Banner */}
         <div className="bg-white/95 backdrop-blur-xs p-5 sm:p-6 rounded-[32px] border border-sky-200 shadow-xl shadow-card/10 space-y-3">
@@ -635,11 +636,11 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
             </h3>
           </div>
           <p className="text-xs text-gray-600 leading-relaxed">
-            The fourth trimester brings major physical changes. Reach out for prompt medical evaluation if you experience any of the following:
+            Seek prompt medical evaluation if you notice any of the following:
           </p>
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-gray-700 list-none p-0 m-0">
-            {redFlags.map((flag, idx) => (
-              <li key={idx} className="flex items-start gap-2 bg-sky-50/60 p-2.5 rounded-2xl border border-sky-100">
+            {redFlags.map((flag) => (
+              <li key={flag} className="flex items-start gap-2 bg-sky-50/60 p-2.5 rounded-2xl border border-sky-100">
                 <span className="text-sky-600 font-bold shrink-0">•</span>
                 <span className="leading-snug">{flag}</span>
               </li>
@@ -655,19 +656,14 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                 🌙
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-primary/10 text-primary">
-                    Maternal Rest Recovery
-                  </span>
-                  {remainingRemTime && (
-                    <span className="text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 animate-pulse">
-                      Rest Window Active
-                    </span>
-                  )}
-                </div>
-                <h3 className="text-lg sm:text-xl font-serif font-black text-gray-900 mt-0.5">
-                  Mom's 4-Hour Consolidated REM Sleep Window
+                <h3 className="text-lg sm:text-xl font-serif font-black text-gray-900">
+                  4-Hour Consolidated Rest Window
                 </h3>
+                {remainingRemTime && (
+                  <span className="text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 inline-block mt-1">
+                    Rest Window Active ({remainingRemTime})
+                  </span>
+                )}
               </div>
             </div>
 
@@ -683,7 +679,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
               {remainingRemTime ? (
                 <>
                   <Moon className="w-4 h-4" />
-                  <span>End Sleep Window / Wake Up</span>
+                  <span>End Sleep Window</span>
                 </>
               ) : (
                 <>
@@ -694,20 +690,15 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
             </button>
           </div>
 
-          <div className="space-y-2 text-xs text-gray-600 leading-relaxed font-medium">
-            <p>
-              Getting a consolidated 4-hour block of uninterrupted rest helps lower fatigue, supports physical recovery, and nurtures emotional balance during the fourth trimester.
-            </p>
-            <div className="p-3 bg-sky-50/70 rounded-2xl border border-sky-100 flex items-center justify-between flex-wrap gap-2">
-              <span className="text-[11px] font-bold text-sky-950 flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>
-                  {remainingRemTime
-                    ? `🛌 Mom is Resting (${remainingRemTime}) • Dedicated 4-Hour Consolidated Rest Active`
-                    : "Consolidated Rest Ready • Tap to begin Mom's 4-hour recovery window"}
-                </span>
+          <div className="p-3 bg-sky-50/70 rounded-2xl border border-sky-100 flex items-center justify-between flex-wrap gap-2">
+            <span className="text-[11px] font-bold text-sky-950 flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span>
+                {remainingRemTime
+                  ? `🛌 Resting (${remainingRemTime}) • Consolidated 4-Hour Block`
+                  : "Consolidated Rest Ready • Tap to begin Mom's 4-hour recovery window"}
               </span>
-            </div>
+            </span>
           </div>
         </div>
 
@@ -719,27 +710,19 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-sky-100/80 pb-4">
             <div className="flex items-center gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-primary text-white flex items-center justify-center text-xl shrink-0 shadow-md shadow-primary/20">
-                <Wind className="w-6 h-6 animate-pulse" />
+                <Wind className="w-6 h-6" />
               </div>
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                    {activeRoutine.badge}
-                  </span>
-                  <span className="text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800">
-                    {activeRoutine.inhaleSec}-{activeRoutine.holdSec}-{activeRoutine.exhaleSec} Cadence
-                  </span>
-                  {selectedBreathId !== 'calming-478' && (
-                    <button
-                      type="button"
-                      onClick={() => selectBreathingRoutine('calming-478', false)}
-                      className="text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 cursor-pointer"
-                    >
-                      Reset to 4-7-8 Calming
-                    </button>
-                  )}
-                </div>
-                <h3 className="text-lg sm:text-xl font-serif font-black text-gray-900 mt-1">
+                {selectedBreathId !== 'calming-478' && (
+                  <button
+                    type="button"
+                    onClick={() => selectBreathingRoutine('calming-478', false)}
+                    className="text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 cursor-pointer mb-1"
+                  >
+                    Reset to 4-7-8
+                  </button>
+                )}
+                <h3 className="text-lg sm:text-xl font-serif font-black text-gray-900">
                   {activeRoutine.title}
                 </h3>
               </div>
@@ -830,6 +813,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
             { id: 'mobility', label: 'Core & Mobility', icon: <Zap className="w-4 h-4" /> }
           ].map((tab) => (
             <button
+              type="button"
               key={tab.id}
               onClick={() => setActiveSection(tab.id as any)}
               className={`px-5 py-3 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shrink-0 cursor-pointer border ${
@@ -855,8 +839,8 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
               className="space-y-6"
             >
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {healthMilestones.map((item, i) => (
-                  <div key={i} className="bg-white/90 backdrop-blur-xs p-6 rounded-[32px] border border-white shadow-xl shadow-card/10 space-y-3">
+                {healthMilestones.map((item) => (
+                  <div key={item.title} className="bg-white/90 backdrop-blur-xs p-6 rounded-[32px] border border-white shadow-xl shadow-card/10 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="w-10 h-10 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
                         {item.icon}
@@ -935,6 +919,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                     </p>
                   </div>
                   <button
+                    type="button"
                     onClick={() => {
                       setNourishmentTitle('Ji Mmiri Oku (Postpartum Yam Pepper Soup)');
                       setNourishmentCategory('Healing Soup');
@@ -979,6 +964,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                   {GLOBAL_WELLNESS_RECIPES.map((recipe) => (
                     <button
+                      type="button"
                       key={recipe.id}
                       onClick={() => setSelectedRecipeId(recipe.id)}
                       className="p-5 rounded-2xl border border-white bg-white hover:bg-card/30 hover:border-primary/30 text-left transition-all group cursor-pointer shadow-xs flex flex-col justify-between gap-3"
@@ -1043,8 +1029,8 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {mentalHealthAssessments.map((card, i) => (
-                    <div key={i} className="p-5 rounded-2xl bg-card/40 border border-white space-y-2">
+                  {mentalHealthAssessments.map((card) => (
+                    <div key={card.title} className="p-5 rounded-2xl bg-card/40 border border-white space-y-2">
                       <h4 className="font-serif font-black text-gray-900 text-sm">{card.title}</h4>
                       <p className="text-xs text-gray-600 leading-relaxed">{card.desc}</p>
                     </div>
@@ -1143,6 +1129,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                 className="bg-white rounded-[40px] p-6 sm:p-10 max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl relative border border-white text-left"
               >
                 <button 
+                  type="button"
                   onClick={() => setSelectedRecipeId(null)}
                   className="absolute top-6 right-6 w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-600 hover:bg-gray-200 cursor-pointer border-none transition-all"
                 >
@@ -1167,8 +1154,8 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                       {selectedRecipe.healthBenefit}
                     </p>
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      {selectedRecipe.keyNutrients.map((nut, i) => (
-                        <span key={i} className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-white text-gray-700 shadow-2xs">
+                      {selectedRecipe.keyNutrients.map((nut) => (
+                        <span key={nut} className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-white text-gray-700 shadow-2xs">
                           ✓ {nut}
                         </span>
                       ))}
@@ -1181,8 +1168,8 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                         <Utensils className="w-3.5 h-3.5 text-primary" /> Key Ingredients
                       </h4>
                       <ul className="space-y-1.5 list-none p-0 m-0">
-                        {selectedRecipe.ingredients.map((ing, i) => (
-                          <li key={i} className="text-xs text-gray-700 flex items-start gap-2">
+                        {selectedRecipe.ingredients.map((ing) => (
+                          <li key={ing} className="text-xs text-gray-700 flex items-start gap-2">
                             <span className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0" />
                             <span>{ing}</span>
                           </li>
@@ -1196,7 +1183,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                       </h4>
                       <ol className="space-y-2 p-0 m-0 list-none">
                         {selectedRecipe.instructions.map((inst, i) => (
-                          <li key={i} className="text-xs text-gray-700 leading-relaxed flex items-start gap-2">
+                          <li key={`${selectedRecipe.id}-step-${i + 1}`} className="text-xs text-gray-700 leading-relaxed flex items-start gap-2">
                             <span className="font-black text-primary shrink-0">{i+1}.</span>
                             <span>{inst}</span>
                           </li>
@@ -1211,6 +1198,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                     </span>
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={() => {
                           setNourishmentTitle(selectedRecipe.title);
                           setNourishmentCategory(selectedRecipe.category);
@@ -1224,6 +1212,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                         <span>Log to Records</span>
                       </button>
                       <button 
+                        type="button"
                         onClick={() => setSelectedRecipeId(null)}
                         className="bg-primary text-white px-6 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider hover:bg-primary/90 transition-colors cursor-pointer border-none shadow-sm"
                       >
@@ -1257,6 +1246,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                     </h3>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setIsLogNourishmentModalOpen(false)}
                     className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600 border-none cursor-pointer"
                   >

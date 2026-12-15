@@ -1,109 +1,7 @@
 import { jsPDF } from 'jspdf';
+import type { DisputePdfData } from '../types';
 
-export interface DisputePdfData {
-  orderCode: string;
-  orderId: string;
-  itemTitle: string;
-  category: string;
-  itemKind: 'service' | 'goods';
-  handoverType?: 'in_person' | 'shipping';
-  agreedAmount: number;
-  currency: string;
-  isInternational: boolean;
-  orderCreatedAt: string;
-  status: string;
-
-  // Provider Details
-  sellerName: string;
-  sellerPhone: string;
-  sellerEmail: string;
-  sellerDeviceId: string;
-  sellerKycVerified: boolean;
-  sellerProviderLevel?: number;
-
-  // Consumer Details
-  buyerName: string;
-  buyerPhone: string;
-  buyerEmail: string;
-  buyerDeviceId: string;
-  buyerKycVerified: boolean;
-
-  // Locked Payment Details
-  lockedPaymentMethod: {
-    type: 'local_bank' | 'global_app';
-    bankName?: string;
-    accountNumber?: string;
-    accountName?: string;
-    appName?: string;
-    handleOrEmail?: string;
-    payUrl?: string;
-    legalName?: string;
-    country?: string;
-  };
-
-  // Payment Proof
-  paymentProof?: {
-    method?: string;
-    amountPaid?: number;
-    currency?: string;
-    paidTimestamp?: string;
-    transactionId?: string;
-    receiptProofUrl?: string;
-    screenshotUrl?: string;
-    notes?: string;
-    submittedAt?: string;
-  };
-
-  // Review & Denial
-  reviewDeadline?: string;
-  confirmedAt?: string;
-  deniedAt?: string;
-  denialReason?: string;
-  denialStatementUrl?: string;
-
-  // Shipping & Dispatch Proof
-  shippingProof?: {
-    courierName: string;
-    waybillNumber: string;
-    receiptDocUrl?: string;
-    packagePhotoUrl?: string;
-    shippedAt: string;
-    notes?: string;
-  };
-  dispatchDeadline?: string;
-  shippedAt?: string;
-  deliveryEta?: string;
-
-  // Non-Delivery Dispute & Provider Grace Window
-  deliveryDisputedAt?: string;
-  deliveryDisputeEvidence?: {
-    reason: string;
-    evidenceUrl?: string;
-    notes?: string;
-    filedAt: string;
-  };
-  providerGraceDeadline?: string;
-  providerDeliveryResponse?: {
-    responseType: string;
-    proofUrl?: string;
-    notes?: string;
-    respondedAt: string;
-  };
-  courierDeliveredAt?: string;
-  autoCompleteDeadline?: string;
-  completedAt?: string;
-  isProviderFrozen?: boolean;
-  isConsumerStrikeApplied?: boolean;
-  providerProtectionAwarded?: boolean;
-
-  // Chat Transcript
-  chatTranscript?: Array<{
-    senderName: string;
-    senderRole: string;
-    text: string;
-    timestamp: string;
-  }>;
-}
+export type { DisputePdfData } from '../types';
 
 export function generateDisputeEvidencePdf(data: DisputePdfData): void {
   const doc = new jsPDF({
@@ -157,7 +55,7 @@ export function generateDisputeEvidencePdf(data: DisputePdfData): void {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.text(`Order Reference Code: ${data.orderCode}`, margin + 4, y + 6);
-  doc.text(`Current Status: ${data.status.replace(/_/g, ' ').toUpperCase()}`, margin + 4, y + 12);
+  doc.text(`Current Status: ${data.status.replaceAll('_', ' ').toUpperCase()}`, margin + 4, y + 12);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -410,8 +308,17 @@ export function generateDisputeEvidencePdf(data: DisputePdfData): void {
   const isDisputed = data.status.toLowerCase().includes('disputed') || Boolean(data.deliveryDisputedAt);
   const isCompleted = data.status.toLowerCase().includes('completed') || Boolean(data.completedAt);
 
-  doc.setFillColor(isDisputed ? 254 : isCompleted ? 240 : 248, isDisputed ? 242 : isCompleted ? 253 : 250, isDisputed ? 242 : isCompleted ? 244 : 252);
-  doc.setDrawColor(isDisputed ? 239 : isCompleted ? 34 : 203, isDisputed ? 68 : isCompleted ? 197 : 213, isDisputed ? 68 : isCompleted ? 94 : 225);
+  let fillRgb: [number, number, number] = [248, 250, 252];
+  let drawRgb: [number, number, number] = [203, 213, 225];
+  if (isDisputed) {
+    fillRgb = [254, 242, 242];
+    drawRgb = [239, 68, 68];
+  } else if (isCompleted) {
+    fillRgb = [240, 253, 244];
+    drawRgb = [34, 197, 94];
+  }
+  doc.setFillColor(...fillRgb);
+  doc.setDrawColor(...drawRgb);
   doc.roundedRect(margin, y, pageWidth - margin * 2, 28, 2, 2, 'FD');
 
   doc.setFont('helvetica', 'bold');

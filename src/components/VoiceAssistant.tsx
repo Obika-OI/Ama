@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Mic, MicOff, Loader2, ShieldCheck, Send, X, Utensils, Moon, 
-  CheckCircle2, Volume2, VolumeX, Crown, AlertCircle, Camera, 
-  Image as ImageIcon, Globe, ExternalLink, RefreshCw, Zap, 
-  ChevronRight, Compass, Heart, Paperclip, FileText, Video, UserPlus
+import {
+  Mic, MicOff, Loader2, ShieldCheck, Send, X, Utensils, Moon,
+  CheckCircle2, Volume2, VolumeX, Crown, ExternalLink, RefreshCw, Zap,
+  ChevronRight, Compass, Paperclip, FileText, Video, UserPlus, Globe
 } from 'lucide-react';
 import { OgooAvatar } from './OgooAvatar';
 import ReactMarkdown from 'react-markdown';
+import { apiFetch } from '../utils/apiClient';
+import { safeExternalUrl } from '../utils/helpers';
 
 interface VoiceAssistantProps {
   babyName?: string;
@@ -38,6 +39,7 @@ interface VoiceAssistantProps {
   userRole?: string;
   onNavigate?: (screen: string) => void;
   onOpenAuthModal?: () => void;
+  hasBottomNav?: boolean;
 }
 
 interface ReferenceItem {
@@ -128,7 +130,7 @@ const DEFAULT_PAGE_PRESET: PageAwarenessPreset = {
       : authStatus !== 'signed_in'
       ? `Hi! I am Ogoo, your proactive infant care assistant helping with ${babyName}. I can answer questions from anywhere in the app, help you register a permanent personal account, or log meals, naps, and diapers!`
       : `Hi! I am Ogoo, your proactive infant care assistant constantly learning from ${babyName}'s routine. Speak, type, or attach a photo, video, or document anytime!`,
-  chips: (babyName, babyAge) => [
+  chips: (_babyName, babyAge) => [
     `What can I do on this page?`,
     `Safe foods for ${babyAge}`,
     `Log a 4 oz feeding`,
@@ -273,7 +275,6 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
   lastFeedStr = 'No feed logged today',
   lastSleepStr = 'No sleep logged today',
   lastDiaperStr = 'No diaper logged today',
-  isPremium = false,
   onOpenSubscriptionModal,
   onLogMeal,
   onStartTimer,
@@ -294,7 +295,8 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
   parentName = 'Parent',
   userRole = 'admin',
   onNavigate,
-  onOpenAuthModal
+  onOpenAuthModal,
+  hasBottomNav = false
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [inputText, setInputText] = useState('');
@@ -304,11 +306,9 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
   const [talkBackEnabled, setTalkBackEnabled] = useState(true);
   const [backgroundWakeEnabled, setBackgroundWakeEnabled] = useState(true);
   const [isWakeListening, setIsWakeListening] = useState(false);
-  const [researchMode, setResearchMode] = useState(false);
+  const [researchMode] = useState(false);
   const [selectedAttachment, setSelectedAttachment] = useState<AttachedMedia | null>(null);
-  // Legacy alias for compatibility
   const selectedImage = selectedAttachment ? { data: selectedAttachment.data, mimeType: selectedAttachment.mimeType, preview: selectedAttachment.previewUrl || '' } : null;
-  const setSelectedImage = (val: any) => setSelectedAttachment(val ? { data: val.data, mimeType: val.mimeType, name: 'photo.jpg', type: 'image', previewUrl: val.preview || val.data } : null);
 
   const [showProactivePanel, setShowProactivePanel] = useState(true);
   const [proactiveInsights, setProactiveInsights] = useState<ProactiveCard[]>([]);
@@ -357,7 +357,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
   const loadProactiveInsights = async () => {
     setIsLoadingInsights(true);
     try {
-      const res = await fetch('/api/ai/ogoo-proactive-insights', {
+      const res = await apiFetch('/api/ai/ogoo-proactive-insights', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -397,7 +397,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
 
     // 1. Check for Nigerian English voices (en-NG, en_NG, pcm-NG)
     const ngVoices = voices.filter(v => {
-      const lang = (v.lang || '').toLowerCase().replace(/_/g, '-');
+      const lang = (v.lang || '').toLowerCase().replaceAll('_', '-');
       return lang === 'en-ng' || lang.startsWith('en-ng') || lang.startsWith('pcm');
     });
 
@@ -426,7 +426,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
 
     // 2. Check for African regional English female voices (en-GH, en-ZA, en-KE)
     const africanFemale = voices.find(v => {
-      const lang = (v.lang || '').toLowerCase().replace(/_/g, '-');
+      const lang = (v.lang || '').toLowerCase().replaceAll('_', '-');
       const name = v.name.toLowerCase();
       const isAfrican = lang.includes('en-gh') || lang.includes('en-za') || lang.includes('en-ke') || lang.includes('en-ng');
       const isFemale = name.includes('female') || name.includes('woman') || name.includes('ayanda') || name.includes('leah');
@@ -451,16 +451,16 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
         window.speechSynthesis.cancel();
         // Replace Ogoo with Augur for accurate phonetic pronunciation by speech engines
         const phoneticText = textToSpeak
-          .replace(/\bOgoo\b/gi, 'Augur')
-          .replace(/\bOgoo's\b/gi, "Augur's");
+          .replaceAll(/\bOgoo\b/gi, 'Augur')
+          .replaceAll(/\bOgoo's\b/gi, "Augur's");
 
         // Clean markdown, urls, em-dashes, and emojis so speech synthesizer sounds natural
         const cleanText = phoneticText
-          .replace(/https?:\/\/\S+/gi, '')
-          .replace(/\*\*?/g, '')
-          .replace(/:|-/g, ' ')
-          .replace(/[\#\-\*\_]/g, '')
-          .replace(/[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]/g, '')
+          .replaceAll(/https?:\/\/\S+/gi, '')
+          .replaceAll(/\*\*?/g, '')
+          .replaceAll(/[:-]/g, ' ')
+          .replaceAll(/[#\-*_]/g, '')
+          .replaceAll(/[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]/g, '')
           .trim();
 
         if (cleanText) {
@@ -541,7 +541,9 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
         isStoppingWakeRef.current = true;
         try {
           wakeWordRecRef.current.abort();
-        } catch (e) {}
+        } catch (e) {
+          console.warn('Speech wake abort warning:', e);
+        }
         wakeWordRecRef.current = null;
         setIsWakeListening(false);
       }
@@ -581,12 +583,20 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
             ) {
               setIsOpen(true);
               speakText(`I am right here! How can I help with ${babyName}?`);
-              const match = transcript.match(/(?:hey|hi|ok)\s+(?:ogoo|augur|auger|ama|emma)\s*(.*)/i);
-              if (match && match[1] && match[1].trim().length > 3) {
-                const command = match[1].trim();
-                setTimeout(() => {
-                  handleSendUserMessage(command);
-                }, 500);
+              const wakePrefixes = [
+                'hey ogoo', 'hey augur', 'hey auger', 'hey ama', 'hey emma',
+                'hi ogoo', 'hi augur', 'hi auger', 'hi ama', 'hi emma',
+                'ok ogoo', 'ok augur', 'ok auger', 'ok ama', 'ok emma'
+              ];
+              const matchedPrefix = wakePrefixes.find((p) => transcript.includes(p));
+              if (matchedPrefix) {
+                const idx = transcript.indexOf(matchedPrefix);
+                const command = transcript.slice(idx + matchedPrefix.length).trim();
+                if (command.length > 3) {
+                  setTimeout(() => {
+                    handleSendUserMessage(command);
+                  }, 500);
+                }
               }
               break;
             }
@@ -606,7 +616,9 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
               if (!isUnmounted && !isStoppingWakeRef.current && backgroundWakeEnabled) {
                 try {
                   wakeRec.start();
-                } catch (e) {}
+                } catch (e) {
+                  console.warn('Speech wake restart warning:', e);
+                }
               }
             }, 1000);
           } else {
@@ -629,7 +641,9 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
       if (wakeWordRecRef.current) {
         try {
           wakeWordRecRef.current.abort();
-        } catch (e) {}
+        } catch (e) {
+          console.warn('Speech wake cleanup warning:', e);
+        }
         wakeWordRecRef.current = null;
       }
     };
@@ -813,29 +827,12 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
     setInputText('');
     setSelectedAttachment(null);
 
-    // Check direct manual logging intent
     const lower = (text || '').toLowerCase();
-    const isDirectLoggingIntent =
-      lower.includes("log ") ||
-      lower.includes("save ") ||
-      lower.includes("record ") ||
-      lower.includes("start ") ||
-      lower.includes("timer") ||
-      lower.includes("changed diaper") ||
-      lower.includes("poop") ||
-      lower.includes("pee") ||
-      lower.includes("nap") ||
-      lower.includes("slept") ||
-      lower.includes("asleep") ||
-      lower.includes("drank") ||
-      lower.includes(" oz") ||
-      lower.includes(" ml") ||
-      lower.includes("fed ");
 
     setIsProcessing(true);
 
     try {
-      const response = await fetch('/api/ai/genai-assistant', {
+      const response = await apiFetch('/api/ai/genai-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -950,7 +947,11 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
         }}
         whileHover={{ scale: 1.06 }}
         whileTap={{ scale: 0.94 }}
-        className="fixed bottom-24 right-4 sm:bottom-8 sm:right-8 z-[45] bg-gradient-to-tr from-primary to-accent text-white p-2.5 sm:p-3 rounded-full shadow-2xl flex items-center gap-2.5 border-2 border-white/80 backdrop-blur-md cursor-pointer group hover:shadow-primary/30"
+        className={`fixed ${
+          hasBottomNav
+            ? 'bottom-24 right-4 sm:bottom-24 sm:right-6 xl:bottom-8 xl:right-8'
+            : 'bottom-6 right-4 sm:bottom-8 sm:right-8'
+        } z-[45] bg-gradient-to-tr from-primary to-accent text-white p-2.5 sm:p-3 rounded-full shadow-2xl flex items-center gap-2.5 border-2 border-white/80 backdrop-blur-md cursor-pointer group hover:shadow-primary/30`}
         title={`Ask Ogoo AI (${resolvedPageTitle})`}
       >
         <OgooAvatar 
@@ -1011,6 +1012,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                 <div className="flex items-center gap-1.5">
                   {/* Talk-Back Voice Guidance Toggle */}
                   <button
+                    type="button"
                     onClick={() => {
                       const nextState = !talkBackEnabled;
                       setTalkBackEnabled(nextState);
@@ -1030,6 +1032,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
 
                   {/* Wake Word Toggle */}
                   <button
+                    type="button"
                     onClick={() => {
                       const nextState = !backgroundWakeEnabled;
                       setBackgroundWakeEnabled(nextState);
@@ -1051,6 +1054,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
 
                   {/* Close Dialog */}
                   <button
+                    type="button"
                     onClick={() => {
                       if ('speechSynthesis' in window) {
                         window.speechSynthesis.cancel();
@@ -1094,6 +1098,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                   </span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowProactivePanel(prev => !prev)}
                   className="shrink-0 text-[10px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer border-none bg-transparent ml-1"
                 >
@@ -1117,6 +1122,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                         Proactive Page & Care Guidance
                       </span>
                       <button
+                        type="button"
                         onClick={loadProactiveInsights}
                         disabled={isLoadingInsights}
                         className="text-[10px] text-primary hover:text-accent font-semibold flex items-center gap-0.5 cursor-pointer bg-transparent border-none"
@@ -1142,6 +1148,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                             <p className="text-[10px] text-gray-600 line-clamp-2 leading-relaxed">{card.description}</p>
                           </div>
                           <button
+                            type="button"
                             onClick={() => handleProactiveCardClick(card)}
                             className="mt-2 w-full py-1 px-2 bg-primary hover:bg-accent text-white rounded-xl text-[10px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer border-none shadow-2xs"
                           >
@@ -1268,20 +1275,24 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                             <span>Reference Sources:</span>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
-                            {msg.references.map((ref, i) => (
-                              <a
-                                key={i}
-                                href={ref.uri}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2 py-1 bg-white hover:bg-sky-100/70 border border-primary/20 rounded-lg text-[10px] text-gray-700 font-medium transition-colors no-underline shadow-2xs group"
-                                title={ref.uri}
-                              >
-                                <span className="font-bold text-primary">{ref.domain}</span>
-                                <span className="text-gray-500 truncate max-w-[120px]">{ref.title}</span>
-                                <ExternalLink className="w-2.5 h-2.5 text-gray-400 group-hover:text-primary" />
-                              </a>
-                            ))}
+                            {msg.references.map((ref) => {
+                              const safeUri = safeExternalUrl(ref.uri);
+                              if (!safeUri) return null;
+                              return (
+                                <a
+                                  key={safeUri}
+                                  href={safeUri}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 bg-white hover:bg-sky-100/70 border border-primary/20 rounded-lg text-[10px] text-gray-700 font-medium transition-colors no-underline shadow-2xs group"
+                                  title={safeUri}
+                                >
+                                  <span className="font-bold text-primary">{ref.domain}</span>
+                                  <span className="text-gray-500 truncate max-w-[120px]">{ref.title}</span>
+                                  <ExternalLink className="w-2.5 h-2.5 text-gray-400 group-hover:text-primary" />
+                                </a>
+                              );
+                            })}
                           </div>
                         </div>
                       )}
@@ -1322,9 +1333,10 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                 {(authStatus !== 'signed_in' && !currentPreset.chips(babyName, babyAge).some(c => c.toLowerCase().includes('register'))
                   ? ['How do I register an account?', ...currentPreset.chips(babyName, babyAge)]
                   : currentPreset.chips(babyName, babyAge)
-                ).map((chip, idx) => (
+                ).map((chip) => (
                   <button
-                    key={idx}
+                    key={chip}
+                    type="button"
                     onClick={() => {
                       if (talkBackEnabled) {
                         speakText(`Asking: ${chip}`);
@@ -1363,6 +1375,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setSelectedAttachment(null)}
                     className="p-1 rounded-full hover:bg-primary/20 text-gray-500 cursor-pointer border-none bg-transparent shrink-0"
                     title="Remove Attachment"
@@ -1388,15 +1401,11 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                 className="hidden"
               />
 
-              {/* Disclaimer */}
-              <div className="px-4 py-1.5 bg-gray-50 border-t border-gray-100 text-[9px] text-gray-500 text-center leading-tight">
-                ⚠️ <strong>Disclaimer:</strong> Ogoo is an AI assistant and provides suggestions for informational purposes only. AI can make mistakes and does not diagnose any medical condition. For health concerns, always consult a qualified healthcare provider.
-              </div>
-
               {/* Input Area with Multimodal Upload, Voice, & Send */}
               <div className="p-3 bg-white border-t border-primary/10 flex items-center gap-2">
                 {/* File / Media Upload Button */}
                 <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="w-10 h-10 rounded-2xl bg-primary/10 text-primary hover:bg-primary/20 flex items-center justify-center transition-all cursor-pointer border-none shrink-0"
                   title="Attach Photo, Video, or Document (Stool photo, skin rash, video of cry/cough, growth chart)"
@@ -1406,6 +1415,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
 
                 {/* Voice Mic Toggle */}
                 <button
+                  type="button"
                   id="voice-assistant-mic-toggle-btn"
                   onClick={toggleListening}
                   className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-all cursor-pointer border-none shrink-0 ${
@@ -1433,6 +1443,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
 
                 {/* Send Button */}
                 <button
+                  type="button"
                   id="voice-assistant-send-btn"
                   onClick={() => handleSendUserMessage()}
                   disabled={(!inputText.trim() && !selectedImage) || isProcessing}

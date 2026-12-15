@@ -1,18 +1,15 @@
-import { Reminder, ScheduleType, IntervalSchedule, SpecificTimesSchedule, WeeklySchedule, PRNSchedule, PRNDoseLog } from '../types';
+import { Reminder, PRNSchedule, PRNDoseLog } from '../types';
 
-/**
- * Parses any time string ("08:00 AM", "8:30 PM", "14:00", "09:15") into total minutes from midnight (0..1439).
- */
 export function parseToMinutes(timeStr: string): number {
   if (!timeStr) return 0;
   const clean = timeStr.trim().toUpperCase();
   const isPM = clean.includes('PM');
   const isAM = clean.includes('AM');
 
-  const numbersOnly = clean.replace(/[^\d:]/g, '');
+  const numbersOnly = clean.replaceAll(/[^\d:]/g, '');
   const parts = numbersOnly.split(':');
-  let hours = parseInt(parts[0] || '0', 10);
-  const minutes = parseInt(parts[1] || '0', 10);
+  let hours = Number.parseInt(parts[0] || '0', 10);
+  const minutes = Number.parseInt(parts[1] || '0', 10);
 
   if (isPM && hours < 12) hours += 12;
   if (isAM && hours === 12) hours = 0;
@@ -309,7 +306,9 @@ export function getNextUpcomingDose(
       const targetDate = new Date(now);
       targetDate.setHours(Math.floor(tMin / 60), tMin % 60, 0, 0);
 
-      const label = diffMin === 0 ? 'Due right now' : diffMin < 60 ? `Due in ${diffMin}m` : `Due in ${Math.floor(diffMin / 60)}h ${diffMin % 60}m`;
+      let label = `Due in ${Math.floor(diffMin / 60)}h ${diffMin % 60}m`;
+      if (diffMin === 0) label = 'Due right now';
+      else if (diffMin < 60) label = `Due in ${diffMin}m`;
 
       return {
         timeStr,
@@ -391,7 +390,7 @@ export function getDueRemindersNow(
         triggerTime: currentTimeStr,
         title: `⏰ ${r.title}${dosageText}`,
         body: `Scheduled ${categoryLabel} is due at ${currentTimeStr}. Tap to log dose or snooze.`,
-        tag: `rem_${r.id}_${now.toISOString().split('T')[0]}_${currentMinuteTotal}`
+        tag: `rem_${r.id}_${now.toLocaleDateString('en-CA')}_${currentMinuteTotal}`
       });
     }
   }

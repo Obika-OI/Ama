@@ -324,11 +324,10 @@ export const DEFAULT_VACCINE_SCHEDULE = [
   { id: 'v23', name: 'Typhoid Conjugate Vaccine (TCV)', disease: 'Single dose protection against Typhoid fever', icon: '💊', age: '24 Months', status: 'Unscheduled', date: '', sideEffects: 'None', category: 'Essential Childhood' }
 ];
 
-export const DEFAULT_WHO_CDC_VACCINE_SCHEDULE = DEFAULT_VACCINE_SCHEDULE;
 
 export const calculateVaccineScheduleFromDOB = (dobStr: string, currentSchedule: any[]) => {
   const birthDate = new Date(dobStr);
-  if (isNaN(birthDate.getTime())) return currentSchedule;
+  if (Number.isNaN(birthDate.getTime())) return currentSchedule;
 
   const formatDate = (d: Date) => d.toISOString().split('T')[0];
 

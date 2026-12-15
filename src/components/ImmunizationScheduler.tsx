@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, RotateCcw, CheckCircle2, Calendar } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, Calendar } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { sanitizeVaccineSchedule, calculateVaccineScheduleFromDOB } from '../constants/babyData';
 
@@ -66,6 +66,7 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
         </div>
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setShowDobBox(!showDobBox)}
             className="px-3.5 py-2 rounded-full bg-primary hover:bg-primary/90 text-white text-[10px] font-black uppercase tracking-wider transition-all shadow-md shadow-primary/20 flex items-center gap-1.5 cursor-pointer border-none"
           >
@@ -89,7 +90,7 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
                 <ShieldCheck className="w-4 h-4 text-primary" />
                 <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider">Auto-Schedule All Immunizations</h4>
               </div>
-              <button onClick={() => setShowDobBox(false)} className="text-xs font-bold text-gray-400 border-none bg-transparent cursor-pointer">✕</button>
+              <button type="button" onClick={() => setShowDobBox(false)} className="text-xs font-bold text-gray-400 border-none bg-transparent cursor-pointer">✕</button>
             </div>
             <p className="text-xs text-gray-600 font-medium leading-relaxed">
               Select your baby's Date of Birth to automatically calculate target dates for all 23 childhood immunization milestones.
@@ -155,6 +156,7 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-[10px] font-bold">
             {['All', 'Birth', '6 Weeks', '10 Weeks', '6 Months', '9 Months', '12 Months', '15 Months', '18 Months', '24 Months', 'Completed', 'Scheduled', 'Unscheduled'].map(tab => (
               <button
+                type="button"
                 key={tab}
                 onClick={() => setVacFilterTab(tab)}
                 className={"px-3 py-1.5 rounded-full whitespace-nowrap transition-all border cursor-pointer font-black text-[9px] uppercase tracking-wider " + (vacFilterTab === tab ? "bg-primary text-white border-primary shadow-2xs" : "bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100")}
@@ -199,6 +201,7 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
                   <button
+                    type="button"
                     onClick={() => {
                       const newStatus = v.status === 'Completed' ? 'Scheduled' : 'Completed';
                       const newDate = newStatus === 'Completed' ? new Date().toISOString().split('T')[0] : v.date;
@@ -240,7 +243,7 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
                   <p className="text-xs font-black text-gray-800 uppercase tracking-widest">
                     Update Vaccine Record
                   </p>
-                  <button onClick={() => setEditingVaccine(null)} className="text-xs font-bold text-gray-400 bg-none border-none cursor-pointer">Cancel</button>
+                  <button type="button" onClick={() => setEditingVaccine(null)} className="text-xs font-bold text-gray-400 bg-none border-none cursor-pointer">Cancel</button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -260,7 +263,7 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[8px] font-bold text-gray-400 block mb-1.5 uppercase">Track Side Effects</label>
+                  <p className="text-[8px] font-bold text-gray-400 block mb-1.5 uppercase">Track Side Effects</p>
                   <div className="flex flex-wrap gap-1.5 font-bold">
                     {['Mild Fever', 'Sleepiness', 'Irritation', 'Redness', 'Soreness at site', 'Fussiness', 'None'].map(eff => (
                       <button
@@ -275,7 +278,7 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
                   </div>
                 </div>
 
-                <button onClick={handleSaveVaccine} className="w-full bg-primary text-white py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none hover:bg-primary/95 transition-all">
+                <button type="button" onClick={handleSaveVaccine} className="w-full bg-primary text-white py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none hover:bg-primary/95 transition-all">
                   Save Vaccine Record
                 </button>
               </motion.div>

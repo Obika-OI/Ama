@@ -1,14 +1,30 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Mail, MessageSquare, CheckCircle, HelpCircle, ChevronDown, ChevronUp, Shield, HelpCircle as HelpIcon, CheckCircle2, Clock } from 'lucide-react';
-import { useSEO } from '../utils/seo';
+import { ArrowLeft, Mail, MessageSquare, CheckCircle, ChevronDown, ChevronUp, Clock, Edit3 } from 'lucide-react';
+import { buildCanonicalUrl, useSEO } from '../utils/seo';
+import {
+  getCmsSection,
+  resolveCmsPage,
+  type CmsPageOverride,
+} from '../utils/cms';
 import { UniversalFooter } from './UniversalFooter';
+import { apiFetch } from '../utils/apiClient';
+import { auth, db, doc, setDoc } from '../firebase';
 
 interface ContactScreenProps {
   onBack: () => void;
   onNavigateApp: (screen: string) => void;
+  cmsOverride?: CmsPageOverride;
+  isSuperAdmin?: boolean;
+  onEditPage?: () => void;
 }
 
-export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigateApp }) => {
+export const ContactScreen: React.FC<ContactScreenProps> = ({
+  onBack,
+  onNavigateApp,
+  cmsOverride,
+  isSuperAdmin = false,
+  onEditPage,
+}) => {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -19,6 +35,7 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   useSEO({
@@ -28,8 +45,27 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
     ogType: 'website',
     ogTitle: 'Contact Us & Help Desk | Ama Baby',
     ogDescription: 'Have a question about tracking local recipes, managing allergies, or using our secure offline sandbox? Send our support team a message.',
-    canonicalUrl: `${window.location.origin}${window.location.pathname}#contact`
+    canonicalUrl: buildCanonicalUrl('/contact')
   });
+
+  const resolved = resolveCmsPage('contact', cmsOverride);
+  const channelsOverview = getCmsSection(resolved, 'channels-overview');
+  const channelEmail = getCmsSection(resolved, 'channel-email');
+  const channelResponse = getCmsSection(resolved, 'channel-response');
+  const privacyPromise = getCmsSection(resolved, 'privacy-promise');
+  const formHeader = getCmsSection(resolved, 'form-header');
+  const formConsent = getCmsSection(resolved, 'form-consent');
+  const faqHeader = getCmsSection(resolved, 'faq-header');
+  const faqs = [
+    getCmsSection(resolved, 'faq-1'),
+    getCmsSection(resolved, 'faq-2'),
+    getCmsSection(resolved, 'faq-3'),
+    getCmsSection(resolved, 'faq-4'),
+  ].map((s) => ({ q: s.heading, a: s.body })).filter((f) => f.q || f.a);
+
+  const consentTitleParts = (formConsent.heading || '').split('|').map((s) => s.trim());
+  const receivedTitle = consentTitleParts[0] || 'Message Received';
+  const receivedBody = consentTitleParts[1] || 'Thank you for reaching out. We have logged your request and our support coordinators will get back to you within 24 to 48 hours.';
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -67,17 +103,65 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
     return newErrors;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError('');
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       return;
     }
 
+    const trimmedName = formData.name.trim().slice(0, 80);
+    const trimmedEmail = formData.email.trim().slice(0, 120);
+    const trimmedSubject = formData.subject.trim().slice(0, 160) || 'support';
+    const trimmedMessage = formData.message.trim().slice(0, 4000);
+
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
+    try {
+      const response = await apiFetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: trimmedName,
+          email: trimmedEmail,
+          subject: trimmedSubject,
+          message: trimmedMessage,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      let saved = response.ok;
+
+      // Mirror inquiry to Firestore for signed-in non-admin users when available
+      const user = auth.currentUser;
+      if (user && !user.isAnonymous && !isSuperAdmin) {
+        const now = new Date().toISOString();
+        const rawId = typeof result?.messageRecord?.id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(result.messageRecord.id)
+          ? result.messageRecord.id
+          : `msg_${Date.now()}_${user.uid.slice(0, 8)}`;
+        try {
+          await setDoc(doc(db, 'contact_messages', rawId), {
+            id: rawId,
+            userId: user.uid,
+            name: trimmedName,
+            email: trimmedEmail,
+            subject: trimmedSubject,
+            message: trimmedMessage,
+            status: 'open',
+            createdAt: result?.messageRecord?.createdAt || now,
+            updatedAt: result?.messageRecord?.updatedAt || now,
+          });
+          saved = true;
+        } catch (fsErr) {
+          console.warn('Contact Firestore mirror skipped:', fsErr);
+        }
+      }
+
+      if (!saved) {
+        setSubmitError(result?.error || 'Could not send your message right now. Please try again shortly.');
+        return;
+      }
+
       setIsSubmitted(true);
       setFormData({
         name: '',
@@ -86,27 +170,12 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
         message: '',
         agreeToTerms: false
       });
-    }, 1200);
-  };
-
-  const faqs = [
-    {
-      q: 'How does Ama support mothers and families on tight budgets?',
-      a: 'We recognize that commercial baby food cereals and imported formulas can be very expensive. Ama offers clear, practical instructions on roasting and grinding affordable regional grains like yellow corn, sorghum, millet, and roasted soybeans into a high-protein weaning flour (Tom Brown). These dry grains can be stored in clean glass jars for weeks without refrigeration, and enriched with accessible local additions like ground sesame or crayfish.'
-    },
-    {
-      q: 'Does this application sell my baby’s growth charts or health logs to advertisers?',
-      a: 'Never. Ama uses a strict local-first privacy sandbox. Your baby’s weight records, sleep logs, feeding timestamps, and diaper observations are stored securely in your browser storage. We do not sell or broker user records with third-party advertising companies.'
-    },
-    {
-      q: 'How can I safely track food sensitivities and allergies when weaning?',
-      a: 'When introducing new solid foods, Ama provides a structured 3-day introduction timeline. You can log each single ingredient alongside observed reactions like skin flushing, itchy spots, stool changes, or fussiness. This helps you identify sensitivities early without unnecessary confusion.'
-    },
-    {
-      q: 'Can I track immunization schedules and daily records offline?',
-      a: 'Yes. Ama is designed to function smoothly even when cellular data is intermittent or unavailable. All core tracking features, standard childhood immunization timelines, and care routines run directly in your browser without requiring constant internet access.'
+    } catch {
+      setSubmitError('Network error while sending your message. Please check your connection and try again.');
+    } finally {
+      setIsSubmitting(false);
     }
-  ];
+  };
 
   const toggleFaq = (index: number) => {
     setOpenFaq(prev => (prev === index ? null : index));
@@ -118,6 +187,7 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
       <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-gray-100 px-4 py-2 sm:px-8">
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <button
+            type="button"
             onClick={onBack}
             className="flex items-center gap-2 text-slate-600 hover:text-slate-900 font-bold text-xs uppercase tracking-wider bg-transparent border-none cursor-pointer"
           >
@@ -125,14 +195,25 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
             <span>Back</span>
           </button>
           <div className="flex items-center gap-0">
-            <img 
-              src="/assets/aistudio/Untitled_design_20261103_062723_0000_e46b1476.png" 
-              alt="Ama Baby Logo" 
+            <img
+              src="/assets/aistudio/Untitled_design_20261103_062723_0000_e46b1476.png"
+              alt="Ama Baby Logo"
               className="w-24 h-auto object-contain shrink-0 bg-transparent shadow-none"
             />
             <span className="font-serif font-black text-gray-900 text-base tracking-tight">Ama Baby</span>
           </div>
-          <div className="w-12"></div>
+          <div className="min-w-[48px] flex justify-end">
+            {isSuperAdmin && onEditPage && (
+              <button
+                type="button"
+                onClick={onEditPage}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold border-none cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-teal-400" />
+                <span>Edit Page</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -145,14 +226,16 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
               <MessageSquare className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-[10px] font-black uppercase tracking-widest text-primary">Help & Inquiries</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-primary">
+                {resolved.badge}
+              </span>
               <h1 className="text-xl sm:text-2xl font-serif font-black text-slate-900">
-                Support Desk & User Assistance
+                {resolved.heroTitle}
               </h1>
             </div>
           </div>
-          <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
-            Welcome to the Ama support desk. We are here to help parents, caregivers, and health advocates make the most of our infant tracking tools and cultural weaning guides. Whether you want to share a local recipe enhancement, report an issue with offline syncing, or suggest updates to our immunization checklists, our team is eager to assist.
+          <p className="text-slate-600 text-sm sm:text-base leading-relaxed whitespace-pre-line">
+            {resolved.heroSubtitle}
           </p>
         </section>
 
@@ -160,9 +243,9 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
           {/* Left Column: Direct Access & Contact Information */}
           <div className="lg:col-span-5 space-y-6">
             <div className="bg-white rounded-[2rem] border border-gray-100 p-6 sm:p-8 shadow-xs space-y-5">
-              <h2 className="text-lg font-serif font-black text-slate-900">Direct Support Channels</h2>
-              <p className="text-slate-600 text-xs sm:text-sm leading-relaxed">
-                We handle inquiries through our digital help desk to ensure each question receives thoughtful and documented attention from our care coordinators.
+              <h2 className="text-lg font-serif font-black text-slate-900">{channelsOverview.heading}</h2>
+              <p className="text-slate-600 text-xs sm:text-sm leading-relaxed whitespace-pre-line">
+                {channelsOverview.body}
               </p>
 
               <div className="flex items-start gap-3 p-4 bg-slate-50 rounded-2xl border border-gray-200">
@@ -170,9 +253,9 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                   <Mail className="w-5 h-5" />
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Official Support</span>
-                  <a href="mailto:support@amababy.care" className="text-primary hover:underline font-bold text-xs sm:text-sm block">
-                    support@amababy.care
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">{channelEmail.tag}</span>
+                  <a href={channelEmail.body || `mailto:${channelEmail.heading}`} className="text-primary hover:underline font-bold text-xs sm:text-sm block">
+                    {channelEmail.heading}
                   </a>
                 </div>
               </div>
@@ -182,8 +265,8 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                   <Clock className="w-5 h-5" />
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Response Time</span>
-                  <span className="font-bold text-slate-800 text-xs sm:text-sm block">Within 24 to 48 hours</span>
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">{channelResponse.tag}</span>
+                  <span className="font-bold text-slate-800 text-xs sm:text-sm block">{channelResponse.heading}</span>
                 </div>
               </div>
             </div>
@@ -191,10 +274,10 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
             {/* Privacy Promise Card */}
             <div className="p-6 bg-slate-900 rounded-[2rem] text-white text-xs leading-relaxed space-y-2">
               <span className="text-emerald-400 font-bold block uppercase tracking-wider text-[10px]">
-                Our Privacy Commitment
+                {privacyPromise.tag}
               </span>
-              <p className="text-slate-300">
-                Your contact details are used strictly to reply to your inquiry. We never share, sell, or rent your email address or family notes.
+              <p className="text-slate-300 whitespace-pre-line">
+                {privacyPromise.body}
               </p>
             </div>
           </div>
@@ -206,11 +289,12 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                 <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center mx-auto text-3xl">
                   <CheckCircle className="w-10 h-10" />
                 </div>
-                <h3 className="text-2xl font-serif font-black text-slate-900">Message Received</h3>
+                <h3 className="text-2xl font-serif font-black text-slate-900">{receivedTitle}</h3>
                 <p className="text-slate-600 text-sm max-w-md mx-auto leading-relaxed">
-                  Thank you for reaching out. We have logged your request and our support coordinators will get back to you within 24 to 48 hours.
+                  {receivedBody}
                 </p>
                 <button
+                  type="button"
                   onClick={() => setIsSubmitted(false)}
                   className="mt-6 px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all border-none cursor-pointer"
                 >
@@ -220,14 +304,15 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4 text-xs">
                 <div>
-                  <h2 className="text-lg font-serif font-black text-slate-900">Send Us a Note</h2>
-                  <p className="text-slate-500 text-xs mt-0.5">Fill out the form below and we will follow up with you directly.</p>
+                  <h2 className="text-lg font-serif font-black text-slate-900">{formHeader.heading}</h2>
+                  <p className="text-slate-500 text-xs mt-0.5">{formHeader.body}</p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">Your Name *</label>
+                    <label htmlFor="contact-name" className="font-bold text-slate-700 block mb-1">Your Name *</label>
                     <input
+                      id="contact-name"
                       type="text"
                       name="name"
                       value={formData.name}
@@ -241,8 +326,9 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                   </div>
 
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">Email Address *</label>
+                    <label htmlFor="contact-email" className="font-bold text-slate-700 block mb-1">Email Address *</label>
                     <input
+                      id="contact-email"
                       type="email"
                       name="email"
                       value={formData.email}
@@ -257,8 +343,9 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Topic / Subject</label>
+                  <label htmlFor="contact-subject" className="font-bold text-slate-700 block mb-1">Topic / Subject</label>
                   <select
+                    id="contact-subject"
                     name="subject"
                     value={formData.subject}
                     onChange={handleInputChange}
@@ -273,8 +360,9 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Your Message *</label>
+                  <label htmlFor="contact-message" className="font-bold text-slate-700 block mb-1">Your Message *</label>
                   <textarea
+                    id="contact-message"
                     rows={4}
                     name="message"
                     value={formData.message}
@@ -288,8 +376,9 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                 </div>
 
                 <div className="space-y-1">
-                  <label className="flex items-start gap-2 cursor-pointer select-none">
+                  <label htmlFor="contact-agree" className="flex items-start gap-2 cursor-pointer select-none">
                     <input
+                      id="contact-agree"
                       type="checkbox"
                       name="agreeToTerms"
                       checked={formData.agreeToTerms}
@@ -297,7 +386,7 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                       className="mt-0.5 rounded text-primary focus:ring-primary"
                     />
                     <span className="text-[11px] text-slate-600 leading-snug">
-                      I agree to the privacy policy and consent to receiving a reply regarding this inquiry.
+                      {formConsent.body}
                     </span>
                   </label>
                   {errors.agreeToTerms && (
@@ -305,12 +394,18 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                   )}
                 </div>
 
+                {submitError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold">
+                    {submitError}
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={isSubmitting}
                   className="w-full py-3.5 rounded-2xl bg-primary hover:bg-primary/95 text-white font-black text-xs uppercase tracking-wider transition-all cursor-pointer border-none shadow-md disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Sending Message...' : 'Submit Message'}
+                  {isSubmitting ? 'Sending Message...' : resolved.primaryCtaText}
                 </button>
               </form>
             )}
@@ -320,8 +415,8 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
         {/* FAQ Section */}
         <section className="bg-white rounded-[2.5rem] border border-gray-100 p-6 sm:p-10 shadow-xs space-y-6">
           <div className="space-y-1">
-            <span className="text-[10px] font-black uppercase tracking-widest text-primary">Frequently Asked Questions</span>
-            <h2 className="text-xl sm:text-2xl font-serif font-black text-slate-900">Common Questions & Guidance</h2>
+            <span className="text-[10px] font-black uppercase tracking-widest text-primary">{faqHeader.tag}</span>
+            <h2 className="text-xl sm:text-2xl font-serif font-black text-slate-900">{faqHeader.heading}</h2>
           </div>
 
           <div className="space-y-3">
@@ -329,7 +424,7 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
               const isOpen = openFaq === idx;
               return (
                 <div
-                  key={idx}
+                  key={faq.q}
                   className="rounded-2xl border border-gray-200 bg-slate-50/60 overflow-hidden transition-all"
                 >
                   <button
@@ -345,7 +440,7 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
                     )}
                   </button>
                   {isOpen && (
-                    <div className="px-4 pb-4 sm:px-5 sm:pb-5 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-gray-200 pt-3">
+                    <div className="px-4 pb-4 sm:px-5 sm:pb-5 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-gray-200 pt-3 whitespace-pre-line">
                       {faq.a}
                     </div>
                   )}
@@ -354,6 +449,23 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ onBack, onNavigate
             })}
           </div>
         </section>
+
+        {(resolved.extraSections.length > 0 || resolved.footerNotice) && (
+          <section className="space-y-4">
+            {resolved.extraSections.map((sec) => (
+              <div key={`${sec.heading}-${sec.body.slice(0, 24)}`} className="bg-white rounded-3xl border border-gray-100 p-6 sm:p-8 shadow-xs space-y-2">
+                {sec.tag && <span className="text-[10px] font-black uppercase tracking-wider text-primary block">{sec.tag}</span>}
+                <h2 className="font-serif font-black text-lg text-slate-900">{sec.heading}</h2>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">{sec.body}</p>
+              </div>
+            ))}
+            {resolved.footerNotice && (
+              <div className="rounded-2xl bg-slate-100 border border-slate-200 px-5 py-3 text-xs text-slate-600 font-medium text-center">
+                {resolved.footerNotice}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       {/* Universal Footer */}

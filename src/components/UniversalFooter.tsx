@@ -35,7 +35,7 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
           <ul className="space-y-1.5 text-[11px] list-none p-0 m-0">
             <li>
               <a 
-                href="#home" 
+                href="/" 
                 onClick={(e) => { 
                   e.preventDefault(); 
                   onNavigate('landing'); 
@@ -47,7 +47,7 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
             </li>
             <li>
               <a 
-                href="#blog" 
+                href="/blog" 
                 onClick={(e) => { 
                   e.preventDefault(); 
                   onNavigate('blog'); 
@@ -59,7 +59,7 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
             </li>
             <li>
               <a 
-                href="#user-guide" 
+                href="/user-manual" 
                 onClick={(e) => { 
                   e.preventDefault(); 
                   onNavigate('user-guide'); 
@@ -71,19 +71,31 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
             </li>
             <li>
               <a 
-                href="#safety-guide" 
+                href="/safety-guides" 
+                onClick={(e) => { 
+                  e.preventDefault(); 
+                  onNavigate('safety-guide-meal'); 
+                }} 
+                className={`${activeScreen === 'safety-guide' || activeScreen === 'feeding' ? 'text-teal-400 font-bold' : 'text-slate-400'} hover:text-white transition-colors cursor-pointer text-left no-underline font-medium block`}
+              >
+                Food &amp; Safety Guide
+              </a>
+            </li>
+            <li>
+              <a 
+                href="/safety-guide" 
                 onClick={(e) => { 
                   e.preventDefault(); 
                   onNavigate('safety-guide'); 
                 }} 
                 className={`${activeScreen === 'safety-guide' ? 'text-teal-400 font-bold' : 'text-slate-400'} hover:text-white transition-colors cursor-pointer text-left no-underline font-medium block`}
               >
-                Food & Safety Guide
+                Infant Safety Guide
               </a>
             </li>
             <li>
               <a 
-                href="#about" 
+                href="/about" 
                 onClick={(e) => { 
                   e.preventDefault(); 
                   onNavigate('about'); 
@@ -95,7 +107,7 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
             </li>
             <li>
               <a 
-                href="#contact" 
+                href="/contact" 
                 onClick={(e) => { 
                   e.preventDefault(); 
                   onNavigate('contact'); 
@@ -114,7 +126,7 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
           <ul className="space-y-1.5 text-[11px] list-none p-0 m-0">
             <li>
               <a 
-                href="#privacy" 
+                href="/privacy" 
                 onClick={(e) => { 
                   e.preventDefault(); 
                   onNavigate('legal-terms'); 
@@ -126,7 +138,7 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
             </li>
             <li>
               <a 
-                href="#terms" 
+                href="/terms" 
                 onClick={(e) => { 
                   e.preventDefault(); 
                   onNavigate('legal-terms'); 
@@ -134,6 +146,18 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
                 className="text-slate-400 hover:text-white transition-colors cursor-pointer text-left no-underline font-medium block"
               >
                 Terms of Service
+              </a>
+            </li>
+            <li>
+              <a
+                href="/admin-studio"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate('admin-studio');
+                }}
+                className={`${activeScreen === 'admin-studio' ? 'text-teal-400 font-bold' : 'text-slate-500'} hover:text-white transition-colors cursor-pointer text-left no-underline font-medium block`}
+              >
+                Admin Studio
               </a>
             </li>
           </ul>

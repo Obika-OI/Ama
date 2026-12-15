@@ -4,19 +4,78 @@ import { StorybookGenerator } from './StorybookGenerator';
 import { MemorySlideshow } from './MemorySlideshow';
 import { FlexibleScheduleBuilder } from './FlexibleScheduleBuilder';
 import { CaregiverShiftHistoryView } from './CaregiverShiftLogger';
-import { Plus, Calendar, Search, Star, Heart, FileText, Printer, Trash2, Edit3, ChevronLeft, ChevronRight, AlertCircle, CheckCircle2, Award, Shield, Info, Copy, Share2, Crown, ChevronDown, ShoppingBag, Mic, MicOff, Volume2, Utensils } from 'lucide-react';
+import { BabyGrowthCurve } from './BabyGrowthCurve';
+import { Plus, Search, Star, Heart, FileText, Printer, Trash2, Edit3, ChevronLeft, ChevronRight, AlertCircle, CheckCircle2, Copy, ChevronDown, ShoppingBag, Mic, MicOff, Volume2, Utensils } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
-import { MOCK_MEALS, THEME } from '../constants';
-import { Meal, ScheduleType, IntervalSchedule, SpecificTimesSchedule, WeeklySchedule, PRNSchedule, Reminder } from '../types';
-import { calculateIntervalTimes, parseToMinutes, minutesToAmPm } from '../utils/scheduleEngine';
-import { TEETH_LIST, COMMON_INGREDIENTS, DEFAULT_VACCINE_SCHEDULE } from '../constants/babyData';
+import { ScheduleType, IntervalSchedule, SpecificTimesSchedule, WeeklySchedule, PRNSchedule, Reminder } from '../types';
+import { calculateIntervalTimes } from '../utils/scheduleEngine';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import { apiFetch } from '../utils/apiClient';
 
-export const Journal = ({  isPremium,
-  setIsSubscriptionModalOpen,
- 
+const DIAPER_TYPE_LABEL: Record<string, string> = { Wet: '💧 Wet', Dirty: '💩 Dirty', Both: '🔄 Both' };
+const DIAPER_TYPE_ICON: Record<string, string> = { Wet: '💧', Dirty: '💩', Both: '🔄' };
+const WET_INTENSITY_LABEL: Record<string, string> = { Light: '💧 Light', Medium: '💧💧 Med', Heavy: '💧💧💧 Heavy' };
+const AUTHOR_ROLE_LABEL: Record<string, string> = { family: 'Granny', nanny: 'Caregiver', admin: 'Parent' };
+
+function formatSelectedDateLabel(date: Date, isToday: boolean, isYesterday: boolean, isTomorrow: boolean): string {
+  if (isToday) return 'Today';
+  if (isYesterday) return 'Yesterday';
+  if (isTomorrow) return 'Tomorrow';
+  return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function getCalendarDayClass(isSelected: boolean, isToday: boolean): string {
+  if (isSelected) return 'bg-primary text-white shadow-md scale-110';
+  if (isToday) return 'bg-primary/10 text-primary';
+  return 'text-gray-600 hover:bg-gray-50 bg-transparent';
+}
+
+function getStoolNote(avgStoolType: number): string {
+  if (avgStoolType === 4) return 'Soft Smooth';
+  if (avgStoolType > 4) return 'Loose';
+  return 'Firm';
+}
+
+function resolveMealTitle(m: any): string {
+  if (m.title) return m.title;
+  if (m.type === 'bottle') return `Bottle Feed (${m.amount || 4} ${m.unit || 'oz'})`;
+  if (m.type === 'breast') return 'Breastfeeding Session';
+  return 'Logged Meal';
+}
+
+function resolveMealIcon(m: any): string {
+  if (m.newFood) return m.newFood;
+  if (m.type === 'bottle') return '🍼';
+  if (m.type === 'breast') return '🤱';
+  return '🥣';
+}
+
+function resolveDiaryAuthorName(userRole: string, resolvedAccountCaregiver: string, parentName?: string): string {
+  if (userRole === 'family') return resolvedAccountCaregiver || 'Granny';
+  if (userRole === 'nanny') return 'Caregiver / Nanny';
+  return parentName || 'Parent';
+}
+
+function getDiaryComposerHeading(editingDiaryId: string | null, isToday: boolean, isYesterday: boolean, selectedDate: Date): string {
+  if (editingDiaryId) return '✏️ Edit Diary Entry';
+  let dayPrefix = selectedDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (isToday) dayPrefix = "Today's";
+  else if (isYesterday) dayPrefix = "Yesterday's";
+  return `✍️ Write ${dayPrefix} Thought or Reflection`;
+}
+
+function getEmptyDiaryMessage(diarySearchQuery: string, diaryViewMode: 'selected' | 'all', selectedDate: Date): string {
+  if (diarySearchQuery) {
+    return `No thoughts matched "${diarySearchQuery}". Try a different term or clear the search.`;
+  }
+  if (diaryViewMode === 'selected') {
+    return `No thoughts logged for ${selectedDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}. Use the form above to record your thoughts for this date!`;
+  }
+  return 'Your diary is empty. Start recording special moments and daily reflections above!';
+}
+
+export const Journal = ({
   onNavigate,
   navData,
   allMeals,
@@ -38,9 +97,7 @@ export const Journal = ({  isPremium,
   setDiaperLogs,
   allergenMatrix,
   babyName,
-  setBabyName,
   parentName,
-  setParentName,
   setFluidMl,
   loggedMoods = [],
   setLoggedMoods,
@@ -52,20 +109,17 @@ export const Journal = ({  isPremium,
   setLastStreakDate,
   setActivities,
   fluidMl = 0,
-  fluidTarget = 800,
-  activities = [],
-  dailyStreak = 0,
   vaccineSchedule = [],
   setVaccineSchedule,
   growthLogs = [],
-  setGrowthLogs,
   userRole = 'admin',
-  setUserRole,
   currentUser,
   feedingLogs,
-  setFeedingLogs
+  setFeedingLogs,
+  isSuperAdmin = false
 }: { 
   currentUser?: any,
+  isSuperAdmin?: boolean,
   isPremium: boolean,
   setIsSubscriptionModalOpen: (open: boolean) => void,
   onNavigate: (screen: string, data?: any, autoOpenLog?: boolean) => void,
@@ -111,7 +165,6 @@ export const Journal = ({  isPremium,
   vaccineSchedule?: any[],
   setVaccineSchedule?: (schedule: any[]) => void,
   userRole?: 'admin' | 'family' | 'nanny',
-  setUserRole?: React.Dispatch<React.SetStateAction<'admin' | 'family' | 'nanny'>>,
   reminders?: Reminder[],
   setReminders?: React.Dispatch<React.SetStateAction<Reminder[]>>,
   feedingLogs?: any[],
@@ -132,8 +185,8 @@ export const Journal = ({  isPremium,
   const [formPRNConfig, setFormPRNConfig] = useState<PRNSchedule>({ minIntervalHours: 4, maxDosesPer24h: 4, dosage: '', doseLogs: [] });
   const [formDosage, setFormDosage] = useState('');
 
-  // Legacy field still used for non-flexible default if needed, or we just rely on flexible schedule
-  const [newPlanTime, setNewPlanTime] = useState('08:00 AM');
+  // Default fallback time when schedule uses non-flexible preset
+  const newPlanTime = '08:00 AM';
 
   // Tab state: 'daily' | 'diary' | 'weekly'
   const [activeTab, setActiveTab] = useState<'daily' | 'diary' | 'weekly'>('daily');
@@ -150,13 +203,7 @@ export const Journal = ({  isPremium,
   tomorrow.setDate(tomorrow.getDate() + 1);
   const isTomorrow = isSameDay(selectedDate, tomorrow);
 
-  const selectedDateLabel = isToday 
-    ? "Today" 
-    : isYesterday 
-      ? "Yesterday" 
-      : isTomorrow 
-        ? "Tomorrow" 
-        : selectedDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const selectedDateLabel = formatSelectedDateLabel(selectedDate, isToday, isYesterday, isTomorrow);
 
   // Personal Diary State
   const [diaryTitle, setDiaryTitle] = useState('');
@@ -275,7 +322,7 @@ export const Journal = ({  isPremium,
         reflection: diaryReflection.trim(),
         category: diaryCategory,
         audioDataUrl: diaryAudioDataUrl || undefined,
-        authorName: userRole === 'family' ? (resolvedAccountCaregiver || 'Granny') : userRole === 'nanny' ? 'Caregiver / Nanny' : parentName || 'Parent',
+        authorName: resolveDiaryAuthorName(userRole, resolvedAccountCaregiver, parentName),
         authorRole: userRole,
         isPublic: userRole === 'nanny' ? true : isPublicDiaryEntry,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -285,14 +332,14 @@ export const Journal = ({  isPremium,
       setObservationLogs([newEntry, ...observationLogs]);
 
       if (diaryAudioDataUrl || diaryCategory.includes('Song') || diaryCategory.includes('Blessing') || diaryCategory.includes('Wisdom')) {
-        fetch('/api/omugwo/wisdom', {
+        apiFetch('/api/omugwo/wisdom', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: newEntry.title,
             category: 'Blessing & Prayer',
             authorName: newEntry.authorName,
-            authorRole: userRole === 'family' ? 'Granny' : userRole === 'nanny' ? 'Caregiver' : 'Parent',
+            authorRole: AUTHOR_ROLE_LABEL[userRole] || 'Parent',
             storyText: newEntry.notes || newEntry.reflection || newEntry.title,
             audioDataUrl: diaryAudioDataUrl || undefined
           })
@@ -311,6 +358,7 @@ export const Journal = ({  isPremium,
   };
 
   const handleDeleteDiaryEntry = (id: string) => {
+    if (userRole !== 'admin') return;
     setObservationLogs(observationLogs.filter(o => o.id !== id));
     if (editingDiaryId === id) {
       setEditingDiaryId(null);
@@ -431,7 +479,7 @@ export const Journal = ({  isPremium,
   };
   
   useEffect(() => {
-    if (navData && navData.type === 'meal') {
+    if (navData?.type === 'meal') {
       setShowAddPlan(true);
       setNewPlanType('meal');
       setNewPlanTitle(navData.meal.id);
@@ -454,13 +502,6 @@ export const Journal = ({  isPremium,
 
   // Report state
   const [showReport, setShowReport] = useState(false);
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [tempBabyName, setTempBabyName] = useState(babyName);
-  const [tempParentName, setTempParentName] = useState(parentName || '');
-
-  // Decoupled symptoms and notes
-  const [obsSymptoms, setObsSymptoms] = useState('');
-  const [obsNotes, setObsNotes] = useState('');
 
   // Unified Log Medication / Vaccine state
   const [showMedVacLogModal, setShowMedVacLogModal] = useState(false);
@@ -618,19 +659,6 @@ export const Journal = ({  isPremium,
       }
     }
   };
-  
-  const saveObservation = () => {
-    const newObs = {
-      id: Date.now().toString(),
-      date: selectedDate.toISOString(),
-      symptoms: obsSymptoms,
-      notes: obsNotes,
-      caregiverName: resolvedAccountCaregiver
-    };
-    setObservationLogs([...observationLogs, newObs]);
-    setObsSymptoms('');
-    setObsNotes('');
-  };
 
   const [localFeedingLogs, setLocalFeedingLogs] = useState<any[]>(() => {
     try {
@@ -647,12 +675,14 @@ export const Journal = ({  isPremium,
     try {
       const logs = JSON.parse(localStorage.getItem('local_feeding_logs') || '[]');
       setLocalFeedingLogs(logs);
-    } catch {}
+    } catch (err) {
+      console.warn('Could not read feeding logs:', err);
+    }
   }, [selectedDate, activeTab, feedingLogs]);
 
   const deleteLoggedMeal = (timestampOrId: string) => {
+    if (userRole !== 'admin') return;
     setLoggedMeals(loggedMeals.filter(m => m.timestamp !== timestampOrId && m.id !== timestampOrId));
-    // Also remove from feedingLogs / local_feeding_logs if present
     const matchesTarget = (f: any) =>
       f.id !== timestampOrId &&
       f.exactTime !== timestampOrId &&
@@ -666,11 +696,11 @@ export const Journal = ({  isPremium,
       const filtered = existing.filter(matchesTarget);
       localStorage.setItem('local_feeding_logs', JSON.stringify(filtered));
       setLocalFeedingLogs(filtered);
-    } catch {}
+    } catch (err) {
+      console.warn('Could not update local feeding logs:', err);
+    }
     setExpandedLogIndex(null);
   };
-  
-  const currentObs = observationLogs.find(o => isSameDay(new Date(o.date), selectedDate));
   
   const todayMeals = useMemo(() => {
     const meals = (loggedMeals || [])
@@ -679,17 +709,17 @@ export const Journal = ({  isPremium,
         const rawTs = m.timestamp || m.date;
         if (!rawTs) return false;
         const d = new Date(rawTs);
-        return !isNaN(d.getTime()) && isSameDay(d, selectedDate);
+        return !Number.isNaN(d.getTime()) && isSameDay(d, selectedDate);
       })
       .map(m => {
         const isoTs = m.timestamp || m.date || new Date(selectedDate).toISOString();
         const isBottleOrBreast = m.type === 'bottle' || m.type === 'breast' || m.type === 'Bottle Feed' || m.type === 'Nursing Session';
         return {
           ...m,
-          title: m.title || (m.type === 'bottle' ? `Bottle Feed (${m.amount || 4} ${m.unit || 'oz'})` : m.type === 'breast' ? 'Breastfeeding Session' : 'Logged Meal'),
+          title: resolveMealTitle(m),
           logType: m.logType || (m.type ? String(m.type).charAt(0).toUpperCase() + String(m.type).slice(1) : 'Meal'),
           logTime: m.logTime || m.time || new Date(isoTs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          newFood: m.newFood || (m.type === 'bottle' ? '🍼' : m.type === 'breast' ? '🤱' : '🥣'),
+          newFood: resolveMealIcon(m),
           appetising: m.appetising ?? 5,
           acceptance: m.acceptance ?? 5,
           satisfaction: m.satisfaction ?? 5,
@@ -702,41 +732,28 @@ export const Journal = ({  isPremium,
       .filter(f => {
         if (!f) return false;
 
-        // 1. Try f.exactTime first (standardized ISO 8601, e.g. "2026-10-06T08:50:00.000Z")
         if (f.exactTime) {
-          try {
-            const d = new Date(f.exactTime);
-            if (!isNaN(d.getTime())) {
-              return isSameDay(d, selectedDate);
-            }
-          } catch (e) {}
+          const d = new Date(f.exactTime);
+          if (!Number.isNaN(d.getTime())) {
+            return isSameDay(d, selectedDate);
+          }
         }
 
-        // 2. Check exact locale date string match FIRST before Date(f.date) to avoid DD/MM/YYYY vs MM/DD/YYYY inversion
         if (f.date) {
-          try {
-            if (f.date === selectedDate.toLocaleDateString() || f.date === selectedDate.toISOString().split('T')[0]) {
-              return true;
-            }
-          } catch (e) {}
-
-          // 3. Fallback: Check if f.date parses as ISO or standard date
-          try {
-            const d = new Date(f.date);
-            if (!isNaN(d.getTime()) && isSameDay(d, selectedDate)) {
-              return true;
-            }
-          } catch (e) {}
+          if (f.date === selectedDate.toLocaleDateString() || f.date === selectedDate.toISOString().split('T')[0]) {
+            return true;
+          }
+          const d = new Date(f.date);
+          if (!Number.isNaN(d.getTime()) && isSameDay(d, selectedDate)) {
+            return true;
+          }
         }
 
-        // 4. Fallback: Check if f.timestamp is a numeric epoch or ISO date string (e.g. migrated records)
         if (typeof f.timestamp === 'number' || (typeof f.timestamp === 'string' && f.timestamp.includes('T'))) {
-          try {
-            const d = new Date(f.timestamp);
-            if (!isNaN(d.getTime())) {
-              return isSameDay(d, selectedDate);
-            }
-          } catch (e) {}
+          const d = new Date(f.timestamp);
+          if (!Number.isNaN(d.getTime())) {
+            return isSameDay(d, selectedDate);
+          }
         }
 
         return false;
@@ -747,30 +764,27 @@ export const Journal = ({  isPremium,
         const rightM = Math.round((f.rightDuration || 0) / 60);
         const totalM = leftM + rightM;
 
-        // Ensure we always have a standardized ISO 8601 timestamp string for accurate aggregation and sorting
         let isoTimestamp = f.exactTime;
         if (!isoTimestamp && (typeof f.timestamp === 'number' || (typeof f.timestamp === 'string' && f.timestamp.includes('T')))) {
-          try {
-            const d = new Date(f.timestamp);
-            if (!isNaN(d.getTime())) isoTimestamp = d.toISOString();
-          } catch (e) {}
+          const d = new Date(f.timestamp);
+          if (!Number.isNaN(d.getTime())) isoTimestamp = d.toISOString();
         }
         if (!isoTimestamp && f.date) {
           try {
             const baseDate = (f.date === selectedDate.toLocaleDateString() || f.date === selectedDate.toISOString().split('T')[0])
               ? new Date(selectedDate)
               : new Date(f.date);
-            const dateObj = !isNaN(baseDate.getTime()) ? baseDate : new Date(selectedDate);
+            const dateObj = Number.isNaN(baseDate.getTime()) ? new Date(selectedDate) : baseDate;
             if (typeof f.timestamp === 'string' && f.timestamp.includes(':')) {
               const timeParts = f.timestamp.split(':');
               let hour = 12;
               let minute = 0;
               let second = 0;
               if (timeParts.length >= 2) {
-                hour = parseInt(timeParts[0]) || 0;
-                minute = parseInt(timeParts[1]) || 0;
+                hour = Number.parseInt(timeParts[0], 10) || 0;
+                minute = Number.parseInt(timeParts[1], 10) || 0;
                 if (timeParts.length >= 3) {
-                  second = parseInt(timeParts[2]) || 0;
+                  second = Number.parseInt(timeParts[2], 10) || 0;
                 }
                 const tStr = f.timestamp.toLowerCase();
                 if (tStr.includes('pm') && hour < 12) hour += 12;
@@ -778,7 +792,7 @@ export const Journal = ({  isPremium,
               }
               dateObj.setHours(hour, minute, second);
             }
-            if (!isNaN(dateObj.getTime())) {
+            if (!Number.isNaN(dateObj.getTime())) {
               isoTimestamp = dateObj.toISOString();
             }
           } catch (e) {
@@ -819,7 +833,6 @@ export const Journal = ({  isPremium,
     });
   }, [loggedMeals, resolvedFeedingLogs, selectedDate]);
 
-  // --- General Stool Appearance Guide ---
   const BRISTOL_SCALE = [
     { type: 1, name: 'Separate Hard Lumps', desc: '🧱 Very firm, hard lumps.', icon: '🧱', danger: true },
     { type: 2, name: 'Sausage-Shaped, Lumpy', desc: '🥜 Firm, bumpy texture.', icon: '🥜', danger: false },
@@ -844,7 +857,7 @@ export const Journal = ({  isPremium,
       id: `diaper-${Date.now()}`,
       date: selectedDate.toISOString(),
       type: diaperType,
-      wetWeight: diaperType !== 'Dirty' ? parseFloat(wetWeight || '0') : 0,
+      wetWeight: diaperType !== 'Dirty' ? Number.parseFloat(wetWeight || '0') : 0,
       wetIntensity: diaperType !== 'Dirty' ? wetIntensity : undefined,
       stoolType: diaperType !== 'Wet' ? stoolType : undefined,
       poopColor: diaperType !== 'Wet' ? poopColor : undefined,
@@ -863,12 +876,12 @@ export const Journal = ({  isPremium,
   };
 
   const handleDeleteDiaper = (id: string) => {
+    if (userRole !== 'admin') return;
     setDiaperLogs(diaperLogs.filter(d => d.id !== id));
   };
 
   const dayDiapers = diaperLogs.filter(d => isSameDay(new Date(d.date), selectedDate));
 
-  // --- Weekly Planner Helpers ---
   const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const MEAL_SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 
@@ -921,10 +934,10 @@ export const Journal = ({  isPremium,
 
     const grouped: { [key: string]: { name: string; count: number; amounts: string[] } } = {};
     rawList.forEach(item => {
-      const match = item.match(/^(.*?) \((.*?)\)$/);
-      if (match) {
-        const name = match[1].trim();
-        const amount = match[2].trim();
+      const openIdx = item.lastIndexOf(' (');
+      if (openIdx > 0 && item.endsWith(')')) {
+        const name = item.slice(0, openIdx).trim();
+        const amount = item.slice(openIdx + 2, -1).trim();
         if (!grouped[name]) {
           grouped[name] = { name, count: 0, amounts: [] };
         }
@@ -954,7 +967,6 @@ export const Journal = ({  isPremium,
     }
   };
 
-  // --- Summary Report & Selected Date Growth Logs ---
   const sortedGrowthLogs = useMemo(() => {
     return [...(growthLogs || [])].sort(
       (a, b) => new Date(a?.date || a?.createdAt || 0).getTime() - new Date(b?.date || b?.createdAt || 0).getTime()
@@ -966,14 +978,12 @@ export const Journal = ({  isPremium,
       .filter((g) => {
         if (!g?.date) return false;
         const parsed = new Date(g.date);
-        return !isNaN(parsed.getTime()) && isSameDay(parsed, selectedDate);
+        return !Number.isNaN(parsed.getTime()) && isSameDay(parsed, selectedDate);
       })
       .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
   }, [sortedGrowthLogs, selectedDate]);
 
   const latestGrowthLog = sortedGrowthLogs.length > 0 ? sortedGrowthLogs[sortedGrowthLogs.length - 1] : null;
-  const getLatestWeightPercentile = (w: number) => Math.min(99, Math.max(1, Math.round((w / 8.2) * 50)));
-  const getLatestHeightPercentile = (h: number) => Math.min(99, Math.max(1, Math.round((h / 67.5) * 50)));
 
   const clearedAllergensList = (allergenMatrix || []).filter(a => a.status === 'Cleared' || a.status === '3-Day Log Complete');
   const suspectedAllergensList = (allergenMatrix || []).filter(a => a.status === 'Suspected Reaction');
@@ -987,11 +997,25 @@ export const Journal = ({  isPremium,
     ? Math.round(stoolLogs.reduce((acc, curr) => acc + curr.stoolType, 0) / stoolLogs.length) 
     : 4;
 
-  const handleSaveBabyName = () => {
-    setBabyName(tempBabyName || 'Baby');
-    if (setParentName) setParentName(tempParentName || 'Mom');
-    localStorage.setItem('parentName', tempParentName || 'Mom');
-    setIsEditingName(false);
+  const handleExportReportPdf = async () => {
+    const element = document.getElementById('print-report-content');
+    if (!element) return;
+    try {
+      const canvas = await html2canvas(element, { scale: 2 });
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+      pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+      pdf.save('ama-progress-report.pdf');
+    } catch (e) {
+      console.error("PDF generation failed", e);
+      window.print();
+    }
   };
 
   return (
@@ -999,7 +1023,8 @@ export const Journal = ({  isPremium,
       <header className="flex justify-between items-center pt-3 sm:pt-4 pb-2 px-1">
         <h1 className="text-2xl font-serif font-black text-gray-800">Journal</h1>
         <div className="flex gap-2">
-          <button 
+          <button
+            type="button"
             onClick={() => setShowReport(true)}
             className="flex items-center gap-1.5 bg-primary text-white border-none px-4 py-2.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer shadow-md shadow-primary/25 hover:scale-105 active:scale-95"
           >
@@ -1029,13 +1054,15 @@ export const Journal = ({  isPremium,
     </div>
 
               <div className="flex gap-2 pt-2">
-                <button 
+                <button
+                  type="button"
                   onClick={() => setShowConfirmReset(false)} 
                   className="flex-1 py-3 rounded-2xl bg-gray-100 text-gray-600 font-bold text-xs uppercase tracking-widest cursor-pointer hover:bg-gray-200 border-none"
                 >
                   Cancel
                 </button>
-                <button 
+                <button
+                  type="button"
                   onClick={handleClearAllData} 
                   className="flex-1 py-3 rounded-2xl bg-primary text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-primary/20 cursor-pointer border-none"
                 >
@@ -1064,7 +1091,8 @@ export const Journal = ({  isPremium,
 
       {/* Segmented Daily / Diary / Weekly View selector */}
       <div className="bg-white/50 backdrop-blur-md p-1.5 rounded-[24px] flex w-full border border-white/20 shadow-sm gap-1">
-        <button 
+        <button
+          type="button"
           onClick={() => setActiveTab('daily')}
           className={`flex-1 py-3 px-2 text-[10px] font-black uppercase tracking-wider rounded-2xl transition-all cursor-pointer ${
             activeTab === 'daily' ? 'bg-primary text-white shadow-sm' : 'text-gray-500 hover:text-gray-800'
@@ -1072,7 +1100,8 @@ export const Journal = ({  isPremium,
         >
           Daily Logs
         </button>
-        <button 
+        <button
+          type="button"
           onClick={() => setActiveTab('diary')}
           className={`flex-1 py-3 px-2 text-[10px] font-black uppercase tracking-wider rounded-2xl transition-all cursor-pointer flex items-center justify-center gap-1 ${
             activeTab === 'diary' ? 'bg-primary text-white shadow-sm' : 'text-gray-500 hover:text-gray-800'
@@ -1083,7 +1112,8 @@ export const Journal = ({  isPremium,
             <span className={`w-2 h-2 rounded-full ${activeTab === 'diary' ? 'bg-white' : 'bg-primary'}`} />
           )}
         </button>
-        <button 
+        <button
+          type="button"
           onClick={() => setActiveTab('weekly')}
           className={`flex-1 py-3 px-2 text-[10px] font-black uppercase tracking-wider rounded-2xl transition-all cursor-pointer flex items-center justify-center gap-1 ${
             activeTab === 'weekly' ? 'bg-primary text-white shadow-sm' : 'text-gray-500 hover:text-gray-800'
@@ -1110,8 +1140,8 @@ export const Journal = ({  isPremium,
             {new Date(currentYear, currentMonth).toLocaleString('default', { month: 'long', year: 'numeric' })}
           </h2>
           <div className="flex gap-2">
-            <button onClick={handlePrevMonth} className="p-2 text-gray-400 hover:text-gray-800 transition-colors cursor-pointer border-none bg-transparent"><ChevronLeft className="w-5 h-5" /></button>
-            <button onClick={handleNextMonth} className="p-2 text-gray-400 hover:text-gray-800 transition-colors cursor-pointer border-none bg-transparent"><ChevronRight className="w-5 h-5" /></button>
+            <button type="button" onClick={handlePrevMonth} className="p-2 text-gray-400 hover:text-gray-800 transition-colors cursor-pointer border-none bg-transparent"><ChevronLeft className="w-5 h-5" /></button>
+            <button type="button" onClick={handleNextMonth} className="p-2 text-gray-400 hover:text-gray-800 transition-colors cursor-pointer border-none bg-transparent"><ChevronRight className="w-5 h-5" /></button>
             
     </div>
           
@@ -1130,13 +1160,11 @@ export const Journal = ({  isPremium,
             const isToday = isSameDay(date, new Date());
             const hasDiary = observationLogs.some(o => isSameDay(new Date(o.date), date) && (o.notes || o.title));
             return (
-              <button 
-                key={i}
+              <button
+                type="button"
+                key={date.toISOString()}
                 onClick={() => { setSelectedDate(date); }}
-                className={`w-10 h-10 mx-auto rounded-xl font-bold text-sm flex flex-col items-center justify-center transition-all cursor-pointer border-none relative ${
-                  isSelected ? 'bg-primary text-white shadow-md scale-110' : 
-                  isToday ? 'bg-primary/10 text-primary' : 'text-gray-600 hover:bg-gray-50 bg-transparent'
-                }`}
+                className={`w-10 h-10 mx-auto rounded-xl font-bold text-sm flex flex-col items-center justify-center transition-all cursor-pointer border-none relative ${getCalendarDayClass(isSelected, isToday)}`}
               >
                 <span>{i + 1}</span>
                 {hasDiary && (
@@ -1292,7 +1320,7 @@ export const Journal = ({  isPremium,
             )}
 
             <div className="pt-2 border-t border-gray-100">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-3">Schedule Configuration</label>
+              <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-3">Schedule Configuration</p>
               <FlexibleScheduleBuilder
                 scheduleType={formScheduleType}
                 onChangeScheduleType={setFormScheduleType}
@@ -1310,8 +1338,8 @@ export const Journal = ({  isPremium,
             </div>
 
             <div className="flex gap-2">
-              <button onClick={() => setShowAddPlan(false)} className="flex-1 py-3 rounded-full bg-gray-100 text-gray-600 font-bold text-xs uppercase tracking-widest cursor-pointer border-none">Close</button>
-              <button onClick={handleAddPlan} className="flex-1 py-3 rounded-full bg-primary text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-primary/20 cursor-pointer border-none">Add Plan</button>
+              <button type="button" onClick={() => setShowAddPlan(false)} className="flex-1 py-3 rounded-full bg-gray-100 text-gray-600 font-bold text-xs uppercase tracking-widest cursor-pointer border-none">Close</button>
+              <button type="button" onClick={handleAddPlan} className="flex-1 py-3 rounded-full bg-primary text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-primary/20 cursor-pointer border-none">Add Plan</button>
               
     </div>
             
@@ -1322,7 +1350,8 @@ export const Journal = ({  isPremium,
       <div className="space-y-6">
         <div className="flex justify-between items-center px-2">
           <h2 className="text-xl font-serif font-black text-gray-800 text-left">Planned Checklist</h2>
-          <button 
+          <button
+            type="button"
             onClick={() => setShowAddPlan(true)}
             className="px-3.5 py-1.5 rounded-full bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold transition-all cursor-pointer border border-primary/20 flex items-center gap-1.5"
           >
@@ -1335,7 +1364,7 @@ export const Journal = ({  isPremium,
           <div className="relative space-y-4">
             {dayItems.length > 0 ? (
               dayItems.map((item, i) => (
-                <div key={i} className="flex gap-4 items-center bg-gray-50 p-4 rounded-3xl text-left">
+                <div key={`${item.typeId}-${item.id || item.title}-${i}`} className="flex gap-4 items-center bg-gray-50 p-4 rounded-3xl text-left">
                   <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center text-2xl shadow-sm shrink-0">
                     {item.icon}
                     
@@ -1345,7 +1374,8 @@ export const Journal = ({  isPremium,
                     <p className="text-[9px] font-black text-primary uppercase tracking-widest">{item.category} • {item.time}</p>
                     
     </div>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => toggleItemCompletion(item)}
                     className={`w-8 h-8 rounded-full flex items-center justify-center text-white transition-colors cursor-pointer border-none ${item.completed ? 'bg-primary' : 'bg-gray-200'}`}
                   >
@@ -1355,16 +1385,17 @@ export const Journal = ({  isPremium,
     </div>
               ))
             ) : (
-              <div 
+              <button
+                type="button"
                 onClick={() => setShowAddPlan(true)}
-                className="text-center py-6 px-4 bg-gray-50/80 hover:bg-primary/5 rounded-3xl border border-dashed border-gray-200 hover:border-primary/40 transition-all cursor-pointer group"
+                className="w-full text-center py-6 px-4 bg-gray-50/80 hover:bg-primary/5 rounded-3xl border border-dashed border-gray-200 hover:border-primary/40 transition-all cursor-pointer group"
               >
                 <p className="text-sm text-gray-600 font-medium group-hover:text-primary transition-colors">Nothing planned for this date.</p>
                 <p className="text-[10px] font-black text-primary uppercase tracking-widest mt-1.5 flex items-center justify-center gap-1">
                   <Plus className="w-3.5 h-3.5" /> Tap to schedule a plan for this day
                 </p>
                 
-    </div>
+    </button>
             )}
             
     </div>
@@ -1383,9 +1414,10 @@ export const Journal = ({  isPremium,
               {todayMeals.map((meal, i) => {
                 const isExpanded = expandedLogIndex === i;
                 return (
-                  <div key={i} className={`space-y-4 text-left ${i > 0 ? 'border-t border-gray-100/80 pt-5' : ''}`}>
-                    <div 
-                      className="bg-white p-4 rounded-3xl border border-gray-100 flex items-center justify-between cursor-pointer shadow-xs hover:border-primary/30 transition-colors"
+                  <div key={meal.id || `${meal.timestamp}-${meal.title}-${i}`} className={`space-y-4 text-left ${i > 0 ? 'border-t border-gray-100/80 pt-5' : ''}`}>
+                    <button
+                      type="button"
+                      className="w-full text-left bg-white p-4 rounded-3xl border border-gray-100 flex items-center justify-between cursor-pointer shadow-xs hover:border-primary/30 transition-colors"
                       onClick={() => setExpandedLogIndex(isExpanded ? null : i)}
                     >
                       <div className="flex items-center gap-3">
@@ -1398,7 +1430,7 @@ export const Journal = ({  isPremium,
                         </div>
                       </div>
                       <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
-                    </div>
+                    </button>
 
                     {isExpanded && (
                       <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="space-y-4 pt-4">
@@ -1450,14 +1482,17 @@ export const Journal = ({  isPremium,
                           </div>
                         )}
 
-                        <div className="flex justify-end pt-2">
-                          <button 
-                            onClick={() => deleteLoggedMeal(meal.id || meal.timestamp)}
-                            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-gray-500 hover:text-primary hover:bg-primary/5 border border-gray-200 transition-colors cursor-pointer text-[10px] font-black uppercase tracking-widest shadow-xs"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" /> Delete Log
-                          </button>
-                        </div>
+                        {userRole === 'admin' && (
+                          <div className="flex justify-end pt-2">
+                            <button
+                              type="button"
+                              onClick={() => deleteLoggedMeal(meal.id || meal.timestamp)}
+                              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-gray-500 hover:text-primary hover:bg-primary/5 border border-gray-200 transition-colors cursor-pointer text-[10px] font-black uppercase tracking-widest shadow-xs"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Delete Log
+                            </button>
+                          </div>
+                        )}
                       </motion.div>
                     )}
                   </div>
@@ -1476,7 +1511,8 @@ export const Journal = ({  isPremium,
       <div className="space-y-6">
         <div className="flex justify-between items-center px-2">
           <h2 className="text-xl font-serif font-black text-gray-800">Diaper Logs & Digestive Tracker</h2>
-          <button 
+          <button
+            type="button"
             onClick={() => setShowDiaperLogger(true)}
             className="px-3.5 py-1.5 rounded-full bg-primary/10 text-primary text-[10px] font-black uppercase tracking-widest hover:bg-primary/20 cursor-pointer border-none font-bold"
           >
@@ -1514,17 +1550,18 @@ export const Journal = ({  isPremium,
                 <div className="space-y-4">
                   {/* Diaper Type Switcher */}
                   <div>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-2">Diaper Type</label>
+                    <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-2">Diaper Type</p>
                     <div className="bg-gray-100 p-1 rounded-2xl flex">
                       {['Wet', 'Dirty', 'Both'].map(t => (
-                        <button 
+                        <button
+                          type="button"
                           key={t}
                           onClick={() => setDiaperType(t as any)}
                           className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider cursor-pointer transition-all border-none ${
                             diaperType === t ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-400 bg-transparent'
                           }`}
                         >
-                          {t === 'Wet' ? '💧 Wet' : t === 'Dirty' ? '💩 Dirty' : '🔄 Both'}
+                          {DIAPER_TYPE_LABEL[t]}
                         </button>
                       ))}
                       
@@ -1536,17 +1573,18 @@ export const Journal = ({  isPremium,
                   {diaperType !== 'Dirty' && (
                     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-3">
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Wetness Intensity</label>
+                        <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Wetness Intensity</p>
                         <div className="grid grid-cols-3 gap-2">
                           {['Light', 'Medium', 'Heavy'].map(intensity => (
-                            <button 
+                            <button
+                              type="button"
                               key={intensity}
                               onClick={() => setWetIntensity(intensity as any)}
                               className={`py-2 rounded-xl font-bold text-[10px] uppercase border cursor-pointer border-solid ${
                                 wetIntensity === intensity ? 'bg-primary text-white border-primary shadow-sm' : 'bg-gray-50 text-gray-500 border-transparent'
                               }`}
                             >
-                              {intensity === 'Light' ? '💧 Light' : intensity === 'Medium' ? '💧💧 Med' : '💧💧💧 Heavy'}
+                              {WET_INTENSITY_LABEL[intensity]}
                             </button>
                           ))}
                           
@@ -1554,8 +1592,9 @@ export const Journal = ({  isPremium,
                         
     </div>
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Diaper Weight (g)</label>
+                        <label htmlFor="journal-diaper-weight" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Diaper Weight (g)</label>
                         <input 
+                          id="journal-diaper-weight"
                           type="number" 
                           placeholder="e.g. 150"
                           value={wetWeight}
@@ -1571,10 +1610,11 @@ export const Journal = ({  isPremium,
                   {diaperType !== 'Wet' && (
                     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1.5">General Stool Appearance Guide</label>
+                        <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1.5">General Stool Appearance Guide</p>
                         <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
                           {BRISTOL_SCALE.map(scale => (
-                            <button 
+                            <button
+                              type="button"
                               key={scale.type}
                               onClick={() => setStoolType(scale.type)}
                               className={`w-full p-2.5 rounded-2xl border border-solid text-left flex gap-3 items-center transition-all cursor-pointer ${
@@ -1654,13 +1694,15 @@ export const Journal = ({  isPremium,
     </div>
 
                 <div className="flex gap-2 pt-2">
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => setShowDiaperLogger(false)} 
                     className="flex-1 py-3.5 rounded-2xl bg-gray-100 text-gray-600 font-bold text-xs uppercase tracking-widest cursor-pointer hover:bg-gray-200 border-none"
                   >
                     Cancel
                   </button>
-                  <button 
+                  <button
+                    type="button"
                     onClick={handleSaveDiaper} 
                     className="flex-1 py-3.5 rounded-2xl bg-primary text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-primary/20 cursor-pointer border-none"
                   >
@@ -1682,7 +1724,7 @@ export const Journal = ({  isPremium,
                 <div key={diaper.id} className="bg-white p-5 rounded-3xl border border-solid border-gray-100 flex justify-between items-start text-left">
                   <div className="space-y-3 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-2xl">{diaper.type === 'Wet' ? '💧' : diaper.type === 'Dirty' ? '💩' : '🔄'}</span>
+                      <span className="text-2xl">{DIAPER_TYPE_ICON[diaper.type] || '🔄'}</span>
                       <div>
                         <h4 className="font-bold text-gray-800 text-sm leading-none">{diaper.type} Diaper Log</h4>
                         <p className="text-[9px] text-gray-400 font-black uppercase tracking-widest mt-1">
@@ -1746,19 +1788,23 @@ export const Journal = ({  isPremium,
                     )}
                     
                   </div>
-                  <button 
-                    onClick={() => handleDeleteDiaper(diaper.id)}
-                    className="p-2 text-gray-300 hover:text-primary transition-colors cursor-pointer border-none bg-transparent"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {userRole === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDiaper(diaper.id)}
+                      className="p-2 text-gray-300 hover:text-primary transition-colors cursor-pointer border-none bg-transparent"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                   
                 </div>
               ))
             ) : (
               <div className="text-center py-6">
                 <p className="text-xs text-gray-400 italic">No diapers logged for {selectedDate.toLocaleDateString()}.</p>
-                <button 
+                <button
+                  type="button"
                   onClick={() => setShowDiaperLogger(true)}
                   className="text-[10px] text-primary font-black uppercase tracking-widest mt-2 underline cursor-pointer border-none bg-transparent font-bold"
                 >
@@ -1911,7 +1957,7 @@ export const Journal = ({  isPremium,
             <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-5 text-left">
               <div className="flex justify-between items-center">
                 <h3 className="text-base font-serif font-black text-gray-800">Log Entry or Immunization 💊💉</h3>
-                <button onClick={() => setShowMedVacLogModal(false)} className="text-xs font-bold text-gray-400 border-none bg-transparent cursor-pointer">✕</button>
+                <button type="button" onClick={() => setShowMedVacLogModal(false)} className="text-xs font-bold text-gray-400 border-none bg-transparent cursor-pointer">✕</button>
               </div>
 
               {/* Segmented Selector */}
@@ -1986,7 +2032,7 @@ export const Journal = ({  isPremium,
                   </div>
 
                   <div>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1.5">Track Side Effects</label>
+                    <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1.5">Track Side Effects</p>
                     <div className="flex flex-wrap gap-1.5 font-bold">
                       {['Mild Fever', 'Sleepiness', 'Irritation', 'Redness', 'Soreness at site', 'Fussiness', 'None'].map(eff => (
                         <button
@@ -2060,14 +2106,22 @@ export const Journal = ({  isPremium,
           </h2>
           <button
             type="button"
-            onClick={() => onNavigate('activities')}
+            onClick={() => onNavigate('activities', { section: 'growth-curve' })}
             className="px-3.5 py-1.5 rounded-full bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold transition-all cursor-pointer border border-primary/20 flex items-center gap-1.5"
           >
-            <span>📈 Open Growth Curve</span>
+            <span>📈 Log &amp; Forecast</span>
           </button>
         </div>
 
-        <div className="bg-card rounded-[48px] shadow-xl shadow-card/20 border border-white p-6 sm:p-8 text-left space-y-4">
+        <div className="bg-card rounded-[48px] shadow-xl shadow-card/20 border border-white p-6 sm:p-8 text-left space-y-6">
+          <div className="bg-white p-4 sm:p-5 rounded-3xl border border-gray-100 shadow-2xs">
+            <BabyGrowthCurve
+              growthLogs={growthLogs}
+              babyName={babyName || 'Baby'}
+              heightClass="h-52"
+            />
+          </div>
+
           {dayGrowthLogs.length > 0 ? (
             <div className="space-y-3">
               {dayGrowthLogs.map((g, idx) => {
@@ -2103,13 +2157,13 @@ export const Journal = ({  isPremium,
               })}
             </div>
           ) : (
-            <div className="text-center py-6 space-y-2">
+            <div className="text-center py-2 space-y-1.5">
               <p className="text-xs text-gray-500 font-medium">
                 No growth measurements logged for {selectedDateLabel}.
               </p>
               <button
                 type="button"
-                onClick={() => onNavigate('activities')}
+                onClick={() => onNavigate('activities', { section: 'growth-curve' })}
                 className="text-[10px] text-primary font-black uppercase tracking-widest underline cursor-pointer border-none bg-transparent"
               >
                 Log Growth on Growth Curve →
@@ -2120,11 +2174,12 @@ export const Journal = ({  isPremium,
       </div>
 
       {/* Read-Only Caregiver Shift & Handover History for Parents & Family */}
-      {(userRole === 'admin' || userRole === 'family') && (
+      {!isSuperAdmin && (userRole === 'admin' || userRole === 'family') && (
         <CaregiverShiftHistoryView
           userRole={userRole}
           currentUser={currentUser}
           babyName={babyName}
+          isSuperAdmin={isSuperAdmin}
         />
       )}
 
@@ -2195,7 +2250,8 @@ export const Journal = ({  isPremium,
                   
     </div>
                 <div className="flex items-center gap-1.5 self-start sm:self-auto">
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => {
                       const prev = new Date(selectedDate);
                       prev.setDate(prev.getDate() - 1);
@@ -2208,7 +2264,8 @@ export const Journal = ({  isPremium,
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => {
                       const now = new Date();
                       setSelectedDate(now);
@@ -2223,7 +2280,8 @@ export const Journal = ({  isPremium,
                   >
                     Today
                   </button>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => {
                       const next = new Date(selectedDate);
                       next.setDate(next.getDate() + 1);
@@ -2248,9 +2306,7 @@ export const Journal = ({  isPremium,
               <div className="flex justify-between items-center border-b border-gray-100 pb-4">
                 <div>
                   <h3 className="text-lg font-serif font-black text-gray-800">
-                    {editingDiaryId 
-                      ? '✏️ Edit Diary Entry' 
-                      : `✍️ Write ${isToday ? "Today's" : isYesterday ? "Yesterday's" : selectedDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} Thought or Reflection`}
+                    {getDiaryComposerHeading(editingDiaryId, isToday, isYesterday, selectedDate)}
                   </h3>
                   <p className="text-xs text-gray-400 font-medium">
                     Saving for {selectedDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
@@ -2278,7 +2334,8 @@ export const Journal = ({  isPremium,
                     </button>
                   )}
                   {editingDiaryId && (
-                    <button 
+                    <button
+                      type="button"
                       onClick={() => {
                         setEditingDiaryId(null);
                         setDiaryTitle('');
@@ -2297,12 +2354,13 @@ export const Journal = ({  isPremium,
 
               {/* Mood Selector Pills */}
               <div className="space-y-2">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
+                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
                   {isToday ? "Today's Vibe / Feeling" : `Vibe / Feeling for ${selectedDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}
-                </label>
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {DIARY_MOODS.map(m => (
                     <button
+                      type="button"
                       key={m.label}
                       onClick={() => setDiaryMood(m.label)}
                       className={`px-3.5 py-2 rounded-2xl text-xs font-bold cursor-pointer transition-all border ${
@@ -2321,12 +2379,13 @@ export const Journal = ({  isPremium,
 
               {/* Category Tag Selector */}
               <div className="space-y-2">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
+                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
                   Topic Tag
-                </label>
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {DIARY_CATEGORIES.map(cat => (
                     <button
+                      type="button"
                       key={cat}
                       onClick={() => setDiaryCategory(cat)}
                       className={`px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition-all border ${
@@ -2345,10 +2404,11 @@ export const Journal = ({  isPremium,
 
               {/* Optional Entry Title Input */}
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
+                <label htmlFor="journal-diary-title" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
                   Entry Title (Optional)
                 </label>
                 <input
+                  id="journal-diary-title"
                   type="text"
                   placeholder="e.g. Afternoon laugh at the park, First full night of sleep..."
                   value={diaryTitle}
@@ -2361,7 +2421,7 @@ export const Journal = ({  isPremium,
               {/* 1. Notes & Observations Textarea (Facts & Care Details) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest block">
+                  <label htmlFor="journal-care-notes" className="text-[10px] font-black text-gray-500 uppercase tracking-widest block">
                     📝 Notes & Care Observations (Factual)
                   </label>
                   <span className="text-[9px] font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
@@ -2369,6 +2429,7 @@ export const Journal = ({  isPremium,
                   </span>
                 </div>
                 <textarea
+                  id="journal-care-notes"
                   rows={2}
                   placeholder="e.g. Slept 2 hours after lunch, ate 3 spoonfuls of mashed papaya, slight redness on left cheek..."
                   value={diaryNotes}
@@ -2380,7 +2441,7 @@ export const Journal = ({  isPremium,
               {/* 2. Diary Reflection Textarea (Emotional & Parent Thoughts) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-black text-primary uppercase tracking-widest block">
+                  <label htmlFor="journal-diary-reflection" className="text-[10px] font-black text-primary uppercase tracking-widest block">
                     💖 Diary Reflection & Parent Thoughts (Emotional)
                   </label>
                   <span className="text-[9px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
@@ -2388,6 +2449,7 @@ export const Journal = ({  isPremium,
                   </span>
                 </div>
                 <textarea
+                  id="journal-diary-reflection"
                   rows={3}
                   placeholder={`Write your emotional reflection, gratitude, or parenting feelings about ${isToday ? 'today' : selectedDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}...`}
                   value={diaryReflection}
@@ -2427,12 +2489,17 @@ export const Journal = ({  isPremium,
                     onClick={toggleRecordBlessing}
                     className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer border-none transition-all ${
                       isRecordingBlessing
-                        ? 'bg-sky-600 text-white animate-pulse'
+                        ? 'bg-sky-600 text-white'
                         : 'bg-slate-900 text-sky-300 hover:bg-slate-800'
                     }`}
                   >
                     {isRecordingBlessing ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                    <span>{isRecordingBlessing ? 'Stop Recording' : diaryAudioDataUrl ? 'Re-Record Blessing' : 'Record Voice Blessing'}</span>
+                    <span>
+                      {(() => {
+                        if (isRecordingBlessing) return 'Stop Recording';
+                        return diaryAudioDataUrl ? 'Re-Record Blessing' : 'Record Voice Blessing';
+                      })()}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -2457,6 +2524,7 @@ export const Journal = ({  isPremium,
 
               {/* Save Button */}
               <button
+                type="button"
                 onClick={handleSaveDiaryEntry}
                 disabled={!diaryNotes.trim() && !diaryReflection.trim() && !diaryAudioDataUrl}
                 className={`w-full py-4 rounded-full text-white font-bold text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer border-none ${
@@ -2491,6 +2559,7 @@ export const Journal = ({  isPremium,
                 {/* Filter Switcher: Selected Date vs All */}
                 <div className="bg-gray-100 p-1 rounded-2xl flex border border-gray-200/50">
                   <button
+                    type="button"
                     onClick={() => setDiaryViewMode('selected')}
                     className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider cursor-pointer transition-all border-none ${
                       diaryViewMode === 'selected' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 bg-transparent'
@@ -2499,6 +2568,7 @@ export const Journal = ({  isPremium,
                     {selectedDateLabel} ({todayDiaryEntries.length})
                   </button>
                   <button
+                    type="button"
                     onClick={() => setDiaryViewMode('all')}
                     className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider cursor-pointer transition-all border-none ${
                       diaryViewMode === 'all' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 bg-transparent'
@@ -2522,7 +2592,8 @@ export const Journal = ({  isPremium,
                   className="w-full pl-11 pr-4 py-3 bg-white rounded-2xl border border-gray-200 text-xs font-semibold text-gray-800 outline-none focus:border-primary shadow-xs"
                 />
                 {diarySearchQuery && (
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => setDiarySearchQuery('')}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs font-bold border-none bg-transparent cursor-pointer"
                   >
@@ -2657,6 +2728,7 @@ export const Journal = ({  isPremium,
 
                       <div className="flex justify-between items-center pt-1 border-t border-gray-100">
                         <button
+                          type="button"
                           onClick={() => copyToClipboard(`"${entry.title || 'Daily Reflection'}" - ${entry.notes || ''}`)}
                           className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 hover:text-primary transition-colors cursor-pointer border-none bg-transparent"
                         >
@@ -2666,19 +2738,23 @@ export const Journal = ({  isPremium,
 
                         <div className="flex items-center gap-2">
                           <button
+                            type="button"
                             onClick={() => handleEditDiaryEntry(entry)}
                             className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white hover:bg-gray-50 text-gray-700 text-[10px] font-bold cursor-pointer transition-colors border border-gray-200"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             <span>Edit</span>
                           </button>
-                          <button
-                            onClick={() => handleDeleteDiaryEntry(entry.id)}
-                            className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-bold cursor-pointer transition-colors border-none"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Delete</span>
-                          </button>
+                          {userRole === 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDiaryEntry(entry.id)}
+                              className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-bold cursor-pointer transition-colors border-none"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          )}
                           
     </div>
                         
@@ -2690,12 +2766,7 @@ export const Journal = ({  isPremium,
                     <span className="text-4xl block">📖</span>
                     <h4 className="font-serif font-black text-gray-800 text-base">No Diary Thoughts Found</h4>
                     <p className="text-xs text-gray-400 font-medium max-w-sm mx-auto leading-relaxed">
-                      {diarySearchQuery 
-                        ? `No thoughts matched "${diarySearchQuery}". Try a different term or clear the search.`
-                        : diaryViewMode === 'selected'
-                        ? `No thoughts logged for ${selectedDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}. Use the form above to record your thoughts for this date!`
-                        : `Your diary is empty. Start recording special moments and daily reflections above!`
-                      }
+                      {getEmptyDiaryMessage(diarySearchQuery, diaryViewMode, selectedDate)}
                     </p>
                     
     </div>
@@ -2726,14 +2797,16 @@ export const Journal = ({  isPremium,
                   <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Plan Whole-Week Solid Foods</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => onNavigate('ai-meal-planner')}
                     className="px-3.5 py-1.5 rounded-full bg-primary hover:bg-primary/90 text-white text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all border-none font-bold flex items-center gap-1 shadow-sm"
                   >
                     <Utensils className="w-3 h-3" />
                     <span>AI Generate Plan</span>
                   </button>
-                  <button 
+                  <button
+                    type="button"
                     onClick={handleResetWeeklyPlanner}
                     className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-[10px] font-black uppercase tracking-widest hover:bg-gray-200 cursor-pointer transition-colors border-none font-bold"
                   >
@@ -2756,6 +2829,7 @@ export const Journal = ({  isPremium,
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => onNavigate('ai-meal-planner')}
                   className="px-3.5 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-bold rounded-2xl cursor-pointer border-none transition-transform active:scale-95 whitespace-nowrap self-stretch sm:self-auto flex items-center justify-center gap-1"
                 >
@@ -2778,7 +2852,8 @@ export const Journal = ({  isPremium,
                             {recipe ? (
                               <div className="flex justify-between items-start gap-1">
                                 <span className="text-xs font-bold text-gray-700 leading-tight line-clamp-2">{recipe.title}</span>
-                                <button 
+                                <button
+                                  type="button"
                                   onClick={() => handleClearSlot(day, slot)}
                                   className="text-gray-300 hover:text-gray-500 font-black text-sm shrink-0 cursor-pointer border-none bg-transparent"
                                 >
@@ -2786,7 +2861,8 @@ export const Journal = ({  isPremium,
                                 </button>
                               </div>
                             ) : (
-                              <button 
+                              <button
+                                type="button"
                                 onClick={() => setShowRecipePicker({ day, slot })}
                                 className="w-full border-2 border-dashed border-gray-100 hover:border-primary/30 rounded-xl py-2.5 text-[9px] text-gray-400 font-black uppercase tracking-widest text-center cursor-pointer transition-colors bg-transparent"
                               >
@@ -2814,11 +2890,12 @@ export const Journal = ({  isPremium,
 
               <div className="space-y-2">
                 {consolidatedGroceries.length > 0 ? (
-                  consolidatedGroceries.map((item, idx) => {
+                  consolidatedGroceries.map((item) => {
                     const isChecked = groceryChecked.includes(item.name);
                     return (
-                      <button 
-                        key={idx}
+                      <button
+                        type="button"
+                        key={item.name}
                         onClick={() => handleToggleGrocery(item.name)}
                         className={`w-full bg-white p-3.5 rounded-2xl border border-solid text-left flex items-center justify-between cursor-pointer transition-all ${
                           isChecked ? 'bg-primary/5 border-primary/20 opacity-60' : 'bg-white border-gray-100 hover:border-primary/20'
@@ -2873,7 +2950,8 @@ export const Journal = ({  isPremium,
 
               <div className="space-y-3">
                 {allMeals.map(recipe => (
-                  <button 
+                  <button
+                    type="button"
                     key={recipe.id}
                     onClick={() => handleAssignRecipe(recipe.id)}
                     className="w-full p-4 rounded-2xl bg-gray-50 hover:bg-primary/5 hover:border-primary/20 border border-transparent text-left flex gap-3 items-center cursor-pointer transition-all"
@@ -2889,7 +2967,8 @@ export const Journal = ({  isPremium,
                 ))}
               </div>
 
-              <button 
+              <button
+                type="button"
                 onClick={() => setShowRecipePicker(null)} 
                 className="w-full py-4 rounded-2xl bg-gray-100 text-gray-600 font-bold text-xs uppercase tracking-widest cursor-pointer hover:bg-gray-200 text-center border-none"
               >
@@ -2907,32 +2986,17 @@ export const Journal = ({  isPremium,
             
             {/* Header / Actions */}
             <div className="flex justify-between items-center print:hidden">
-              <button 
+              <button
+                type="button"
                 onClick={() => setShowReport(false)} 
                 className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs uppercase tracking-widest rounded-full transition-colors cursor-pointer border-none"
               >
                 ✕ Close Report
               </button>
-              <button 
-                onClick={async () => {
-                  const element = document.getElementById('print-report-content');
-                  if (!element) return;
-                  try {
-                    const canvas = await html2canvas(element, { scale: 2 });
-                    const imgData = canvas.toDataURL('image/png');
-                    const pdf = new jsPDF({
-                      orientation: 'portrait',
-                      unit: 'mm',
-                      format: 'a4'
-                    });
-                    const pdfWidth = pdf.internal.pageSize.getWidth();
-                    const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-                    pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-                    pdf.save('ama-progress-report.pdf');
-                  } catch (e) {
-                    console.error("PDF generation failed", e);
-                    window.print();
-                  }
+              <button
+                type="button"
+                onClick={() => {
+                  void handleExportReportPdf();
                 }}
                 className="flex items-center gap-1.5 bg-primary text-white border-none px-6 py-3 rounded-full text-xs font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg shadow-primary/25"
               >
@@ -2968,8 +3032,8 @@ export const Journal = ({  isPremium,
                   <p className="text-xl font-bold text-gray-800 leading-none">
                     {latestGrowthLog ? `${latestGrowthLog.weight} kg` : 'N/A'}
                   </p>
-                  <p className="text-[9px] font-bold text-gray-400 leading-none mt-1">
-                    {latestGrowthLog ? `${getLatestWeightPercentile(latestGrowthLog.weight)}th percentile` : 'No data logged'}
+                  <p className="text-[9px] font-bold text-gray-500 leading-none mt-1">
+                    {latestGrowthLog ? 'Logged weight' : 'No weight logged'}
                   </p>
                 </div>
                 <div className="bg-gray-50/50 p-4 rounded-2xl border border-solid border-gray-100 text-center space-y-1">
@@ -2977,36 +3041,38 @@ export const Journal = ({  isPremium,
                   <p className="text-xl font-bold text-gray-800 leading-none">
                     {latestGrowthLog ? `${latestGrowthLog.height} cm` : 'N/A'}
                   </p>
-                  <p className="text-[9px] font-bold text-gray-400 leading-none mt-1">
-                    {latestGrowthLog ? `${getLatestHeightPercentile(latestGrowthLog.height)}th percentile` : 'No data logged'}
+                  <p className="text-[9px] font-bold text-gray-500 leading-none mt-1">
+                    {latestGrowthLog ? 'Recorded checkup note' : 'Optional note'}
                   </p>
                 </div>
                 <div className="bg-gray-50/50 p-4 rounded-2xl border border-solid border-gray-100 text-center space-y-1">
-                  <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest leading-none">Fluid Intake Today</p>
+                  <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest leading-none">Today&apos;s Fluids</p>
                   <p className="text-xl font-bold text-gray-800 leading-none">{fluidMl} ml</p>
-                  <p className="text-[9px] font-bold text-gray-400 leading-none mt-1">Target: {fluidTarget} ml</p>
+                  <p className="text-[9px] font-bold text-gray-500 leading-none mt-1">
+                    Hydration total
+                  </p>
                 </div>
                 <div className="bg-gray-50/50 p-4 rounded-2xl border border-solid border-gray-100 text-center space-y-1">
-                  <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest leading-none">Growth Quests Completed</p>
+                  <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest leading-none">Care Notes Saved</p>
                   <p className="text-xl font-bold text-gray-800 leading-none">
-                    {activities.length > 0 ? Math.round((activities.filter(a => a.isCompleted).length / activities.length) * 100) : 0}%
+                    {loggedMeals.length + loggedMoods.length}
                   </p>
                   <p className="text-[9px] font-bold text-primary leading-none mt-1">
-                    {dailyStreak > 0 ? `${dailyStreak} Day Streak Active` : 'No Active Streak'}
+                    Meals &amp; mood logs
                   </p>
                 </div>
               </div>
 
               {/* Solids & Foods Milestone Summary Section */}
               <div className="space-y-4">
-                <h3 className="text-sm font-black text-gray-800 uppercase tracking-widest border-l-4 border-primary pl-2 leading-none">Nutritional Milestones</h3>
+                <h3 className="text-sm font-black text-gray-800 uppercase tracking-widest leading-none">Nutritional Notes</h3>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="bg-gray-50/50 p-4 rounded-2xl border border-solid border-gray-100 space-y-2">
                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Observed Foods (3-Day Log Complete)</p>
                     {clearedAllergensList.length > 0 ? (
                       <div className="flex flex-wrap gap-1">
-                        {clearedAllergensList.map((a, i) => (
-                          <span key={i} className="text-[10px] font-bold bg-primary/10 text-primary px-2 py-0.5 rounded-full">
+                        {clearedAllergensList.map((a) => (
+                          <span key={a.id || a.name} className="text-[10px] font-bold bg-primary/10 text-primary px-2 py-0.5 rounded-full">
                             ✓ {a.name}
                           </span>
                         ))}
@@ -3019,8 +3085,8 @@ export const Journal = ({  isPremium,
                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Under-monitoring / Suspected</p>
                     {suspectedAllergensList.length > 0 ? (
                       <div className="flex flex-wrap gap-1">
-                        {suspectedAllergensList.map((a, i) => (
-                          <span key={i} className="text-[10px] font-bold bg-sky-100 text-gray-800 px-2 py-0.5 rounded-full border border-sky-200">
+                        {suspectedAllergensList.map((a) => (
+                          <span key={a.id || a.name} className="text-[10px] font-bold bg-sky-100 text-gray-800 px-2 py-0.5 rounded-full border border-sky-200">
                             ⚠️ {a.name}
                           </span>
                         ))}
@@ -3059,7 +3125,7 @@ export const Journal = ({  isPremium,
                     <div className="leading-none space-y-1">
                       <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">Typical Stool Note</p>
                       <p className="font-bold text-gray-800 text-sm">
-                        Category {avgStoolType} - {avgStoolType === 4 ? 'Soft Smooth' : avgStoolType > 4 ? 'Loose' : 'Firm'}
+                        Category {avgStoolType} - {getStoolNote(avgStoolType)}
                       </p>
                     </div>
                   </div>
@@ -3069,7 +3135,7 @@ export const Journal = ({  isPremium,
                       <p className="text-[9px] font-black text-primary uppercase tracking-widest">Recent Symptoms/Reactions to Share with Your Doctor:</p>
                       <ul className="list-disc pl-4 text-[11px] font-bold text-gray-700 space-y-0.5">
                         {reactionMealsList.map((m, idx) => (
-                          <li key={idx}>
+                          <li key={m.id || `${m.timestamp || m.title}-${idx}`}>
                             {m.title}: {m.allergyNotes || 'Mild skin rashes reported.'}
                           </li>
                         ))}

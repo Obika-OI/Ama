@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
-import { Plus, Calendar, Clock, ChevronLeft, CheckCircle2, Star, Heart, Activity as ActivityIcon, Droplet, Award, Flame, AlertCircle, Edit3, Trash2, Check, Mic, Search, Crown, Lock, Unlock, RotateCcw, ShieldCheck, Video, VideoOff, Camera, Volume2 } from 'lucide-react';
+import { CheckCircle2, Lock, Unlock, Video, VideoOff, Camera } from 'lucide-react';
 import { TEETH_LIST } from '../constants/babyData';
 import { motion, AnimatePresence } from 'motion/react';
-import { MOCK_ACTIVITIES, THEME } from '../constants';
-import { Activity } from '../types';
 import { BabyCryAnalyzer } from './BabyCryAnalyzer';
 import { ImmunizationScheduler } from './ImmunizationScheduler';
 import { CaregiverShiftHistoryView } from './CaregiverShiftLogger';
+import { secureRandomInt, secureRandomUnitFloat } from '../utils/ids';
+import { apiFetch } from '../utils/apiClient';
+
+const ENERGY_LABEL: Record<string, string> = { Low: '🔋 Low', Medium: '⚡ Med', High: '🔥 High' };
+const CONCENTRATION_LABEL: Record<string, string> = { Low: '☁️ Low', Medium: '🧩 Med', High: '🧠 High' };
+const ATTENTION_LABEL: Record<string, string> = { Low: '🪁 Low', Medium: '🔍 Med', High: '🎯 High' };
 
 export const ActivityTracker = ({ 
   loggedMoods, 
@@ -22,9 +26,6 @@ export const ActivityTracker = ({
   diaperLogs = [],
   onNavigate,
   initialTab = 'sleep',
-  isPremium = true,
-  setIsSubscriptionModalOpen,
-  memories = [],
   setMemories,
   observationLogs = [],
   userRole = 'admin',
@@ -37,7 +38,8 @@ export const ActivityTracker = ({
   hygieneLog: propHygieneLog,
   setHygieneLog: propSetHygieneLog,
   teethingMap: propTeethingMap,
-  setTeethingMap: propSetTeethingMap
+  setTeethingMap: propSetTeethingMap,
+  isSuperAdmin = false
 }: { 
   loggedMoods: any[]; 
   setLoggedMoods: (moods: any) => void;
@@ -67,6 +69,7 @@ export const ActivityTracker = ({
   setHygieneLog?: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   teethingMap?: Record<string, { emerged: boolean; date?: string; symptoms?: string[]; remedies?: string[] }>;
   setTeethingMap?: React.Dispatch<React.SetStateAction<Record<string, { emerged: boolean; date?: string; symptoms?: string[]; remedies?: string[] }>>>;
+  isSuperAdmin?: boolean;
 }) => {
   const [timer, setTimer] = useState(0);
   const [isActive, setIsActive] = useState(false);
@@ -110,13 +113,7 @@ export const ActivityTracker = ({
     return parentName ? `${parentName} (Primary)` : 'Mom (Primary)';
   }, [currentUser, parentName, userRole]);
 
-  const resolvedCaregiverRole = useMemo(() => {
-    if (userRole === 'nanny') return 'Nanny';
-    if (userRole === 'family') return 'Granny';
-    return 'Mom';
-  }, [userRole]);
-
-  const [remSleepEndTime, setRemSleepEndTime] = useState<string | null>(() => {
+  const [remSleepEndTime] = useState<string | null>(() => {
     try {
       const saved = localStorage.getItem('ama_maternal_rem_sleep_end');
       if (!saved) return null;
@@ -131,14 +128,13 @@ export const ActivityTracker = ({
 
   // Smart Video Monitor & AI Generational Growth Capture
   const [videoMonitorActive, setVideoMonitorActive] = useState(false);
-  const [videoCameraPermission, setVideoCameraPermission] = useState<'granted' | 'prompt' | 'denied' | 'unknown'>('unknown');
   const [cameraSettingsLocked, setCameraSettingsLocked] = useState(true);
   const [isCapturingMoment, setIsCapturingMoment] = useState(false);
   const videoMonitorRef = useRef<HTMLVideoElement | null>(null);
   const videoStreamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
-    fetch('/api/omugwo/state')
+    apiFetch('/api/omugwo/state')
       .then(res => (res.ok ? res.json() : null))
       .then(data => {
         if (Array.isArray(data?.wisdomEntries)) {
@@ -148,43 +144,9 @@ export const ActivityTracker = ({
       .catch(() => {});
   }, []);
 
-  // Track camera permission & stop video stream cleanly on unmount
+  // Stop video stream cleanly on unmount
   useEffect(() => {
-    let active = true;
-    const inspectCameraPermission = async () => {
-      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
-      try {
-        if (navigator.permissions?.query) {
-          const permStatus = await navigator.permissions.query({ name: 'camera' as PermissionName });
-          if (!active) return;
-          setVideoCameraPermission(permStatus.state as any);
-          permStatus.onchange = () => {
-            if (active) setVideoCameraPermission(permStatus.state as any);
-          };
-          if (permStatus.state === 'prompt') {
-            try {
-              const probe = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-              if (!active) {
-                probe.getTracks().forEach(t => t.stop());
-                return;
-              }
-              setVideoCameraPermission('granted');
-              probe.getTracks().forEach(t => t.stop());
-            } catch (err: any) {
-              if (!active) return;
-              if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-                setVideoCameraPermission('denied');
-              }
-            }
-          }
-        }
-      } catch {
-        // Ignore unsupported permissions.query('camera')
-      }
-    };
-    inspectCameraPermission();
     return () => {
-      active = false;
       if (videoStreamRef.current) {
         videoStreamRef.current.getTracks().forEach(t => t.stop());
         videoStreamRef.current = null;
@@ -211,17 +173,6 @@ export const ActivityTracker = ({
     return `${hrs}h ${mins}m remaining`;
   }, [remSleepEndTime]);
 
-  const handleToggleRemDelegation = () => {
-    if (remainingRemTime) {
-      setRemSleepEndTime(null);
-      localStorage.removeItem('ama_maternal_rem_sleep_end');
-    } else {
-      const endsAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
-      setRemSleepEndTime(endsAt);
-      localStorage.setItem('ama_maternal_rem_sleep_end', endsAt);
-    }
-  };
-
   const toggleVideoMonitor = async () => {
     if (videoMonitorActive) {
       if (videoStreamRef.current) {
@@ -246,12 +197,10 @@ export const ActivityTracker = ({
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
       videoStreamRef.current = stream;
-      setVideoCameraPermission('granted');
       setMonitorAlert(null);
       setVideoMonitorActive(true);
     } catch (err: any) {
       const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
-      if (denied) setVideoCameraPermission('denied');
       setMonitorAlert(
         denied
           ? 'Camera permission is blocked. Please allow camera access in your browser site settings and tap Video Feed again.'
@@ -263,13 +212,16 @@ export const ActivityTracker = ({
   const handleAiGenerationalCapture = async () => {
     let imageDataUrl = '';
     if (videoMonitorActive && videoMonitorRef.current) {
+      const rawW = videoMonitorRef.current.videoWidth || 640;
+      const rawH = videoMonitorRef.current.videoHeight || 480;
+      const scale = rawW > 960 ? 960 / rawW : 1;
       const canvas = document.createElement('canvas');
-      canvas.width = videoMonitorRef.current.videoWidth || 640;
-      canvas.height = videoMonitorRef.current.videoHeight || 480;
+      canvas.width = Math.round(rawW * scale);
+      canvas.height = Math.round(rawH * scale);
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.drawImage(videoMonitorRef.current, 0, 0, canvas.width, canvas.height);
-        imageDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        imageDataUrl = canvas.toDataURL('image/jpeg', 0.72);
       }
     }
     if (!imageDataUrl) {
@@ -278,7 +230,7 @@ export const ActivityTracker = ({
     }
     setIsCapturingMoment(true);
     try {
-      const res = await fetch('/api/omugwo/capture', {
+      const res = await apiFetch('/api/omugwo/capture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -289,21 +241,28 @@ export const ActivityTracker = ({
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.capture && setMemories) {
+        const cap = data?.capture;
+        if (cap && setMemories) {
+          const resolvedAuthor = cap.relativeName || cap.caregiverName || resolvedCaregiverName || 'Family';
+          const resolvedCaption = cap.caption || 'Candid bonding moment';
           setMemories(prev => [
             {
-              id: data.capture.id,
-              url: data.capture.imageDataUrl,
-              date: data.capture.dateIso,
-              note: `${data.capture.relativeName}: ${data.capture.caption}`
+              id: cap.id || `mem-${Date.now()}`,
+              url: cap.imageDataUrl || cap.imageUrl || imageDataUrl,
+              date: cap.dateIso || cap.createdAt || new Date().toISOString(),
+              note: `${resolvedAuthor}: ${resolvedCaption}`
             },
             ...prev
           ]);
-          setMonitorAlert(`📸 Generational bonding moment saved to Journal Memories: "${data.capture.caption}"`);
+          setMonitorAlert(`📸 Generational bonding moment saved to Journal Memories: "${resolvedCaption}"`);
+        } else {
+          setMonitorAlert('Capture could not be recorded. Please try again.');
         }
+      } else {
+        setMonitorAlert('Unable to save bonding capture right now. Please sign in or try again.');
       }
     } catch {
-      setMonitorAlert('Saved candid bonding snapshot to Journal Memories.');
+      setMonitorAlert('Connection error while saving candid bonding snapshot. Please try again.');
     } finally {
       setIsCapturingMoment(false);
     }
@@ -334,13 +293,13 @@ export const ActivityTracker = ({
   const generateSleepInsight = async () => {
     setIsGeneratingInsight(true);
     try {
-      const response = await fetch("/api/ai/sleep-insights", {
+      const response = await apiFetch("/api/ai/sleep-insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ babyName, sleepLogs, loggedMoods })
       });
       const data = await response.json();
-      if (data && data.insight) {
+      if (data?.insight) {
         setSleepInsight(data.insight);
       } else {
         setSleepInsight("• Nap Duration: Regular nap tracking helps pinpoint wake windows.\n• Sweet Spot: Schedule naps 1.5-2 hours post-wake.\n• Soothing Tip: Maintain quiet, dim lighting before naps.");
@@ -361,8 +320,8 @@ export const ActivityTracker = ({
       if (typeof log.duration === 'string') {
         const hrsMatch = log.duration.match(/(\d+)\s*h/);
         const minsMatch = log.duration.match(/(\d+)\s*m/);
-        const h = hrsMatch ? parseFloat(hrsMatch[1]) : 0;
-        const m = minsMatch ? parseFloat(minsMatch[1]) : 0;
+        const h = hrsMatch ? Number.parseFloat(hrsMatch[1]) : 0;
+        const m = minsMatch ? Number.parseFloat(minsMatch[1]) : 0;
         const total = h + m / 60;
         if (total > 0) durationHours = Math.round(total * 10) / 10;
       }
@@ -397,8 +356,6 @@ export const ActivityTracker = ({
   const avgSleepDuration = correlationData.length > 0
     ? (correlationData.reduce((sum, item) => sum + item.durationHours, 0) / correlationData.length).toFixed(1)
     : '0';
-  const happyNapsCount = correlationData.filter(d => d.score >= 70).length;
-  const happyRatio = correlationData.length > 0 ? Math.round((happyNapsCount / correlationData.length) * 100) : 0;
 
   const lullabies = [
     // 3 Free Base Lullabies
@@ -429,11 +386,11 @@ export const ActivityTracker = ({
     { id: 23, name: 'Angel Slumber Meadow', duration: '5:30', isPremium: true }
   ];
 
-  // --- MOVED STATES FOR CARE & GROWTH ---
+  // Care and growth state
   const [activeTab, setActiveTab] = useState<'sleep' | 'care' | 'cry'>(initialTab);
 
   // 1. Outdoor & Sunlight Exposure
-  const [localSunlightToday, setLocalSunlightToday] = useState<number>(() => parseFloat(localStorage.getItem('sun_today') || '0'));
+  const [localSunlightToday, setLocalSunlightToday] = useState<number>(() => Number.parseFloat(localStorage.getItem('sun_today') || '0'));
   const sunlightToday = propSunlightToday !== undefined ? propSunlightToday : localSunlightToday;
   const setSunlightToday = propSetSunlightToday || setLocalSunlightToday;
   const [sunlightGoal] = useState<number>(15);
@@ -493,8 +450,8 @@ export const ActivityTracker = ({
       const today = new Date();
       const match = timeStr.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
       if (!match) return today;
-      let hours = parseInt(match[1]);
-      const minutes = parseInt(match[2]);
+      let hours = Number.parseInt(match[1], 10);
+      const minutes = Number.parseInt(match[2], 10);
       const ampm = match[3].toUpperCase();
       if (ampm === 'PM' && hours < 12) hours += 12;
       if (ampm === 'AM' && hours === 12) hours = 0;
@@ -578,7 +535,11 @@ export const ActivityTracker = ({
 
   const stopAllAudio = () => {
     if (noiseSourceRef.current) {
-      try { noiseSourceRef.current.stop(); } catch (e) {}
+      try {
+        noiseSourceRef.current.stop();
+      } catch (e) {
+        console.warn('Audio source stop warning:', e);
+      }
       noiseSourceRef.current = null;
     }
     if (lullabyIntervalRef.current) {
@@ -606,12 +567,12 @@ export const ActivityTracker = ({
 
       if (type === 'white') {
         for (let i = 0; i < bufferSize; i++) {
-          data[i] = Math.random() * 2 - 1;
+          data[i] = secureRandomUnitFloat() * 2 - 1;
         }
       } else {
         let lastOut = 0.0;
         for (let i = 0; i < bufferSize; i++) {
-          const white = Math.random() * 2 - 1;
+          const white = secureRandomUnitFloat() * 2 - 1;
           data[i] = (lastOut + (0.02 * white)) / 1.02;
           lastOut = data[i];
           data[i] *= 3.5;
@@ -661,7 +622,7 @@ export const ActivityTracker = ({
         const chimeGain = ctx.createGain();
 
         osc.type = 'sine';
-        const randomNote = pentatonicNotes[Math.floor(Math.random() * pentatonicNotes.length)];
+        const randomNote = pentatonicNotes[secureRandomInt(0, pentatonicNotes.length - 1)];
         osc.frequency.setValueAtTime(randomNote * 1.5, ctx.currentTime);
 
         chimeGain.gain.setValueAtTime(0, ctx.currentTime);
@@ -1195,6 +1156,7 @@ export const ActivityTracker = ({
           { id: 'care', label: '🩺 Care & Moments' }
         ].map(tab => (
           <button
+            type="button"
             key={tab.id}
             onClick={() => setActiveTab(tab.id as any)}
             className={`flex-1 py-2.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all border-none cursor-pointer ${
@@ -1219,7 +1181,7 @@ export const ActivityTracker = ({
             className="bg-[#37b1f5] text-gray-800 p-5 rounded-[32px] flex items-center justify-between shadow-lg border border-white"
           >
             <div className="flex items-center gap-4">
-              <span className="text-3xl animate-bounce">👶</span>
+              <span className="text-3xl">👶</span>
               <div className="text-left">
                 <p className="font-serif font-black text-sm uppercase tracking-wider">Baby Sound Alert</p>
                 <p className="text-[11px] font-medium opacity-90">{monitorAlert}</p>
@@ -1227,7 +1189,8 @@ export const ActivityTracker = ({
     </div>
               
     </div>
-            <button 
+            <button
+              type="button"
               onClick={() => setMonitorAlert(null)}
               className="w-8 h-8 rounded-full bg-white/20 text-gray-800 flex items-center justify-center hover:bg-white/30 transition-all font-bold text-xs"
             >
@@ -1266,6 +1229,7 @@ export const ActivityTracker = ({
                   <span>{videoMonitorActive ? 'Stop Video' : 'Video Feed'}</span>
                 </button>
                 <button
+                  type="button"
                   onClick={isListening ? stopListening : startListening}
                   className={`px-4 py-2 rounded-full text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer border-none ${
                     isListening ? 'bg-primary/20 text-primary shadow-md' : 'bg-primary text-white shadow-md shadow-primary/20'
@@ -1280,16 +1244,16 @@ export const ActivityTracker = ({
             <div className="bg-white/80 p-3.5 rounded-3xl border border-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
                   <span className="text-[9px] font-black uppercase tracking-widest text-emerald-700">
-                    Active Account: {resolvedCaregiverName}
+                    Active Caregiver: {resolvedCaregiverName}
                   </span>
                 </div>
-                <p className="text-[10px] text-gray-600 font-medium">
-                  {remainingRemTime
-                    ? `🛌 Mom's 4h Rest Window Active (${remainingRemTime}) • Monitoring active`
-                    : `Active monitoring by signed-in account (${resolvedCaregiverName})`}
-                </p>
+                {remainingRemTime && (
+                  <p className="text-[10px] text-gray-600 font-medium">
+                    🛌 Mom&apos;s 4h Rest Window Active ({remainingRemTime})
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1303,7 +1267,7 @@ export const ActivityTracker = ({
                     className="px-2.5 py-1 rounded-full bg-slate-800 text-sky-300 text-[9px] font-black uppercase tracking-wider border border-sky-400/30 cursor-pointer flex items-center gap-1"
                   >
                     {cameraSettingsLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                    <span>{cameraSettingsLocked ? 'Granny Settings Locked' : 'Settings Unlocked'}</span>
+                    <span>{cameraSettingsLocked ? 'Settings Locked' : 'Settings Unlocked'}</span>
                   </button>
                   <button
                     type="button"
@@ -1312,7 +1276,7 @@ export const ActivityTracker = ({
                     className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-black uppercase tracking-wider border-none cursor-pointer flex items-center gap-1"
                   >
                     <Camera className="w-3.5 h-3.5" />
-                    <span>{isCapturingMoment ? 'AI Capturing...' : '📸 AI Capture Bonding Moment'}</span>
+                    <span>{isCapturingMoment ? 'Capturing...' : '📸 Capture Moment'}</span>
                   </button>
                 </div>
                 <div className="relative rounded-2xl overflow-hidden bg-black aspect-video max-h-56 border border-slate-800">
@@ -1324,7 +1288,7 @@ export const ActivityTracker = ({
             <div className="bg-white/60 p-4 rounded-3xl space-y-3 border border-white/50">
               <div className="flex items-center justify-between text-[10px]">
                 <span className="font-black text-gray-400 uppercase tracking-widest">Audio Status:</span>
-                <span className={`font-black uppercase tracking-wider ${isListening ? 'text-primary animate-pulse' : 'text-gray-400'}`}>
+                <span className={`font-black uppercase tracking-wider ${isListening ? 'text-primary' : 'text-gray-400'}`}>
                   {isListening ? '🟢 LISTENING ACTIVE' : '⚪ OFFLINE'}
                 </span>
               </div>
@@ -1343,7 +1307,7 @@ export const ActivityTracker = ({
                     />
                   </div>
                   {decibels > 40 && (
-                    <p className="text-[9px] font-black text-primary uppercase tracking-wider animate-pulse">
+                    <p className="text-[9px] font-black text-primary uppercase tracking-wider">
                       ⚠️ Sound detected! Alerting {resolvedCaregiverName}.
                     </p>
                   )}
@@ -1351,7 +1315,7 @@ export const ActivityTracker = ({
               )}
 
               <p className="text-[10px] text-muted leading-relaxed font-medium">
-                Detects crying above 40dB to auto-log wake/mood, lets Granny &amp; family members view the locked video feed safely, and uses AI to auto-capture grandparent bonding photos to Journal Memories.
+                Detects crying above 40dB to log wake cues and share locked video monitoring with family.
               </p>
             </div>
           </motion.div>
@@ -1366,7 +1330,8 @@ export const ActivityTracker = ({
               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest text-center">Log Current Mood</p>
               <div className="flex justify-center gap-4">
                 {BABY_MOODS.map(m => (
-                  <button 
+                  <button
+                    type="button"
                     key={m}
                     onClick={() => setLoggedMoods([...loggedMoods, { mood: m, timestamp: new Date().toISOString() }])}
                     className="text-3xl transition-all cursor-pointer bg-transparent border-none outline-none hover:scale-110 active:scale-95"
@@ -1485,6 +1450,7 @@ export const ActivityTracker = ({
                   { id: 'celestial', label: '🎵 Bells', desc: 'Celestial' },
                 ].map(snd => (
                   <button
+                    type="button"
                     key={snd.id}
                     onClick={() => {
                       if (activeSound === snd.id) {
@@ -1506,6 +1472,7 @@ export const ActivityTracker = ({
 
               {(activeSound !== 'none' || playingLullaby !== null) && (
                 <button
+                  type="button"
                   onClick={() => {
                     stopAllAudio();
                     setPlayingLullaby(null);
@@ -1528,7 +1495,7 @@ export const ActivityTracker = ({
                   max="1"
                   step="0.05"
                   value={volume}
-                  onChange={e => setVolume(parseFloat(e.target.value))}
+                  onChange={e => setVolume(Number.parseFloat(e.target.value))}
                   className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary"
                 />
               </div>
@@ -1539,6 +1506,7 @@ export const ActivityTracker = ({
                 <div className="grid grid-cols-5 gap-1">
                   {['off', '5m', '15m', '30m', '60m'].map(timer => (
                     <button
+                      type="button"
                       key={timer}
                       onClick={() => setSoundTimer(timer)}
                       className={`py-1.5 rounded-lg text-[9px] font-black uppercase border-none cursor-pointer ${soundTimer === timer ? 'bg-primary/20 text-primary font-black' : 'bg-white text-gray-400 border border-solid border-gray-100'}`}
@@ -1557,7 +1525,7 @@ export const ActivityTracker = ({
                     <div key={blessing.id} className="flex justify-between items-center p-3 bg-sky-50/70 rounded-2xl border border-sky-200 shadow-xs">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-9 h-9 rounded-xl bg-sky-400 text-white flex items-center justify-center shrink-0">
-                          🏡
+                          {userRole === 'family' ? '🏡' : '🎙️'}
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-gray-800 leading-tight truncate">{blessing.title}</p>
@@ -1605,7 +1573,8 @@ export const ActivityTracker = ({
                             <p className="text-[8px] font-black text-muted uppercase tracking-widest">{lullaby.duration}</p>
                           </div>
                         </div>
-                        <button 
+                        <button
+                          type="button"
                           onClick={() => {
                             if (playingLullaby === lullaby.id) {
                               setPlayingLullaby(null);
@@ -1649,20 +1618,20 @@ export const ActivityTracker = ({
                       <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
                       <XAxis dataKey="sleep" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#9ca3af' }} />
                       <YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#9ca3af' }} />
-                      <RechartsTooltip formatter={(value: any, name: any, props: any) => [`${value}% (${props.payload.mood})`, 'Baby Mood Score']} labelFormatter={(label: any) => `Sleep Duration: ${label}`} />
-                      <Line type="monotone" dataKey="score" stroke="#8b5cf6" strokeWidth={3} dot={{ r: 5 }} name="Baby Happiness %" />
+                      <RechartsTooltip formatter={(value: any, _name: any, props: any) => [`${value}% (${props.payload.mood})`, 'Post-Nap Comfort']} labelFormatter={(label: any) => `Sleep Duration: ${label}`} />
+                      <Line type="monotone" dataKey="score" stroke="#8b5cf6" strokeWidth={3} dot={{ r: 5 }} name="Post-Nap Mood Observation" />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-                <p className="text-[10px] text-gray-400 text-center">
-                  Data from <span className="font-bold text-gray-700">{correlationData.length} recorded nap sessions</span> shows average sleep of <span className="font-bold text-gray-700">{avgSleepDuration}h</span> with <span className="font-bold text-primary">{happyRatio}%</span> positive post-nap mood.
+                <p className="text-[10px] text-gray-500 text-center">
+                  {correlationData.length} logged naps · Avg {avgSleepDuration}h
                 </p>
               </>
             ) : (
-              <div className="bg-gray-50/70 p-6 rounded-3xl text-center space-y-2 border border-dashed border-gray-200">
-                <p className="text-xs font-bold text-gray-700">No sleep sessions recorded yet today</p>
-                <p className="text-[11px] text-gray-400 max-w-sm mx-auto">
-                  Start the active nap timer or log sleep above. The chart dynamically calculates your baby's sleep duration and post-nap mood correlation from your real logs.
+              <div className="bg-gray-50/70 p-6 rounded-3xl text-center space-y-1.5 border border-dashed border-gray-200">
+                <p className="text-xs font-bold text-gray-700">No sleep logs yet</p>
+                <p className="text-[11px] text-gray-500 max-w-sm mx-auto">
+                  Log naps to view sleep and mood patterns.
                 </p>
               </div>
             )}
@@ -1682,7 +1651,8 @@ export const ActivityTracker = ({
                 </div>
               </div>
               {!sleepInsight && !isGeneratingInsight && (
-                <button 
+                <button
+                  type="button"
                   onClick={generateSleepInsight}
                   className="px-4 py-2 bg-primary text-white rounded-full text-[10px] font-black uppercase tracking-widest cursor-pointer shadow-md hover:scale-105 transition-all border-none"
                 >
@@ -1692,7 +1662,7 @@ export const ActivityTracker = ({
             </div>
 
             {isGeneratingInsight && (
-              <div className="bg-primary/5 rounded-2xl p-6 text-center space-y-3 animate-pulse">
+              <div className="bg-primary/5 rounded-2xl p-6 text-center space-y-3">
                 <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin mx-auto" />
                 <p className="text-[10px] font-black text-primary uppercase tracking-widest">Analyzing past 7 days...</p>
               </div>
@@ -1703,7 +1673,8 @@ export const ActivityTracker = ({
                 <div className="text-[11px] text-gray-800 leading-relaxed space-y-2 whitespace-pre-wrap">
                   {sleepInsight}
                 </div>
-                <button 
+                <button
+                  type="button"
                   onClick={generateSleepInsight}
                   className="mt-4 text-[9px] font-black text-primary uppercase tracking-widest hover:text-primary/80 transition-colors cursor-pointer border-none bg-transparent"
                 >
@@ -1722,7 +1693,7 @@ export const ActivityTracker = ({
                   initial={{ y: 20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: i * 0.1 }}
-                  key={i} 
+                  key={log.timestamp || `${log.start}-${log.end}-${i}`} 
                   className="bg-card p-6 rounded-[32px] shadow-sm flex justify-between items-center border border-white"
                 >
                   <div className="space-y-1">
@@ -1791,6 +1762,7 @@ export const ActivityTracker = ({
               </div>
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={() => setSunTimerActive(!sunTimerActive)}
                   className={`flex-1 py-3 rounded-2xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none transition-all ${sunTimerActive ? 'bg-primary text-white' : 'bg-primary hover:bg-primary/90 text-white'}`}
                 >
@@ -1798,6 +1770,7 @@ export const ActivityTracker = ({
                 </button>
                 {sunSeconds > 0 && (
                   <button
+                    type="button"
                     onClick={() => saveSunlight(sunSeconds / 60)}
                     className="px-4 bg-primary text-white rounded-2xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none hover:bg-primary/90"
                   >
@@ -1849,6 +1822,7 @@ export const ActivityTracker = ({
                       
     </div>
                     <button
+                      type="button"
                       onClick={() => toggleHygiene(item.id)}
                       className={`w-10 h-10 rounded-full flex items-center justify-center border-none cursor-pointer transition-colors ${loggedDate ? 'bg-primary text-white' : 'bg-gray-100 text-gray-400'}`}
                     >
@@ -1889,6 +1863,7 @@ export const ActivityTracker = ({
                       const data = teethingMap[t.id];
                       return (
                         <button
+                          type="button"
                           key={t.id}
                           onClick={() => handleToothClick(t.id)}
                           className={`w-10 h-11 rounded-b-2xl border-none cursor-pointer flex flex-col items-center justify-center text-[10px] font-black transition-all shadow-sm ${data?.emerged ? 'bg-primary text-white font-black' : 'bg-white text-gray-300 border border-solid border-gray-100'}`}
@@ -1910,6 +1885,7 @@ export const ActivityTracker = ({
                       const data = teethingMap[t.id];
                       return (
                         <button
+                          type="button"
                           key={t.id}
                           onClick={() => handleToothClick(t.id)}
                           className={`w-10 h-11 rounded-t-2xl border-none cursor-pointer flex flex-col items-center justify-center text-[10px] font-black transition-all shadow-sm ${data?.emerged ? 'bg-primary text-white font-black' : 'bg-white text-gray-300 border border-solid border-gray-100'}`}
@@ -1933,12 +1909,13 @@ export const ActivityTracker = ({
                     <p className="text-xs font-black text-gray-800 uppercase tracking-widest">
                       Configure: {TEETH_LIST.find(t => t.id === selectedTooth)?.name}
                     </p>
-                    <button onClick={() => setSelectedTooth(null)} className="text-xs font-bold text-gray-400 bg-none border-none cursor-pointer">Close</button>
+                    <button type="button" onClick={() => setSelectedTooth(null)} className="text-xs font-bold text-gray-400 bg-none border-none cursor-pointer">Close</button>
                   </div>
 
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-gray-600">Has Emerged / Erupted?</span>
                     <button
+                      type="button"
                       onClick={() => setSelectedToothEmerged(!selectedToothEmerged)}
                       className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest cursor-pointer border-none transition-all ${selectedToothEmerged ? 'bg-primary text-white' : 'bg-gray-200 text-gray-500'}`}
                     >
@@ -1959,10 +1936,11 @@ export const ActivityTracker = ({
                   )}
 
                   <div className="space-y-2">
-                    <label className="text-[8px] font-bold text-gray-400 block uppercase">Symptoms Tracked</label>
+                    <p className="text-[8px] font-bold text-gray-400 block uppercase">Symptoms Tracked</p>
                     <div className="flex flex-wrap gap-1.5 font-bold">
                       {['Drooling', 'Mild Fever', 'Fussiness', 'Biting'].map(sym => (
                         <button
+                          type="button"
                           key={sym}
                           onClick={() => setSelectedToothSymptoms(prev => prev.includes(sym) ? prev.filter(x => x !== sym) : [...prev, sym])}
                           className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase border-none cursor-pointer ${selectedToothSymptoms.includes(sym) ? 'bg-primary/20 text-primary' : 'bg-white text-gray-400 border border-solid border-gray-100'}`}
@@ -1974,10 +1952,11 @@ export const ActivityTracker = ({
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[8px] font-bold text-gray-400 block uppercase">Remedies Applied</label>
+                    <p className="text-[8px] font-bold text-gray-400 block uppercase">Remedies Applied</p>
                     <div className="flex flex-wrap gap-1.5 font-bold">
                       {['Cold Teether', 'Gum Massage', 'Pain Reliever', 'None'].map(rem => (
                         <button
+                          type="button"
                           key={rem}
                           onClick={() => setSelectedToothRemedies(prev => prev.includes(rem) ? prev.filter(x => x !== rem) : [...prev, rem])}
                           className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase border-none cursor-pointer ${selectedToothRemedies.includes(rem) ? 'bg-primary/20 text-primary' : 'bg-white text-gray-400 border border-solid border-gray-100'}`}
@@ -1989,6 +1968,7 @@ export const ActivityTracker = ({
                   </div>
 
                   <button
+                    type="button"
                     onClick={saveToothStatus}
                     className="w-full bg-primary text-white py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none hover:bg-primary/95 transition-all"
                   >
@@ -2021,7 +2001,8 @@ export const ActivityTracker = ({
     </div>
                         
     </div>
-                      <button 
+                      <button
+                        type="button"
                         onClick={() => {
                           const updated = scheduledActivities.map(a => a.id === scheduled.id ? { ...a, completed: !a.completed } : a);
                           setScheduledActivities(updated);
@@ -2044,6 +2025,7 @@ export const ActivityTracker = ({
                         <div className="flex gap-2">
                           {['Low', 'Medium', 'High'].map(level => (
                             <button
+                              type="button"
                               key={level}
                               onClick={() => {
                                 const updated = scheduledActivities.map(a => a.id === scheduled.id ? { ...a, energy: level } : a);
@@ -2051,7 +2033,7 @@ export const ActivityTracker = ({
                               }}
                               className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border-none cursor-pointer ${scheduled.energy === level ? 'bg-primary text-white shadow-sm font-bold' : 'bg-white text-gray-400 border border-gray-100/50'}`}
                             >
-                              {level === 'Low' ? '🔋 Low' : level === 'Medium' ? '⚡ Med' : '🔥 High'}
+                              {ENERGY_LABEL[level]}
                             </button>
                           ))}
                           
@@ -2068,6 +2050,7 @@ export const ActivityTracker = ({
                         <div className="flex gap-2">
                           {['Low', 'Medium', 'High'].map(level => (
                             <button
+                              type="button"
                               key={level}
                               onClick={() => {
                                 const updated = scheduledActivities.map(a => a.id === scheduled.id ? { ...a, concentration: level } : a);
@@ -2075,7 +2058,7 @@ export const ActivityTracker = ({
                               }}
                               className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border-none cursor-pointer ${scheduled.concentration === level ? 'bg-primary text-white shadow-sm font-bold' : 'bg-white text-gray-400 border border-gray-100/50'}`}
                             >
-                              {level === 'Low' ? '☁️ Low' : level === 'Medium' ? '🧩 Med' : '🧠 High'}
+                              {CONCENTRATION_LABEL[level]}
                             </button>
                           ))}
                           
@@ -2092,6 +2075,7 @@ export const ActivityTracker = ({
                         <div className="flex gap-2">
                           {['Low', 'Medium', 'High'].map(level => (
                             <button
+                              type="button"
                               key={level}
                               onClick={() => {
                                 const updated = scheduledActivities.map(a => a.id === scheduled.id ? { ...a, attention: level } : a);
@@ -2099,7 +2083,7 @@ export const ActivityTracker = ({
                               }}
                               className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border-none cursor-pointer ${scheduled.attention === level ? 'bg-primary text-white shadow-sm font-bold' : 'bg-white text-gray-400 border border-gray-100/50'}`}
                             >
-                              {level === 'Low' ? '🪁 Low' : level === 'Medium' ? '🔍 Med' : '🎯 High'}
+                              {ATTENTION_LABEL[level]}
                             </button>
                           ))}
                           
@@ -2120,12 +2104,13 @@ export const ActivityTracker = ({
     </div>
 
           {/* Read-Only Caregiver Shift & Handover History for Parents & Family */}
-          {(userRole === 'admin' || userRole === 'family') && (
+          {!isSuperAdmin && (userRole === 'admin' || userRole === 'family') && (
             <div className="md:col-span-2">
               <CaregiverShiftHistoryView
                 userRole={userRole}
                 currentUser={currentUser}
                 babyName={babyName}
+                isSuperAdmin={isSuperAdmin}
               />
             </div>
           )}

@@ -1,9 +1,11 @@
 import {
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   setDoc,
@@ -13,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { secureRandomToken } from './ids';
 
 export type VillageRole = 'admin' | 'family' | 'nanny';
 
@@ -55,6 +58,9 @@ export interface VillageMemberRecord {
 export interface VillageHubDoc {
   villageToken: string;
   ownerId: string;
+  memberUids?: string[];
+  familyUids?: string[];
+  memberRoles?: Record<string, VillageRole>;
   babyName?: string;
   babyDob?: string;
   babyAge?: string;
@@ -65,6 +71,15 @@ export interface VillageHubDoc {
   vaccineSchedule?: any[];
   encryptedPayload?: string;
   updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface UserVillageIndexEntry {
+  villageToken: string;
+  villageOwnerId: string;
+  babyName: string;
+  role: VillageRole;
+  isOwnChild: boolean;
   updatedAt: string;
 }
 
@@ -104,22 +119,22 @@ export function isValidFirestoreId(val: unknown): val is string {
 
 export function sanitizeFirestoreId(raw: string, prefix = 'log'): string {
   const cleaned = String(raw || '')
-    .replace(/[^a-zA-Z0-9_-]/g, '_')
-    .replace(/_+/g, '_')
+    .replaceAll(/[^a-zA-Z0-9_-]/g, '_')
+    .replaceAll(/_+/g, '_')
     .slice(0, 110);
   if (cleaned && VALID_ID_RE.test(cleaned)) return cleaned;
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  return `${prefix}_${Date.now().toString(36)}_${secureRandomToken(6)}`;
 }
 
 export function extractVillageInviteFromInput(rawInput: string): {
   villageToken: string | null;
-  role: VillageRole | null;
+  role: 'family' | 'nanny' | null;
   babyName: string | null;
+  ownerId: string | null;
 } {
   const input = String(rawInput || '').trim();
-  if (!input) return { villageToken: null, role: null, babyName: null };
+  if (!input) return { villageToken: null, role: null, babyName: null, ownerId: null };
 
-  // Handle full URL, hash fragment, or query string
   const queryOrHashMatch = input.match(/[#?]([^#\s]+)$/);
   if (queryOrHashMatch || input.includes('village=')) {
     const paramStr = queryOrHashMatch ? queryOrHashMatch[1] : input.replace(/^[#?]+/, '');
@@ -127,21 +142,27 @@ export function extractVillageInviteFromInput(rawInput: string): {
     const t = params.get('village');
     const r = params.get('role');
     const b = params.get('baby');
-    const role: VillageRole | null = r === 'admin' || r === 'family' || r === 'nanny' ? r : null;
+    const o = params.get('owner');
+    const role: 'family' | 'nanny' | null = r === 'family' || r === 'nanny' ? r : null;
     if (t && isValidFirestoreId(t)) {
       return {
         villageToken: t,
         role,
-        babyName: b ? b.slice(0, 80) : null
+        babyName: b ? b.slice(0, 80) : null,
+        ownerId: o && isValidFirestoreId(o) ? o : null
       };
     }
     const tokenRegexMatch = input.match(/village=([a-zA-Z0-9_-]+)/i);
-    const roleRegexMatch = input.match(/role=(admin|family|nanny)/i);
+    const roleRegexMatch = input.match(/role=(family|nanny)/i);
+    const ownerRegexMatch = input.match(/owner=([a-zA-Z0-9_-]+)/i);
     if (tokenRegexMatch?.[1] && isValidFirestoreId(tokenRegexMatch[1])) {
+      const parsedRole = roleRegexMatch?.[1]?.toLowerCase();
+      const parsedOwner = ownerRegexMatch?.[1];
       return {
         villageToken: tokenRegexMatch[1],
-        role: (roleRegexMatch?.[1] as VillageRole | undefined) || null,
-        babyName: null
+        role: parsedRole === 'family' || parsedRole === 'nanny' ? parsedRole : null,
+        babyName: null,
+        ownerId: parsedOwner && isValidFirestoreId(parsedOwner) ? parsedOwner : null
       };
     }
   }
@@ -149,16 +170,18 @@ export function extractVillageInviteFromInput(rawInput: string): {
   return {
     villageToken: isValidFirestoreId(input) ? input : null,
     role: null,
-    babyName: null
+    babyName: null,
+    ownerId: null
   };
 }
 
 export function parseVillageInviteFromUrl(): {
   villageToken: string | null;
-  role: VillageRole | null;
+  role: 'family' | 'nanny' | null;
   babyName: string | null;
+  ownerId: string | null;
 } {
-  if (typeof window === 'undefined') return { villageToken: null, role: null, babyName: null };
+  if (typeof window === 'undefined') return { villageToken: null, role: null, babyName: null, ownerId: null };
   const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
   const hashParams = new URLSearchParams(rawHash);
   const searchParams = new URLSearchParams(window.location.search);
@@ -166,9 +189,10 @@ export function parseVillageInviteFromUrl(): {
   const token = hashParams.get('village') || searchParams.get('village');
   const rawRole = hashParams.get('role') || searchParams.get('role');
   const baby = hashParams.get('baby') || searchParams.get('baby');
+  const owner = hashParams.get('owner') || searchParams.get('owner');
 
-  const role: VillageRole | null =
-    rawRole === 'admin' || rawRole === 'family' || rawRole === 'nanny' ? rawRole : null;
+  const role: 'family' | 'nanny' | null =
+    rawRole === 'family' || rawRole === 'nanny' ? rawRole : null;
 
   let decodedBaby: string | null = null;
   if (baby) {
@@ -182,8 +206,41 @@ export function parseVillageInviteFromUrl(): {
   return {
     villageToken: token && isValidFirestoreId(token) ? token : null,
     role,
-    babyName: decodedBaby
+    babyName: decodedBaby,
+    ownerId: owner && isValidFirestoreId(owner) ? owner : null
   };
+}
+
+export function clearVillageInviteFromUrl(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    let changed = false;
+
+    if (
+      url.searchParams.has('village') ||
+      url.searchParams.has('role') ||
+      url.searchParams.has('baby') ||
+      url.searchParams.has('owner')
+    ) {
+      url.searchParams.delete('village');
+      url.searchParams.delete('role');
+      url.searchParams.delete('baby');
+      url.searchParams.delete('owner');
+      changed = true;
+    }
+
+    if (url.hash.includes('village=') || url.hash.includes('role=') || url.hash.includes('owner=')) {
+      url.hash = '';
+      changed = true;
+    }
+
+    if (changed) {
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  } catch (err) {
+    console.warn('Could not clear invite URL parameters:', err);
+  }
 }
 
 export function getStoredVillageToken(): string {
@@ -263,7 +320,9 @@ export function loadVillageConnections(): VillageConnectionEntry[] {
 export function saveVillageConnections(entries: VillageConnectionEntry[]): void {
   try {
     localStorage.setItem(VILLAGE_CONNECTIONS_KEY, JSON.stringify(entries.slice(0, 30)));
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to save village connections:', err);
+  }
 }
 
 export function upsertVillageConnectionEntry(entry: VillageConnectionEntry): VillageConnectionEntry[] {
@@ -290,7 +349,9 @@ export function removeVillageConnectionEntry(villageToken: string): VillageConne
   saveVillageConnections(next);
   try {
     localStorage.removeItem(`ama_village_cache_${villageToken}`);
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to clear village cache:', err);
+  }
   return next;
 }
 
@@ -298,7 +359,9 @@ export function saveVillageLocalCache(villageToken: string, snapshot: VillageLoc
   if (!isValidFirestoreId(villageToken)) return;
   try {
     localStorage.setItem(`ama_village_cache_${villageToken}`, JSON.stringify(snapshot));
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to persist village cache:', err);
+  }
 }
 
 export function loadVillageLocalCache(villageToken: string): VillageLocalCacheSnapshot | null {
@@ -313,9 +376,9 @@ export function loadVillageLocalCache(villageToken: string): VillageLocalCacheSn
 }
 
 export function generateNewVillageToken(babyName: string, uid?: string): string {
-  const cleanBaby = (babyName || 'BABY').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12) || 'BABY';
-  const uidPart = (uid || 'HUB').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || 'HUB';
-  const suffix = `${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
+  const cleanBaby = (babyName || 'BABY').replaceAll(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12) || 'BABY';
+  const uidPart = (uid || 'HUB').replaceAll(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || 'HUB';
+  const suffix = `${Date.now().toString(36).slice(-4)}${secureRandomToken(4)}`.toUpperCase();
   return sanitizeFirestoreId(`VILLAGE_${cleanBaby}_${uidPart}_${suffix}`, 'VILLAGE');
 }
 
@@ -325,7 +388,9 @@ export function ensureVillageToken(babyName: string, uid?: string): string {
   const generated = generateNewVillageToken(babyName, uid);
   try {
     localStorage.setItem('ama_village_sync_token', generated);
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to persist village token:', err);
+  }
   return generated;
 }
 
@@ -333,14 +398,104 @@ export function clearStoredVillageConnection() {
   try {
     localStorage.removeItem('ama_village_sync_token');
     localStorage.removeItem('ama_village_owner_id');
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to clear village connection keys:', err);
+  }
 }
 
+export function resolveVillageOwnerId(explicitOwnerId?: string | null, villageToken?: string): string {
+  if (explicitOwnerId && isValidFirestoreId(explicitOwnerId)) {
+    return explicitOwnerId;
+  }
+  if (villageToken && isValidFirestoreId(villageToken)) {
+    const matched = loadVillageConnections().find((c) => c.villageToken === villageToken);
+    if (matched?.villageOwnerId && isValidFirestoreId(matched.villageOwnerId)) {
+      return matched.villageOwnerId;
+    }
+  }
+  try {
+    const stored = localStorage.getItem('ama_village_owner_id') || '';
+    if (isValidFirestoreId(stored)) return stored;
+  } catch {
+    // ignore storage read issues
+  }
+  return '';
+}
+
+export function buildUserVillageIndex(entries: VillageConnectionEntry[]): {
+  villageIndex: Record<string, UserVillageIndexEntry>;
+  ownedVillageIds: string[];
+  joinedVillageIds: string[];
+} {
+  const villageIndex: Record<string, UserVillageIndexEntry> = {};
+  const ownedVillageIds: string[] = [];
+  const joinedVillageIds: string[] = [];
+  const limited = (entries || []).filter((e) => e && isValidFirestoreId(e.villageToken)).slice(0, 25);
+
+  for (const e of limited) {
+    const isOwn = Boolean(e.isOwnChild || e.role === 'admin');
+    villageIndex[e.villageToken] = {
+      villageToken: e.villageToken,
+      villageOwnerId: isValidFirestoreId(e.villageOwnerId) ? e.villageOwnerId : '',
+      babyName: String(e.babyName || 'Baby').slice(0, 80),
+      role: e.role,
+      isOwnChild: isOwn,
+      updatedAt: String(e.lastSyncedAt || e.addedAt || new Date().toISOString()).slice(0, 64),
+    };
+    if (isOwn) {
+      if (!ownedVillageIds.includes(e.villageToken)) ownedVillageIds.push(e.villageToken);
+    } else if (!joinedVillageIds.includes(e.villageToken)) {
+      joinedVillageIds.push(e.villageToken);
+    }
+  }
+
+  return { villageIndex, ownedVillageIds, joinedVillageIds };
+}
+
+export function villageDocRef(villageToken: string) {
+  return doc(db, 'villages', villageToken);
+}
+
+export function villageSubDocRef(villageToken: string, subcollection: string, docId: string) {
+  return doc(db, 'villages', villageToken, subcollection, docId);
+}
+
+export function villageSubColRef(villageToken: string, subcollection: string) {
+  return collection(db, 'villages', villageToken, subcollection);
+}
+
+export async function listUserVillages(userId: string): Promise<VillageHubDoc[]> {
+  if (!isValidFirestoreId(userId)) return [];
+  try {
+    const [memberSnap, ownerSnap] = await Promise.all([
+      getDocs(query(collection(db, 'villages'), where('memberUids', 'array-contains', userId), limit(30))),
+      getDocs(query(collection(db, 'villages'), where('ownerId', '==', userId), limit(30))),
+    ]);
+    const map = new Map<string, VillageHubDoc>();
+    ownerSnap.docs.forEach((d) => {
+      const data = d.data() as VillageHubDoc;
+      if (data?.villageToken) map.set(data.villageToken, data);
+    });
+    memberSnap.docs.forEach((d) => {
+      const data = d.data() as VillageHubDoc;
+      if (data?.villageToken) map.set(data.villageToken, data);
+    });
+    return Array.from(map.values());
+  } catch (err) {
+    console.warn('Unable to list user villages:', err);
+    return [];
+  }
+}
+
+export const listOwnedVillages = listUserVillages;
+
 /**
- * Ensures the village hub doc and the signed-in user's member doc exist with their dynamic accessType.
+ * Ensures the top-level village spoke doc (/villages/{villageToken})
+ * and the signed-in user's member doc exist with their dynamic accessType.
  */
 export async function ensureVillageConnection(params: {
   villageToken: string;
+  villageOwnerId?: string;
   user: FirebaseUser;
   displayName: string;
   requestedRole?: VillageRole | null;
@@ -369,9 +524,14 @@ export async function ensureVillageConnection(params: {
     return { village: null, member: null };
   }
 
+  const shouldCreateIfMissing =
+    allowCreateIfMissing !== undefined
+      ? allowCreateIfMissing
+      : requestedRole !== 'family' && requestedRole !== 'nanny';
+
   const nowIso = new Date().toISOString();
   const safeName = (displayName || user.displayName || 'Caregiver').trim().slice(0, 80) || 'Caregiver';
-  const villageRef = doc(db, 'villages', villageToken);
+  const villageRef = villageDocRef(villageToken);
 
   let villageSnap;
   try {
@@ -381,11 +541,6 @@ export async function ensureVillageConnection(params: {
     return { village: null, member: null };
   }
 
-  const shouldCreateIfMissing =
-    allowCreateIfMissing !== undefined
-      ? allowCreateIfMissing
-      : requestedRole !== 'family' && requestedRole !== 'nanny';
-
   let villageData: VillageHubDoc;
   if (!villageSnap.exists()) {
     if (!shouldCreateIfMissing) {
@@ -394,6 +549,9 @@ export async function ensureVillageConnection(params: {
     villageData = {
       villageToken,
       ownerId: user.uid,
+      memberUids: [user.uid],
+      familyUids: [user.uid],
+      memberRoles: { [user.uid]: 'admin' },
       babyName: (babyName || 'Baby').slice(0, 80),
       ...(babyDob ? { babyDob: String(babyDob).slice(0, 32) } : {}),
       ...(babyAge ? { babyAge: String(babyAge).slice(0, 40) } : {}),
@@ -414,9 +572,11 @@ export async function ensureVillageConnection(params: {
   try {
     localStorage.setItem('ama_village_sync_token', villageToken);
     localStorage.setItem('ama_village_owner_id', villageData.ownerId);
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to store active village connection:', err);
+  }
 
-  const memberRef = doc(db, 'villages', villageToken, 'members', user.uid);
+  const memberRef = villageSubDocRef(villageToken, 'members', user.uid);
   let memberSnap;
   try {
     memberSnap = await getDoc(memberRef);
@@ -426,12 +586,12 @@ export async function ensureVillageConnection(params: {
   }
 
   if (!memberSnap.exists()) {
-    const assignedRole: VillageRole =
-      villageData.ownerId === user.uid
-        ? 'admin'
-        : requestedRole === 'nanny'
-          ? 'nanny'
-          : 'family';
+    let assignedRole: VillageRole = 'family';
+    if (villageData.ownerId === user.uid) {
+      assignedRole = 'admin';
+    } else if (requestedRole === 'nanny') {
+      assignedRole = 'nanny';
+    }
 
     const newMember: VillageMemberRecord = {
       id: user.uid,
@@ -448,6 +608,20 @@ export async function ensureVillageConnection(params: {
 
     try {
       await setDoc(memberRef, newMember);
+      // Register member in top-level village spoke arrays so user's devices can discover this village via /villages
+      try {
+        const hubJoinPatch: Record<string, any> = {
+          memberUids: arrayUnion(user.uid),
+          updatedBy: user.uid,
+          updatedAt: nowIso,
+        };
+        if (assignedRole !== 'nanny') {
+          hubJoinPatch.familyUids = arrayUnion(user.uid);
+        }
+        await updateDoc(villageRef, hubJoinPatch);
+      } catch (joinPatchErr) {
+        console.warn('Village memberUids registration warning:', joinPatchErr);
+      }
       return { village: villageData, member: newMember };
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `villages/${villageToken}/members/${user.uid}`);
@@ -456,11 +630,35 @@ export async function ensureVillageConnection(params: {
   }
 
   const existingMember = memberSnap.data() as VillageMemberRecord;
+  if (existingMember.status === 'active') {
+    const missingMemberUid = !Array.isArray(villageData.memberUids) || !villageData.memberUids.includes(user.uid);
+    const missingFamilyUid =
+      existingMember.accessType !== 'nanny' &&
+      (!Array.isArray(villageData.familyUids) || !villageData.familyUids.includes(user.uid));
+    if (missingMemberUid || missingFamilyUid) {
+      try {
+        const hubJoinPatch: Record<string, any> = {
+          memberUids: arrayUnion(user.uid),
+          updatedBy: user.uid,
+          updatedAt: nowIso,
+        };
+        if (existingMember.accessType !== 'nanny') {
+          hubJoinPatch.familyUids = arrayUnion(user.uid);
+        }
+        await updateDoc(villageRef, hubJoinPatch);
+      } catch (err) {
+        console.warn('Village memberUids backfill warning:', err);
+      }
+    }
+  }
+
   // Refresh displayName if needed while keeping existing accessType & status intact
   if (existingMember.status === 'active' && existingMember.displayName !== safeName) {
     try {
       await updateDoc(memberRef, { displayName: safeName, updatedAt: nowIso });
-    } catch {}
+    } catch (err) {
+      console.warn('Unable to refresh member display name:', err);
+    }
   }
 
   return { village: villageData, member: existingMember };
@@ -471,13 +669,14 @@ export async function ensureVillageConnection(params: {
  */
 export async function updateVillageMemberAccess(params: {
   villageToken: string;
+  villageOwnerId?: string;
   targetUid: string;
   accessType?: VillageRole;
   status?: 'active' | 'revoked';
 }): Promise<void> {
   const { villageToken, targetUid, accessType, status } = params;
   if (!isValidFirestoreId(villageToken) || !isValidFirestoreId(targetUid)) return;
-  const memberRef = doc(db, 'villages', villageToken, 'members', targetUid);
+  const memberRef = villageSubDocRef(villageToken, 'members', targetUid);
   const nowIso = new Date().toISOString();
   const updates: Record<string, any> = { updatedAt: nowIso };
   if (accessType) updates.accessType = accessType;
@@ -515,25 +714,47 @@ export async function propagateVillagePermissions(params: {
 
   const nowIso = new Date().toISOString();
 
+  const memberRoles: Record<string, VillageRole> = { [villageOwnerId]: 'admin' };
+  members
+    .filter((m) => m.status === 'active' && isValidFirestoreId(m.uid))
+    .slice(0, 24)
+    .forEach((m) => {
+      memberRoles[m.uid] = m.uid === villageOwnerId ? 'admin' : m.accessType;
+    });
+
+  // 0. Sync top-level /villages/{villageToken} membership arrays & roles map
+  try {
+    await updateDoc(villageDocRef(villageToken), {
+      memberUids: activeUids,
+      familyUids,
+      memberRoles,
+      updatedBy: villageOwnerId,
+      updatedAt: nowIso
+    });
+  } catch (err) {
+    console.warn('Unable to sync top-level village memberUids/memberRoles:', err);
+  }
+
   // 1. Update familyViewerUids on member directory docs so family members can see directory
   await Promise.all(
     members.map(async (m) => {
       const current = Array.isArray(m.familyViewerUids) ? m.familyViewerUids : [];
       if (JSON.stringify(current) !== JSON.stringify(familyUids)) {
         try {
-          await updateDoc(doc(db, 'villages', villageToken, 'members', m.uid), {
+          await updateDoc(villageSubDocRef(villageToken, 'members', m.uid), {
             familyViewerUids: familyUids,
             updatedAt: nowIso
           });
-        } catch {}
+        } catch (err) {
+          console.warn('Unable to sync member familyViewerUids:', err);
+        }
       }
     })
   );
 
-  // 2. Patch viewerUids on village logs owned by this household
   try {
     const logsSnap = await getDocs(
-      query(collection(db, 'villages', villageToken, 'logs'), where('villageOwnerId', '==', villageOwnerId))
+      query(villageSubColRef(villageToken, 'logs'), where('villageOwnerId', '==', villageOwnerId))
     );
     await Promise.all(
       logsSnap.docs.map(async (d) => {
@@ -542,16 +763,19 @@ export async function propagateVillagePermissions(params: {
         if (JSON.stringify(curr) !== JSON.stringify(activeUids)) {
           try {
             await updateDoc(d.ref, { viewerUids: activeUids, updatedAt: nowIso });
-          } catch {}
+          } catch (err) {
+            console.warn('Unable to patch log viewerUids:', err);
+          }
         }
       })
     );
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to propagate log viewerUids:', err);
+  }
 
-  // 3. Patch familyUids on shielded family diary docs
   try {
     const diarySnap = await getDocs(
-      query(collection(db, 'villages', villageToken, 'family_diary'), where('villageOwnerId', '==', villageOwnerId))
+      query(villageSubColRef(villageToken, 'family_diary'), where('villageOwnerId', '==', villageOwnerId))
     );
     await Promise.all(
       diarySnap.docs.map(async (d) => {
@@ -560,13 +784,16 @@ export async function propagateVillagePermissions(params: {
         if (JSON.stringify(curr) !== JSON.stringify(familyUids)) {
           try {
             await updateDoc(d.ref, { familyUids, updatedAt: nowIso });
-          } catch {}
+          } catch (err) {
+            console.warn('Unable to patch diary familyUids:', err);
+          }
         }
       })
     );
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to propagate diary familyUids:', err);
+  }
 
-  // 4. Patch viewerUids on caregiver_shifts owned by this village so family circle also sees caregiver handovers
   try {
     const shiftsSnap = await getDocs(
       query(collection(db, 'caregiver_shifts'), where('villageOwnerId', '==', villageOwnerId))
@@ -574,16 +801,21 @@ export async function propagateVillagePermissions(params: {
     await Promise.all(
       shiftsSnap.docs.map(async (d) => {
         const data = d.data();
+        if (data.villageToken && data.villageToken !== villageToken) return;
         const curr = Array.from(new Set([...familyUids, data.caregiverId].filter(Boolean))).slice(0, 25);
         const existing = Array.isArray(data.viewerUids) ? data.viewerUids : [];
         if (JSON.stringify(existing) !== JSON.stringify(curr)) {
           try {
             await updateDoc(d.ref, { viewerUids: curr });
-          } catch {}
+          } catch (err) {
+            console.warn('Unable to patch caregiver shift viewerUids:', err);
+          }
         }
       })
     );
-  } catch {}
+  } catch (err) {
+    console.warn('Unable to propagate shift viewerUids:', err);
+  }
 }
 
 /**
@@ -648,35 +880,51 @@ export async function upsertVillageBabyLog(params: {
   const nowIso = new Date().toISOString();
   const boundedViewers = Array.from(new Set([villageOwnerId, userId, ...viewerUids])).filter(isValidFirestoreId).slice(0, 25);
 
+  const docRef = villageSubDocRef(villageToken, 'logs', safeId);
+  let preservedAuthorId = userId;
+  let preservedCreatedAt = nowIso;
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      if (isValidFirestoreId(existingData?.authorId)) preservedAuthorId = existingData.authorId;
+      if (typeof existingData?.createdAt === 'string' && existingData.createdAt) {
+        preservedCreatedAt = existingData.createdAt.slice(0, 64);
+      }
+    }
+  } catch {
+    // Proceed with defaults if read check is unavailable
+  }
+
   const docBody: Record<string, any> = {
     id: safeId,
     villageToken,
     villageOwnerId,
     ...(babyId ? { babyId: String(babyId).slice(0, 80) } : {}),
     logType,
-    authorId: userId,
+    authorId: preservedAuthorId,
     authorName: (authorName || 'Caregiver').trim().slice(0, 80) || 'Caregiver',
     authorRole,
     ...(date ? { date: String(date).slice(0, 64) } : {}),
     timestamp: String(timestamp || nowIso).slice(0, 64),
     viewerUids: boundedViewers,
     payload: sanitizePayloadMap(payload),
-    createdAt: nowIso,
+    createdAt: preservedCreatedAt,
     updatedAt: nowIso
   };
 
   try {
-    await setDoc(doc(db, 'villages', villageToken, 'logs', safeId), docBody);
+    await setDoc(docRef, docBody);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `villages/${villageToken}/logs/${safeId}`);
   }
 }
 
-export async function deleteVillageBabyLog(villageToken: string, logId: string): Promise<void> {
+export async function deleteVillageBabyLog(villageToken: string, logId: string, _villageOwnerId?: string): Promise<void> {
   if (!isValidFirestoreId(villageToken)) return;
   const safeId = sanitizeFirestoreId(logId);
   try {
-    await deleteDoc(doc(db, 'villages', villageToken, 'logs', safeId));
+    await deleteDoc(villageSubDocRef(villageToken, 'logs', safeId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `villages/${villageToken}/logs/${safeId}`);
   }
@@ -702,22 +950,38 @@ export async function upsertVillageFamilyDiaryEntry(params: {
   const nowIso = new Date().toISOString();
   const boundedFamily = Array.from(new Set([villageOwnerId, userId, ...familyUids])).filter(isValidFirestoreId).slice(0, 25);
 
+  const docRef = villageSubDocRef(villageToken, 'family_diary', safeId);
+  let preservedAuthorId = userId;
+  let preservedCreatedAt = nowIso;
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      if (isValidFirestoreId(existingData?.authorId)) preservedAuthorId = existingData.authorId;
+      if (typeof existingData?.createdAt === 'string' && existingData.createdAt) {
+        preservedCreatedAt = existingData.createdAt.slice(0, 64);
+      }
+    }
+  } catch {
+    // Proceed with defaults if read check is unavailable
+  }
+
   const docBody: Record<string, any> = {
     id: safeId,
     villageToken,
     villageOwnerId,
-    authorId: userId,
+    authorId: preservedAuthorId,
     authorName: (authorName || 'Parent').trim().slice(0, 80) || 'Parent',
     familyUids: boundedFamily,
     ...(date ? { date: String(date).slice(0, 64) } : {}),
     timestamp: String(timestamp || nowIso).slice(0, 64),
     payload: sanitizePayloadMap(payload),
-    createdAt: nowIso,
+    createdAt: preservedCreatedAt,
     updatedAt: nowIso
   };
 
   try {
-    await setDoc(doc(db, 'villages', villageToken, 'family_diary', safeId), docBody);
+    await setDoc(docRef, docBody);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `villages/${villageToken}/family_diary/${safeId}`);
   }
@@ -772,7 +1036,7 @@ export async function pushSharedLogsSnapshot(params: {
   };
 
   try {
-    await setDoc(doc(db, 'villages', villageToken, 'shared_logs', 'latest'), {
+    await setDoc(villageSubDocRef(villageToken, 'shared_logs', 'latest'), {
       villageToken,
       villageOwnerId,
       payload: sanitizedPayload,
@@ -797,7 +1061,7 @@ export async function pushFamilyDiarySnapshot(params: {
 
   const nowIso = new Date().toISOString();
   try {
-    await setDoc(doc(db, 'villages', villageToken, 'family_state', 'latest'), {
+    await setDoc(villageSubDocRef(villageToken, 'family_state', 'latest'), {
       villageToken,
       villageOwnerId,
       payload: {
@@ -814,6 +1078,7 @@ export async function pushFamilyDiarySnapshot(params: {
 
 export async function updateVillageHubMetadata(params: {
   villageToken: string;
+  villageOwnerId?: string;
   userId: string;
   role: VillageRole;
   updates: Partial<Omit<VillageHubDoc, 'villageToken' | 'ownerId'>>;
@@ -834,9 +1099,10 @@ export async function updateVillageHubMetadata(params: {
   if (typeof updates.fluidTarget === 'number') allowed.fluidTarget = Math.max(0, Math.min(5000, updates.fluidTarget));
   if (Array.isArray(updates.allergenMatrix)) allowed.allergenMatrix = updates.allergenMatrix.slice(0, 50);
   if (Array.isArray(updates.vaccineSchedule)) allowed.vaccineSchedule = updates.vaccineSchedule.slice(0, 80);
+  if (updates.encryptedPayload !== undefined) allowed.encryptedPayload = String(updates.encryptedPayload);
 
   try {
-    await updateDoc(doc(db, 'villages', villageToken), allowed);
+    await updateDoc(villageDocRef(villageToken), allowed);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `villages/${villageToken}`);
   }
@@ -920,33 +1186,45 @@ export function subscribeToVillageRealtime(params: {
   } = params;
 
   const unsubs: Unsubscribe[] = [];
-  if (!isValidFirestoreId(villageToken) || !isValidFirestoreId(userId)) {
+  if (!isValidFirestoreId(villageToken) || !isValidFirestoreId(userId) || !isValidFirestoreId(villageOwnerId)) {
     return () => {};
   }
 
   // 1. Hub Metadata
   unsubs.push(
     onSnapshot(
-      doc(db, 'villages', villageToken),
+      villageDocRef(villageToken),
       (snap) => {
         if (snap.exists()) {
           onHubUpdate(snap.data() as VillageHubDoc);
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, `villages/${villageToken}`)
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.GET, `villages/${villageToken}`);
+        } catch (loggedErr) {
+          console.warn('Village hub listener warning:', loggedErr);
+        }
+      }
     )
   );
 
   // 2. Self Member Record (Dynamic Access Type & Revocation Listener)
   unsubs.push(
     onSnapshot(
-      doc(db, 'villages', villageToken, 'members', userId),
+      villageSubDocRef(villageToken, 'members', userId),
       (snap) => {
         if (snap.exists()) {
           onSelfMemberUpdate(snap.data() as VillageMemberRecord);
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, `villages/${villageToken}/members/${userId}`)
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.GET, `villages/${villageToken}/members/${userId}`);
+        } catch (loggedErr) {
+          console.warn('Village member listener warning:', loggedErr);
+        }
+      }
     )
   );
 
@@ -954,8 +1232,8 @@ export function subscribeToVillageRealtime(params: {
   if (role === 'admin' || role === 'family') {
     const membersQuery =
       villageOwnerId === userId
-        ? query(collection(db, 'villages', villageToken, 'members'), where('villageOwnerId', '==', villageOwnerId))
-        : query(collection(db, 'villages', villageToken, 'members'), where('familyViewerUids', 'array-contains', userId));
+        ? query(villageSubColRef(villageToken, 'members'), where('villageOwnerId', '==', villageOwnerId))
+        : query(villageSubColRef(villageToken, 'members'), where('familyViewerUids', 'array-contains', userId));
 
     unsubs.push(
       onSnapshot(
@@ -974,7 +1252,7 @@ export function subscribeToVillageRealtime(params: {
   // 4. Shared Care Catch-up Snapshot (All Active Roles)
   unsubs.push(
     onSnapshot(
-      doc(db, 'villages', villageToken, 'shared_logs', 'latest'),
+      villageSubDocRef(villageToken, 'shared_logs', 'latest'),
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as any;
@@ -991,7 +1269,7 @@ export function subscribeToVillageRealtime(params: {
 
   // 5. Real-time Granular Baby Logs Collection (All Active Roles)
   const logsQuery = query(
-    collection(db, 'villages', villageToken, 'logs'),
+    villageSubColRef(villageToken, 'logs'),
     where('viewerUids', 'array-contains', userId)
   );
   unsubs.push(
@@ -1020,7 +1298,7 @@ export function subscribeToVillageRealtime(params: {
   if (role === 'admin' || role === 'family') {
     unsubs.push(
       onSnapshot(
-        doc(db, 'villages', villageToken, 'family_state', 'latest'),
+        villageSubDocRef(villageToken, 'family_state', 'latest'),
         (snap) => {
           if (snap.exists()) {
             const data = snap.data() as any;
@@ -1040,7 +1318,7 @@ export function subscribeToVillageRealtime(params: {
     );
 
     const familyDiaryQuery = query(
-      collection(db, 'villages', villageToken, 'family_diary'),
+      villageSubColRef(villageToken, 'family_diary'),
       where('familyUids', 'array-contains', userId)
     );
     unsubs.push(
@@ -1068,7 +1346,9 @@ export function subscribeToVillageRealtime(params: {
     unsubs.forEach((u) => {
       try {
         u();
-      } catch {}
+      } catch (err) {
+        console.warn('Village listener unsubscribe warning:', err);
+      }
     });
   };
 }

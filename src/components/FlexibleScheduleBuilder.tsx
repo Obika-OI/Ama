@@ -61,7 +61,7 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
               max="48"
               step="0.5"
               value={intervalConfig.intervalHours}
-              onChange={e => onChangeIntervalConfig({ ...intervalConfig, intervalHours: parseFloat(e.target.value) || 4 })}
+              onChange={e => onChangeIntervalConfig({ ...intervalConfig, intervalHours: Number.parseFloat(e.target.value) || 4 })}
               className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none"
             />
           </div>
@@ -72,7 +72,7 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
               value={intervalConfig.anchorTime.replace(/ [AP]M/, '')}
               onChange={e => {
                 const [h, m] = e.target.value.split(':');
-                const hour = parseInt(h);
+                const hour = Number.parseInt(h, 10);
                 const ampm = hour >= 12 ? 'PM' : 'AM';
                 onChangeIntervalConfig({ ...intervalConfig, anchorTime: `${(hour % 12 || 12).toString().padStart(2, '0')}:${m} ${ampm}` });
               }}
@@ -96,16 +96,16 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
                 <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Waking Start</label>
                 <input type="time" value={intervalConfig.wakingStart?.replace(/ [AP]M/, '') || '07:00'} onChange={e => {
                   const [h, m] = e.target.value.split(':');
-                  const hour = parseInt(h);
+                  const hour = Number.parseInt(h, 10);
                   const ampm = hour >= 12 ? 'PM' : 'AM';
                   onChangeIntervalConfig({ ...intervalConfig, wakingStart: `${(hour % 12 || 12).toString().padStart(2, '0')}:${m} ${ampm}` });
                 }} className="w-full bg-white border border-gray-200 rounded-lg p-2 text-sm outline-none" />
               </div>
               <div>
-                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Waking End</label>
-                <input type="time" value={intervalConfig.wakingEnd?.replace(/ [AP]M/, '') || '21:00'} onChange={e => {
+                <label htmlFor="flex-waking-end" className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Waking End</label>
+                <input id="flex-waking-end" type="time" value={intervalConfig.wakingEnd?.replace(/ [AP]M/, '') || '21:00'} onChange={e => {
                   const [h, m] = e.target.value.split(':');
-                  const hour = parseInt(h);
+                  const hour = Number.parseInt(h, 10);
                   const ampm = hour >= 12 ? 'PM' : 'AM';
                   onChangeIntervalConfig({ ...intervalConfig, wakingEnd: `${(hour % 12 || 12).toString().padStart(2, '0')}:${m} ${ampm}` });
                 }} className="w-full bg-white border border-gray-200 rounded-lg p-2 text-sm outline-none" />
@@ -117,20 +117,20 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
 
       {scheduleType === 'specific_times' && (
         <div className="bg-gray-50/50 p-3 rounded-2xl border border-gray-100">
-           <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-2">Alert Times</label>
+           <label htmlFor="flex-specific-time-input" className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-2">Alert Times</label>
            <div className="flex flex-wrap gap-2 mb-2">
              {specificTimesConfig.times.map((t, i) => (
-               <span key={i} className="px-3 py-1 bg-white border border-gray-200 rounded-lg text-sm font-semibold flex items-center gap-2">
+               <span key={t} className="px-3 py-1 bg-white border border-gray-200 rounded-lg text-sm font-semibold flex items-center gap-2">
                  {t}
-                 <button onClick={() => onChangeSpecificTimesConfig({ ...specificTimesConfig, times: specificTimesConfig.times.filter((_, idx) => idx !== i) })} className="text-gray-400 hover:text-primary cursor-pointer border-none bg-transparent">×</button>
+                 <button type="button" onClick={() => onChangeSpecificTimesConfig({ ...specificTimesConfig, times: specificTimesConfig.times.filter((_, idx) => idx !== i) })} className="text-gray-400 hover:text-primary cursor-pointer border-none bg-transparent">×</button>
                </span>
              ))}
            </div>
-           <input type="time" className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" onChange={e => {
+           <input id="flex-specific-time-input" type="time" className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" onChange={e => {
              const val = e.target.value;
              if (!val) return;
              const [h, m] = val.split(':');
-             const hour = parseInt(h);
+             const hour = Number.parseInt(h, 10);
              const ampm = hour >= 12 ? 'PM' : 'AM';
              const newTime = `${(hour % 12 || 12).toString().padStart(2, '0')}:${m} ${ampm}`;
              if (!specificTimesConfig.times.includes(newTime)) {
@@ -145,14 +145,14 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
       {scheduleType === 'weekly' && (
         <div className="space-y-3 bg-gray-50/50 p-3 rounded-2xl border border-gray-100">
           <div>
-            <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-2">Days of Week</label>
+            <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-2">Days of Week</p>
             <div className="flex gap-1 flex-wrap">
               {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d, i) => (
                 <button
-                  key={i}
+                  key={d}
                   type="button"
                   onClick={() => {
-                    const days = weeklyConfig.days.includes(i) ? weeklyConfig.days.filter(day => day !== i) : [...weeklyConfig.days, i].sort();
+                    const days = weeklyConfig.days.includes(i) ? weeklyConfig.days.filter(day => day !== i) : [...weeklyConfig.days, i].sort((a, b) => a - b);
                     onChangeWeeklyConfig({ ...weeklyConfig, days });
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${weeklyConfig.days.includes(i) ? 'bg-primary text-white' : 'bg-white border border-gray-200 text-gray-600'}`}
@@ -163,20 +163,20 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
             </div>
           </div>
           <div>
-             <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-2">Alert Times</label>
+             <label htmlFor="flex-weekly-time-input" className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-2">Alert Times</label>
              <div className="flex flex-wrap gap-2 mb-2">
                {weeklyConfig.times.map((t, i) => (
-                 <span key={i} className="px-3 py-1 bg-white border border-gray-200 rounded-lg text-sm font-semibold flex items-center gap-2">
+                 <span key={t} className="px-3 py-1 bg-white border border-gray-200 rounded-lg text-sm font-semibold flex items-center gap-2">
                    {t}
-                   <button onClick={() => onChangeWeeklyConfig({ ...weeklyConfig, times: weeklyConfig.times.filter((_, idx) => idx !== i) })} className="text-gray-400 hover:text-primary cursor-pointer border-none bg-transparent">×</button>
+                   <button type="button" onClick={() => onChangeWeeklyConfig({ ...weeklyConfig, times: weeklyConfig.times.filter((_, idx) => idx !== i) })} className="text-gray-400 hover:text-primary cursor-pointer border-none bg-transparent">×</button>
                  </span>
                ))}
              </div>
-             <input type="time" className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" onChange={e => {
+             <input id="flex-weekly-time-input" type="time" className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" onChange={e => {
                const val = e.target.value;
                if (!val) return;
                const [h, m] = val.split(':');
-               const hour = parseInt(h);
+               const hour = Number.parseInt(h, 10);
                const ampm = hour >= 12 ? 'PM' : 'AM';
                const newTime = `${(hour % 12 || 12).toString().padStart(2, '0')}:${m} ${ampm}`;
                if (!weeklyConfig.times.includes(newTime)) {
@@ -192,11 +192,11 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
         <div className="grid grid-cols-2 gap-3 bg-gray-50/50 p-3 rounded-2xl border border-gray-100">
           <div>
             <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Min Interval (Hrs)</label>
-            <input type="number" min="1" max="24" value={prnConfig.minIntervalHours} onChange={e => onChangePRNConfig({ ...prnConfig, minIntervalHours: parseInt(e.target.value) || 4 })} className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" />
+            <input type="number" min="1" max="24" value={prnConfig.minIntervalHours} onChange={e => onChangePRNConfig({ ...prnConfig, minIntervalHours: Number.parseInt(e.target.value, 10) || 4 })} className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" />
           </div>
           <div>
             <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Max Entries / 24h</label>
-            <input type="number" min="1" max="12" value={prnConfig.maxDosesPer24h} onChange={e => onChangePRNConfig({ ...prnConfig, maxDosesPer24h: parseInt(e.target.value) || 4 })} className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" />
+            <input type="number" min="1" max="12" value={prnConfig.maxDosesPer24h} onChange={e => onChangePRNConfig({ ...prnConfig, maxDosesPer24h: Number.parseInt(e.target.value, 10) || 4 })} className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" />
           </div>
         </div>
       )}

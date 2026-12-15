@@ -117,3 +117,183 @@ export interface BabyProfile {
   notes?: string;
 }
 
+export interface SellerPaymentMethod {
+  id: string;
+  type: 'local_bank' | 'global_app';
+  isVerified?: boolean;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
+  appName?: string;
+  handleOrEmail?: string;
+  payUrl?: string;
+  legalName?: string;
+  country?: string;
+  createdAt: string;
+}
+
+export interface MarketplacePaymentProof {
+  method: string;
+  amountPaid: number;
+  currency: string;
+  paidTimestamp: string;
+  transactionId: string;
+  receiptProofUrl?: string;
+  screenshotUrl?: string;
+  notes?: string;
+  submittedAt: string;
+}
+
+export interface MarketplaceShippingProof {
+  courierName: string;
+  waybillNumber: string;
+  receiptDocUrl?: string;
+  packagePhotoUrl?: string;
+  notes?: string;
+  shippedAt: string;
+}
+
+export interface MarketplaceDisputeEvidence {
+  reason: string;
+  evidenceUrl?: string;
+  notes?: string;
+  filedAt: string;
+}
+
+export interface MarketplaceProviderDeliveryResponse {
+  responseType: string;
+  proofUrl: string;
+  notes?: string;
+  respondedAt: string;
+}
+
+export interface MarketplaceOrder {
+  id: string;
+  orderCode: string;
+  listingId: string;
+  itemTitle: string;
+  category: string;
+  itemKind: 'service' | 'goods';
+  handoverType?: 'in_person' | 'shipping';
+  sellerProviderLevel?: number;
+  agreedAmount: number;
+  currency: string;
+  isInternational: boolean;
+  status:
+    | 'locked'
+    | 'proof_submitted'
+    | 'confirmed'
+    | 'awaiting_dispatch'
+    | 'shipped'
+    | 'delivery_disputed'
+    | 'courier_delivered_pending_consumer_review'
+    | 'completed'
+    | 'denied'
+    | 'disputed'
+    | 'cancelled';
+  sellerId: string;
+  sellerName: string;
+  sellerPhone?: string;
+  sellerEmail?: string;
+  sellerDeviceId?: string;
+  sellerKycVerified: boolean;
+  buyerId: string;
+  buyerName: string;
+  buyerPhone?: string;
+  buyerEmail?: string;
+  buyerDeviceId?: string;
+  buyerKycVerified: boolean;
+  lockedPaymentMethod: SellerPaymentMethod;
+  paymentProof?: MarketplacePaymentProof;
+  reviewDeadline?: string;
+  sellerSuspended?: boolean;
+  confirmedAt?: string;
+  deniedAt?: string;
+  denialReason?: string;
+  denialStatementUrl?: string;
+  disputeNotes?: string;
+  shippingProof?: MarketplaceShippingProof;
+  dispatchDeadline?: string;
+  shippedAt?: string;
+  deliveryEta?: string;
+  deliveryDisputedAt?: string;
+  deliveryDisputeEvidence?: MarketplaceDisputeEvidence;
+  providerGraceDeadline?: string;
+  providerDeliveryResponse?: MarketplaceProviderDeliveryResponse;
+  courierDeliveredAt?: string;
+  autoCompleteDeadline?: string;
+  completedAt?: string;
+  isProviderFrozen?: boolean;
+  isConsumerStrikeApplied?: boolean;
+  providerProtectionAwarded?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketplaceBanRecord {
+  id: string;
+  targetUserId: string;
+  targetUserName?: string;
+  targetDeviceId: string;
+  targetIp?: string;
+  reason: string;
+  evidenceOrderId?: string;
+  bannedAt: string;
+  bannedBy: string;
+}
+
+export interface DisputePdfData {
+  orderCode: string;
+  orderId: string;
+  itemTitle: string;
+  category: string;
+  itemKind: 'service' | 'goods';
+  handoverType?: 'in_person' | 'shipping';
+  agreedAmount: number;
+  currency: string;
+  isInternational: boolean;
+  orderCreatedAt: string;
+  status: string;
+  sellerName: string;
+  sellerPhone: string;
+  sellerEmail: string;
+  sellerDeviceId: string;
+  sellerKycVerified: boolean;
+  sellerProviderLevel?: number;
+  buyerName: string;
+  buyerPhone: string;
+  buyerEmail: string;
+  buyerDeviceId: string;
+  buyerKycVerified: boolean;
+  lockedPaymentMethod: Omit<SellerPaymentMethod, 'id' | 'isVerified' | 'createdAt'>;
+  paymentProof?: Partial<MarketplacePaymentProof>;
+  reviewDeadline?: string;
+  confirmedAt?: string;
+  deniedAt?: string;
+  denialReason?: string;
+  denialStatementUrl?: string;
+  shippingProof?: MarketplaceShippingProof;
+  dispatchDeadline?: string;
+  shippedAt?: string;
+  deliveryEta?: string;
+  deliveryDisputedAt?: string;
+  deliveryDisputeEvidence?: MarketplaceDisputeEvidence;
+  providerGraceDeadline?: string;
+  providerDeliveryResponse?: Partial<MarketplaceProviderDeliveryResponse> & {
+    responseType: string;
+    respondedAt: string;
+  };
+  courierDeliveredAt?: string;
+  autoCompleteDeadline?: string;
+  completedAt?: string;
+  isProviderFrozen?: boolean;
+  isConsumerStrikeApplied?: boolean;
+  providerProtectionAwarded?: boolean;
+  chatTranscript?: Array<{
+    senderName: string;
+    senderRole: string;
+    text: string;
+    timestamp: string;
+  }>;
+}
+

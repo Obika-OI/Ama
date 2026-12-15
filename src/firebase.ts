@@ -1,120 +1,117 @@
 import { initializeApp } from 'firebase/app';
-import { getAnalytics, isSupported } from 'firebase/analytics';
-import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
-import { 
-  getAuth, 
-  GoogleAuthProvider, 
-  EmailAuthProvider,
-  signInWithPopup, 
-  signOut, 
-  onAuthStateChanged, 
-  signInAnonymously,
-  linkWithPopup,
-  linkWithCredential,
+import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from 'firebase/analytics';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
   sendEmailVerification,
   updateProfile,
-  User as FirebaseUser 
+  updatePassword,
+  type User as FirebaseUser,
 } from 'firebase/auth';
-import { 
-  getFirestore, 
+import {
+  getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
-  doc, 
-  getDoc, 
+  doc,
+  getDoc,
   getDocFromServer,
-  setDoc, 
-  updateDoc, 
+  setDoc,
+  updateDoc,
   onSnapshot,
   deleteDoc,
   collection,
+  collectionGroup,
   addDoc,
   query,
   where,
   orderBy,
   limit,
-  getDocs
+  getDocs,
 } from 'firebase/firestore';
+import { firebaseConfig, FIRESTORE_DATABASE_ID } from './firebaseConfig';
 
-import firebaseConfig from '../firebase-applet-config.json';
+export const app = initializeApp(firebaseConfig);
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-let analytics: any = null;
-isSupported().then(supported => {
-  if (supported) {
-    analytics = getAnalytics(app);
-  }
-});
+let analytics: Analytics | null = null;
+if (typeof window !== 'undefined') {
+  void isAnalyticsSupported()
+    .then((supported) => {
+      if (supported) {
+        analytics = getAnalytics(app);
+      }
+    })
+    .catch(() => {});
+}
+
+export const firestoreDatabaseId = FIRESTORE_DATABASE_ID;
 
 let dbInstance: ReturnType<typeof getFirestore>;
 try {
-  dbInstance = initializeFirestore(app, {
-    experimentalAutoDetectLongPolling: true,
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager()
-    })
-  }, (firebaseConfig as any).firestoreDatabaseId);
-} catch (err) {
-  console.warn("Firestore already initialized or custom settings unsupported, using standard instance:", err);
-  dbInstance = getFirestore(app, (firebaseConfig as any).firestoreDatabaseId);
+  dbInstance = initializeFirestore(
+    app,
+    {
+      experimentalForceLongPolling: true,
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    },
+    firestoreDatabaseId
+  );
+} catch {
+  try {
+    dbInstance = initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+      },
+      firestoreDatabaseId
+    );
+  } catch {
+    dbInstance = getFirestore(app, firestoreDatabaseId);
+  }
 }
 
 export const db = dbInstance;
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+export const firebaseProjectId = String(firebaseConfig.projectId || '');
+export { analytics };
 
-// Validate Firestore connection on startup
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration: Firestore client is offline.');
-    }
-  }
-}
-testConnection();
-
-// Initialize the Gemini Developer API backend service
-export const ai = getAI(app, { backend: new GoogleAIBackend() });
-export const model = getGenerativeModel(ai, { model: "gemini-3.5-flash" });
-
-export { 
-  analytics,
-  EmailAuthProvider,
-  signInWithPopup, 
-  signOut, 
-  onAuthStateChanged, 
-  signInAnonymously,
-  linkWithPopup,
-  linkWithCredential,
+export {
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
   sendEmailVerification,
   updateProfile,
-  doc, 
-  getDoc, 
+  updatePassword,
+  doc,
+  getDoc,
   getDocFromServer,
-  setDoc, 
-  updateDoc, 
+  setDoc,
+  updateDoc,
   onSnapshot,
   deleteDoc,
   collection,
+  collectionGroup,
   addDoc,
   query,
   where,
   orderBy,
   limit,
-  getDocs
+  getDocs,
 };
 export type { FirebaseUser };
 
-// --- Error Handling as defined in SKILL.md ---
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -134,36 +131,30 @@ export interface FirestoreErrorInfo {
     emailVerified?: boolean | null;
     isAnonymous?: boolean | null;
     tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  }
+    providerIds?: string[];
+  };
 }
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const message = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: message,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
       emailVerified: auth.currentUser?.emailVerified,
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
+      providerIds: auth.currentUser?.providerData?.map((provider) => provider.providerId) || [],
     },
     operationType,
-    path
+    path,
   };
 
-  // Log to console for developer visibility
-  if (errInfo.error.includes('auth/admin-restricted-operation')) {
-    console.warn('Guest Authentication is disabled in Firebase Console; operating in local storage mode.');
+  if (message.includes('the client is offline') || message.includes('unavailable')) {
+    console.warn('Firestore Offline Fallback:', JSON.stringify(errInfo));
+  } else {
+    console.error('Firestore Error:', JSON.stringify(errInfo));
   }
-
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }

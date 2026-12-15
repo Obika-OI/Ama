@@ -11,8 +11,8 @@ export interface EmergencyInfo {
 
 const COUNTRY_EMERGENCY_MAP: Record<string, { number: string; notes?: string }> = {
   'nigeria': { number: '112', notes: 'National Emergency Toll-Free (Ambulance, Police, Fire)' },
-  'united kingdom': { number: '999', notes: 'Emergency (NHS non-emergency: 111)' },
-  'uk': { number: '999', notes: 'Emergency (NHS non-emergency: 111)' },
+  'united kingdom': { number: '999', notes: 'Emergency (Non-emergency advice: 111)' },
+  'uk': { number: '999', notes: 'Emergency (Non-emergency advice: 111)' },
   'united states': { number: '911', notes: 'Emergency Services (Crisis: 988)' },
   'usa': { number: '911', notes: 'Emergency Services (Crisis: 988)' },
   'canada': { number: '911', notes: 'Emergency Services (Crisis: 988)' },
@@ -20,12 +20,12 @@ const COUNTRY_EMERGENCY_MAP: Record<string, { number: string; notes?: string }> 
   'kenya': { number: '999', notes: 'Emergency Services (Toll-free: 112)' },
   'south africa': { number: '112', notes: 'Cellular Emergency (Police: 10111)' },
   'australia': { number: '000', notes: 'Triple Zero Emergency' },
-  'france': { number: '112', notes: 'European Emergency (SAMU Pediatric: 15)' },
-  'germany': { number: '112', notes: 'European Emergency & Ambulance' },
+  'france': { number: '112', notes: 'Emergency Services (Pediatric urgent line: 15)' },
+  'germany': { number: '112', notes: 'Emergency & Ambulance' },
   'india': { number: '112', notes: 'National Emergency (Ambulance: 102)' },
   'egypt': { number: '123', notes: 'Ambulance Emergency (Police: 122)' },
   'jamaica': { number: '110', notes: 'Ambulance / Fire (Police: 119)' },
-  'brazil': { number: '192', notes: 'SAMU Medical Emergency' },
+  'brazil': { number: '192', notes: 'Medical Emergency' },
   'uganda': { number: '112', notes: 'Emergency Toll-Free (Police/Ambulance)' },
   'cameroon': { number: '112', notes: 'Emergency Toll-Free' },
   'united arab emirates': { number: '998', notes: 'National Ambulance (Police: 999)' },
@@ -41,7 +41,9 @@ export const getEmergencyInfoForLocation = (location?: GlobalLocation | null): E
       if (saved) {
         activeLoc = JSON.parse(saved);
       }
-    } catch {}
+    } catch (err) {
+      console.warn('Failed reading ama_global_location:', err);
+    }
   }
 
   if (!activeLoc) {

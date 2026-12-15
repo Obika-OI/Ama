@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Shield, ShieldAlert, ShieldCheck, Clock, Plus, CheckCircle2, 
+  ShieldCheck, Clock, Plus, CheckCircle2, 
   AlertTriangle, History, Trash2, ChevronDown, ChevronUp, Lock 
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Reminder, PRNDoseLog } from '../types';
 import { evaluatePRNSafety, playSynthesizedChime } from '../utils/scheduleEngine';
+import { createSecureId } from '../utils/ids';
 
 interface PRNSafetyCardProps {
   reminder: Reminder;
@@ -36,7 +37,7 @@ export const PRNSafetyCard: React.FC<PRNSafetyCardProps> = ({
 
   const handleQuickLog = () => {
     const newLog: PRNDoseLog = {
-      id: `dose-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+      id: createSecureId('dose'),
       timestamp: new Date().toISOString(),
       dosage: customDosage || '1 dose',
       notes: logNotes.trim() || undefined,
@@ -57,7 +58,7 @@ export const PRNSafetyCard: React.FC<PRNSafetyCardProps> = ({
             {safety.isSafe ? (
               <ShieldCheck className="w-4 h-4 text-primary" />
             ) : (
-              <Lock className="w-4 h-4 text-primary animate-pulse" />
+              <Lock className="w-4 h-4 text-primary" />
             )}
             <span className="text-xs font-bold text-gray-800">
               {safety.isSafe ? 'Interval Elapsed' : `Timer: ${safety.remainingFormatted}`}
@@ -80,7 +81,7 @@ export const PRNSafetyCard: React.FC<PRNSafetyCardProps> = ({
             {safety.isSafe ? (
               <ShieldCheck className="w-5 h-5" />
             ) : (
-              <Lock className="w-5 h-5 animate-pulse" />
+              <Lock className="w-5 h-5" />
             )}
           </div>
           <div>
@@ -164,11 +165,7 @@ export const PRNSafetyCard: React.FC<PRNSafetyCardProps> = ({
         <button
           type="button"
           onClick={() => setShowLogModal(true)}
-          className={`flex-1 py-3 px-4 rounded-2xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer border-none shadow-sm ${
-            safety.isSafe
-              ? 'bg-primary hover:bg-primary/90 text-white shadow-primary/20'
-              : 'bg-primary hover:bg-primary/90 text-white shadow-primary/20'
-          }`}
+          className="flex-1 py-3 px-4 rounded-2xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer border-none shadow-sm bg-primary hover:bg-primary/90 text-white shadow-primary/20"
         >
           <Plus className="w-4 h-4" />
           <span>{safety.isSafe ? 'Log Entry Now' : 'Log Entry Early'}</span>
@@ -273,6 +270,7 @@ export const PRNSafetyCard: React.FC<PRNSafetyCardProps> = ({
                   <h3 className="font-bold text-base text-gray-900">Log Time Entry</h3>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowLogModal(false)}
                   className="w-7 h-7 rounded-full bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center cursor-pointer border-none"
                 >
@@ -291,10 +289,11 @@ export const PRNSafetyCard: React.FC<PRNSafetyCardProps> = ({
               )}
 
               <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                <label htmlFor={`prn-dosage-${reminder.id}`} className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                   Amount / Label Note
                 </label>
                 <input
+                  id={`prn-dosage-${reminder.id}`}
                   type="text"
                   value={customDosage}
                   onChange={e => setCustomDosage(e.target.value)}
@@ -304,10 +303,11 @@ export const PRNSafetyCard: React.FC<PRNSafetyCardProps> = ({
               </div>
 
               <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                <label htmlFor={`prn-notes-${reminder.id}`} className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                   Symptom / Reason Note (Optional)
                 </label>
                 <input
+                  id={`prn-notes-${reminder.id}`}
                   type="text"
                   value={logNotes}
                   onChange={e => setLogNotes(e.target.value)}

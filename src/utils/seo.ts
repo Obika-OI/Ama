@@ -13,6 +13,22 @@ interface SEOTagsOptions {
   jsonLd?: Record<string, any>;
 }
 
+const CANONICAL_ORIGIN = 'https://amababycare.com';
+
+export function resolvePublicOrigin(): string {
+  if (typeof window === 'undefined') return CANONICAL_ORIGIN;
+  const host = window.location.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host.startsWith('ais-pre-') || host.startsWith('ais-dev-')) {
+    return CANONICAL_ORIGIN;
+  }
+  return window.location.origin;
+}
+
+export function buildCanonicalUrl(path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${resolvePublicOrigin()}${cleanPath}`;
+}
+
 export function useSEO({
   title,
   description,
@@ -26,10 +42,8 @@ export function useSEO({
   jsonLd
 }: SEOTagsOptions) {
   useEffect(() => {
-    // 1. Update Title
     document.title = title;
 
-    // Helper to get or create a meta tag
     const getOrCreateMeta = (attrName: string, attrValue: string): HTMLMetaElement => {
       let element = document.querySelector(`meta[${attrName}="${attrValue}"]`) as HTMLMetaElement;
       if (!element) {
@@ -40,16 +54,13 @@ export function useSEO({
       return element;
     };
 
-    // 2. Meta Description
     const metaDesc = getOrCreateMeta('name', 'description');
     metaDesc.setAttribute('content', description);
 
-    // 3. Robots Indexing
     const metaRobots = getOrCreateMeta('name', 'robots');
     metaRobots.setAttribute('content', robots);
 
-    // 4. Canonical URL
-    const currentUrl = canonicalUrl || (window.location.origin + window.location.pathname);
+    const currentUrl = (canonicalUrl || `${resolvePublicOrigin()}${window.location.pathname}`).split('#')[0];
     let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement;
     if (!canonicalLink) {
       canonicalLink = document.createElement('link');
@@ -58,7 +69,6 @@ export function useSEO({
     }
     canonicalLink.setAttribute('href', currentUrl);
 
-    // 5. Open Graph - Specific Article Type Support
     const ogSiteNameMeta = getOrCreateMeta('property', 'og:site_name');
     ogSiteNameMeta.setAttribute('content', 'Ama Baby');
 
@@ -83,7 +93,6 @@ export function useSEO({
       authorMeta.setAttribute('content', author);
     }
 
-    // 6. Twitter / X Card
     const twitterCardMeta = getOrCreateMeta('name', 'twitter:card');
     twitterCardMeta.setAttribute('content', 'summary_large_image');
 
@@ -93,7 +102,6 @@ export function useSEO({
     const twitterDescMeta = getOrCreateMeta('name', 'twitter:description');
     twitterDescMeta.setAttribute('content', ogDescription || description);
 
-    // 7. Dynamic Route JSON-LD Schema (supplements the primary index.html JSON-LD schema)
     if (jsonLd) {
       let scriptEl = document.getElementById('dynamic-route-jsonld') as HTMLScriptElement | null;
       if (!scriptEl) {
@@ -104,6 +112,5 @@ export function useSEO({
       }
       scriptEl.textContent = JSON.stringify(jsonLd);
     }
-
   }, [title, description, robots, canonicalUrl, ogType, ogTitle, ogDescription, publishedTime, author, jsonLd]);
 }

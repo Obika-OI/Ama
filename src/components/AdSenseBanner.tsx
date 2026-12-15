@@ -17,22 +17,19 @@ export const AdSenseBanner: React.FC<AdSenseBannerProps> = ({
 }) => {
   const adRef = useRef<HTMLDivElement>(null);
 
-  // Never display ads for premium subscribers
-  if (isPremium) {
-    return null;
-  }
-
   useEffect(() => {
+    if (isPremium || !slotId) return;
     try {
       if (typeof window !== 'undefined' && (window as any).adsbygoogle) {
         ((window as any).adsbygoogle = (window as any).adsbygoogle || []).push({});
       }
-    } catch (e) {
+    } catch {
       // Benign catch when running in development sandbox or with ad blockers
     }
-  }, []);
+  }, [isPremium, slotId]);
 
-  if (!slotId) {
+  // Never display ads for premium subscribers
+  if (isPremium || !slotId) {
     return null;
   }
 

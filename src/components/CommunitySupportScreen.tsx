@@ -2,12 +2,9 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Users,
   MessageSquare,
-  HelpCircle,
   Send,
   Plus,
   Search,
-  ThumbsUp,
-  Stethoscope,
   CheckCircle2,
   MapPin,
   ChevronLeft,
@@ -25,14 +22,9 @@ import {
   Calendar,
   Star,
   Check,
-  Briefcase,
-  DollarSign,
   FileText,
   UserCheck,
-  PhoneCall,
-  Mail,
   ShieldAlert,
-  Building,
   Heart,
   Gift,
   Package,
@@ -45,28 +37,71 @@ import {
   Ban,
   Truck,
   Hash,
-  LogOut
+  LogOut,
+  Pencil
 } from 'lucide-react';
+import { createSecureId, secureRandomInt } from '../utils/ids';
 import { motion, AnimatePresence } from 'motion/react';
-import { useSEO } from '../utils/seo';
+import { buildCanonicalUrl, useSEO } from '../utils/seo';
 import { INITIAL_VETTED_CAREGIVERS } from '../constants/omugwoData';
 import { getOrGenerateDeviceId, fetchClientIpAddress, isDeviceLocallyBanned, markDeviceAsBanned } from '../utils/deviceTracker';
 import { generateDisputeEvidencePdf, DisputePdfData } from '../utils/disputePdf';
+import { apiFetch } from '../utils/apiClient';
+import { safeExternalUrl } from '../utils/helpers';
+import type { SellerPaymentMethod, MarketplaceOrder, MarketplaceBanRecord } from '../types';
+export type { SellerPaymentMethod, MarketplaceOrder, MarketplaceBanRecord } from '../types';
 import {
   auth,
   db,
   collection,
   doc,
+  getDoc,
   setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
+  onAuthStateChanged,
   query,
   where,
   limit,
-  handleFirestoreError,
+  handleFirestoreError as rawHandleFirestoreError,
   OperationType
 } from '../firebase';
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label = 'Operation'): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    )
+  ]);
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  try {
+    rawHandleFirestoreError(error, operationType, path);
+  } catch (loggedErr) {
+    console.warn(`Firestore operation (${operationType} ${path || ''}) fell back safely:`, loggedErr);
+  }
+}
+
+function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of primary) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  for (const item of secondary) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
+
+const safeLogFirestoreError = handleFirestoreError;
 
 export interface CommunityReplyItem {
   id: string;
@@ -89,6 +124,7 @@ export interface CommunityPostItem {
   authorRole: string;
   authorLocation: string;
   babyAgeContext?: string;
+  postIntent?: 'question' | 'vent_reassurance' | 'real_talk';
   category: string;
   title: string;
   content: string;
@@ -99,23 +135,9 @@ export interface CommunityPostItem {
   updatedAt: string;
 }
 
-export interface SellerPaymentMethod {
-  id: string;
-  type: 'local_bank' | 'global_app';
-  isVerified?: boolean;
-  bankName?: string;
-  accountNumber?: string;
-  accountName?: string;
-  appName?: string;
-  handleOrEmail?: string;
-  payUrl?: string;
-  legalName?: string;
-  country?: string;
-  createdAt: string;
-}
-
 export interface CommunityMemberItem {
   id: string;
+  userId?: string;
   name: string;
   role: string;
   specialty: string;
@@ -143,108 +165,6 @@ export interface CommunityMemberItem {
   sellerPaymentMethods?: SellerPaymentMethod[];
   joinedAt: string;
   lastActiveAt: string;
-}
-
-export interface MarketplaceOrder {
-  id: string;
-  orderCode: string;
-  listingId: string;
-  itemTitle: string;
-  category: string;
-  itemKind: 'service' | 'goods';
-  handoverType?: 'in_person' | 'shipping';
-  sellerProviderLevel?: number;
-  agreedAmount: number;
-  currency: string;
-  isInternational: boolean;
-  status:
-    | 'locked'
-    | 'proof_submitted'
-    | 'confirmed'
-    | 'awaiting_dispatch'
-    | 'shipped'
-    | 'delivery_disputed'
-    | 'courier_delivered_pending_consumer_review'
-    | 'completed'
-    | 'denied'
-    | 'disputed'
-    | 'cancelled';
-  sellerId: string;
-  sellerName: string;
-  sellerPhone?: string;
-  sellerEmail?: string;
-  sellerDeviceId?: string;
-  sellerKycVerified: boolean;
-  buyerId: string;
-  buyerName: string;
-  buyerPhone?: string;
-  buyerEmail?: string;
-  buyerDeviceId?: string;
-  buyerKycVerified: boolean;
-  lockedPaymentMethod: SellerPaymentMethod;
-  paymentProof?: {
-    method: string;
-    amountPaid: number;
-    currency: string;
-    paidTimestamp: string;
-    transactionId: string;
-    receiptProofUrl?: string;
-    screenshotUrl?: string;
-    notes?: string;
-    submittedAt: string;
-  };
-  reviewDeadline?: string;
-  sellerSuspended?: boolean;
-  confirmedAt?: string;
-  deniedAt?: string;
-  denialReason?: string;
-  denialStatementUrl?: string;
-  disputeNotes?: string;
-  shippingProof?: {
-    courierName: string;
-    waybillNumber: string;
-    receiptDocUrl?: string;
-    packagePhotoUrl?: string;
-    notes?: string;
-    shippedAt: string;
-  };
-  dispatchDeadline?: string;
-  shippedAt?: string;
-  deliveryEta?: string;
-  deliveryDisputedAt?: string;
-  deliveryDisputeEvidence?: {
-    reason: string;
-    evidenceUrl?: string;
-    notes?: string;
-    filedAt: string;
-  };
-  providerGraceDeadline?: string;
-  providerDeliveryResponse?: {
-    responseType: string;
-    proofUrl: string;
-    notes?: string;
-    respondedAt: string;
-  };
-  courierDeliveredAt?: string;
-  autoCompleteDeadline?: string;
-  completedAt?: string;
-  isProviderFrozen?: boolean;
-  isConsumerStrikeApplied?: boolean;
-  providerProtectionAwarded?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface MarketplaceBanRecord {
-  id: string;
-  targetUserId: string;
-  targetUserName?: string;
-  targetDeviceId: string;
-  targetIp?: string;
-  reason: string;
-  evidenceOrderId?: string;
-  bannedAt: string;
-  bannedBy: string;
 }
 
 export interface CommunityChatMessageItem {
@@ -354,10 +274,15 @@ interface CommunitySupportScreenProps {
   babyAge?: string;
   userLocation?: string;
   onNavigate?: (screen: string) => void;
+  isSuperAdmin?: boolean;
+  onOpenAdminStudio?: () => void;
 }
 
 const COMMUNITY_FIELDS = [
   'All Fields',
+  'Support & Honest Parenting',
+  'Venting & Emotional Relief',
+  'Ditching Rigid Routines & Schedules',
   'Special Needs & Developmental Therapy (Speech, OT, ABA)',
   'Pediatric Physiotherapy & Motor Rehabilitation',
   'Psychotherapy, Child Psychology & Mental Health',
@@ -397,6 +322,8 @@ const MEMBER_ROLES = [
 ];
 
 const CHAT_ROOMS = [
+  { id: 'honest-parenting-village', name: '# Honest & Present Parenting', desc: 'Real talk about the good and hard days' },
+  { id: 'ditching-perfection', name: '# Letting Go of Rigid Schedules', desc: 'Flexible rhythms and listening to your baby' },
   { id: 'general-parenting', name: '# General Parenting Village', desc: 'Connect & chat with parents and families worldwide' },
   { id: 'special-needs-therapy', name: '# Special Needs & Therapy Support', desc: 'Speech, OT, behavioral therapy, and developmental growth' },
   { id: 'finance-legal-trusts', name: '# Financial, Legal & Trust Planning', desc: 'College savings, estate planning, wills, and legal protection' },
@@ -408,6 +335,7 @@ const CHAT_ROOMS = [
 ];
 
 const ROOM_TOPICS = [
+  'Parent Solidarity',
   'General Parenting',
   'Sleep & Night Feeds',
   'Lactation & Feeding',
@@ -446,6 +374,19 @@ const MARKETPLACE_CATEGORIES = [
   ...SERVICE_CATEGORIES
 ];
 
+const ROLE_FILTER_LABELS: Record<string, string> = {
+  All: 'All Directory',
+  Parents: 'Parents',
+  Providers: 'Care & Service Providers'
+};
+
+function resolveProviderPriceLabel(isGift: boolean, isClaimed: boolean, rateInfo?: string): string {
+  if (isGift) {
+    return isClaimed ? 'Claimed' : 'Available Free';
+  }
+  return rateInfo || 'Negotiate directly';
+}
+
 export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   onBack,
   userId,
@@ -453,28 +394,38 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   babyName = 'Baby',
   babyAge = '6 Months',
   userLocation = 'Port Harcourt, Nigeria',
-  onNavigate
+  isSuperAdmin = false,
+  onOpenAdminStudio
 }) => {
   useSEO({
     title: 'Community Support Forum & Peer Network | Ama Baby',
     description: 'Connect with fellow parents, peer networks, independent specialists, caregivers, and family service providers across all childcare phases.',
-    canonicalUrl: 'https://amababycare.com/#community'
+    canonicalUrl: buildCanonicalUrl('/community')
   });
 
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setAuthUid(u && !u.isAnonymous ? u.uid : null);
+    });
+    return () => unsubscribe();
+  }, []);
+
   const effectiveUserId = useMemo(() => {
+    if (authUid) return authUid;
     if (auth.currentUser?.uid) return auth.currentUser.uid;
     if (userId) return userId;
     let stored = localStorage.getItem('ama_community_uid');
     if (!stored) {
-      stored = `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      stored = createSecureId('user');
       localStorage.setItem('ama_community_uid', stored);
     }
     return stored;
-  }, [userId, auth.currentUser?.uid]);
+  }, [userId, authUid]);
 
   // Main navigation tab order strictly enforced
   const [activeTab, setActiveTab] = useState<'forum' | 'network' | 'chat' | 'omugwo'>('forum');
-  const [isLoadingState, setIsLoadingState] = useState(false);
 
   // Profile onboarding status
   const [hasCompletedProfile, setHasCompletedProfile] = useState<boolean>(() => {
@@ -493,10 +444,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   const [connections, setConnections] = useState<{ id: string; fromId: string; toId: string; createdAt: string }[]>([]);
   const [communityRooms, setCommunityRooms] = useState<CommunityRoomItem[]>([]);
   const [chatMessages, setChatMessages] = useState<CommunityChatMessageItem[]>([]);
-  const [specialists, setSpecialists] = useState<IndependentSpecialist[]>([]);
   const [marketplaceProviders, setMarketplaceProviders] = useState<MarketplaceProvider[]>([]);
   const [marketplaceRequests, setMarketplaceRequests] = useState<FamilyCareRequest[]>([]);
-  const [marketplaceGifts, setMarketplaceGifts] = useState<MarketplaceGiftItem[]>([]);
 
   // Care, Goods & Free Gift Marketplace State
   const [marketplaceCategoryFilter, setMarketplaceCategoryFilter] = useState('All Listings');
@@ -630,11 +579,11 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
   // Forum state
   const [selectedField, setSelectedField] = useState('All Fields');
-  const [forumFilter, setForumFilter] = useState<'all' | 'unanswered' | 'expert' | 'popular'>('all');
+  const [forumFilter, setForumFilter] = useState<'all' | 'real_talk' | 'unanswered' | 'expert' | 'popular'>('all');
   const [forumSearch, setForumSearch] = useState('');
   const [isAskModalOpen, setIsAskModalOpen] = useState(false);
   const [newPostTitle, setNewPostTitle] = useState('');
-  const [newPostCategory, setNewPostCategory] = useState('Feeding & Weaning');
+  const [newPostCategory, setNewPostCategory] = useState('Support & Honest Parenting');
   const [newPostContent, setNewPostContent] = useState('');
   const [newPostTags, setNewPostTags] = useState('');
   const [isSubmittingPost, setIsSubmittingPost] = useState(false);
@@ -683,7 +632,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   const [specTitle, setSpecTitle] = useState('');
   const [specField, setSpecField] = useState('Lactation & Breastfeeding');
   const [specCredentials, setSpecCredentials] = useState('');
-  const [specLocation, setSpecLocation] = useState(userLocation);
+  const [specLocation] = useState(userLocation);
   const [specFeeInfo, setSpecFeeInfo] = useState('Independent Consultation / Fee Varies');
   const [specBio, setSpecBio] = useState('');
   const [specContactInfo, setSpecContactInfo] = useState('');
@@ -709,10 +658,16 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   const [reqTitle, setReqTitle] = useState('');
   const [reqDescription, setReqDescription] = useState('');
   const [reqSchedule, setReqSchedule] = useState('Immediate / Flexible');
-  const [reqLocation, setReqLocation] = useState(userLocation);
+  const [reqLocation] = useState(userLocation);
   const [reqBudget, setReqBudget] = useState('Market Rate / Negotiable');
-  const [reqContactInfo, setReqContactInfo] = useState('');
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
+  const [editingProviderId, setEditingProviderId] = useState<string | null>(null);
+  const [editingRequestId, setEditingRequestId] = useState<string | null>(null);
+
+  // Top-level spoke collections store owner/author IDs directly on each document.
 
   // Helper: Run server-side rate-limiting & Gemini automated text moderation before publishing
   const runModerationCheck = async (payload: {
@@ -720,10 +675,13 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     title?: string;
     text: string;
   }): Promise<{ allowed: boolean; error?: string }> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5500);
     try {
-      const res = await fetch('/api/community/moderate', {
+      const res = await apiFetch('/api/community/moderate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           ...payload,
           userId: effectiveUserId,
@@ -737,29 +695,36 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       }
       return { allowed: true };
     } catch {
-      return { allowed: true };
+      return {
+        allowed: false,
+        error: 'Unable to reach safety moderation right now. Please check your connection and try posting again.',
+      };
+    } finally {
+      clearTimeout(timer);
     }
   };
 
   const fetchCommunityState = async () => {
-    setIsLoadingState(true);
     try {
-      const res = await fetch('/api/community/state');
+      const res = await apiFetch('/api/community/state');
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.posts)) {
-          setPosts(prev => (prev.length > 0 ? prev : data.posts));
+          setPosts(prev =>
+            mergeById(prev, data.posts).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            )
+          );
         }
         if (Array.isArray(data.members)) {
-          setMembers(prev => (prev.length > 0 ? prev : data.members));
+          setMembers(prev => mergeById(prev, data.members));
           // Hydrate current member's KYC and payment methods
           const myRec = data.members.find((m: CommunityMemberItem) => m.id === effectiveUserId);
           if (myRec) {
             if (myRec.phoneNumber) setMyPhoneNumber(myRec.phoneNumber);
-            if (myRec.isKycVerified) {
-              setIsMyKycVerified(true);
-              localStorage.setItem('ama_comm_kyc_verified', 'true');
-            }
+            const serverVerified = Boolean(myRec.isKycVerified);
+            setIsMyKycVerified(serverVerified);
+            localStorage.setItem('ama_comm_kyc_verified', serverVerified ? 'true' : 'false');
             if (Array.isArray(myRec.sellerPaymentMethods) && myRec.sellerPaymentMethods.length > 0) {
               setMyPaymentMethods(myRec.sellerPaymentMethods);
               localStorage.setItem('ama_comm_payment_methods', JSON.stringify(myRec.sellerPaymentMethods));
@@ -768,32 +733,46 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         }
         if (Array.isArray(data.connections)) setConnections(data.connections);
         if (Array.isArray(data.rooms)) {
-          setCommunityRooms(prev => (prev.length > 0 ? prev : data.rooms));
+          setCommunityRooms(prev =>
+            mergeById(prev, data.rooms).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            )
+          );
         }
         if (Array.isArray(data.messages)) {
-          setChatMessages(prev => (prev.length > 0 ? prev : data.messages));
+          setChatMessages(prev =>
+            mergeById(prev, data.messages).sort(
+              (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+            )
+          );
         }
-        if (Array.isArray(data.specialists)) setSpecialists(data.specialists);
         if (Array.isArray(data.marketplaceProviders)) {
-          setMarketplaceProviders(prev => (prev.length > 0 ? prev : data.marketplaceProviders));
+          setMarketplaceProviders(prev =>
+            mergeById(prev, data.marketplaceProviders).sort(
+              (a, b) => new Date(b.registeredAt).getTime() - new Date(a.registeredAt).getTime()
+            )
+          );
         }
         if (Array.isArray(data.marketplaceRequests)) {
-          setMarketplaceRequests(prev => (prev.length > 0 ? prev : data.marketplaceRequests));
-        }
-        if (Array.isArray(data.marketplaceGifts)) {
-          setMarketplaceGifts(prev => (prev.length > 0 ? prev : data.marketplaceGifts));
+          setMarketplaceRequests(prev =>
+            mergeById(prev, data.marketplaceRequests).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            )
+          );
         }
         if (Array.isArray(data.marketplaceOrders)) {
-          setMarketplaceOrders(data.marketplaceOrders);
+          setMarketplaceOrders(prev =>
+            mergeById(data.marketplaceOrders, prev).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            )
+          );
         }
         if (Array.isArray(data.marketplaceBans)) {
-          setMarketplaceBans(data.marketplaceBans);
+          setMarketplaceBans(prev => mergeById(data.marketplaceBans, prev));
         }
       }
     } catch (err) {
-      console.warn('Could not fetch community seed state:', err);
-    } finally {
-      setIsLoadingState(false);
+      console.warn('Could not fetch community state:', err);
     }
   };
 
@@ -818,43 +797,82 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     })();
   }, []);
 
-  // Real-time Firestore bindings
+  // Real-time Firestore bindings (Hub-and-Spoke top-level collections + private PII split)
   useEffect(() => {
-    if (!auth.currentUser) return;
+    const currentUid = auth.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.uid : null;
+    if (!currentUid) return;
+
+    // Hydrate private PII (phone & KYC status) from owner-only /users/{uid}/private/pii
+    if (!isSuperAdmin) {
+      withTimeout(getDoc(doc(db, 'users', currentUid, 'private', 'pii')), 4000, 'getPrivatePii')
+        .then((snap) => {
+          if (!snap.exists()) return;
+          const pii = snap.data() as Record<string, any>;
+          if (typeof pii.phoneNumber === 'string' && pii.phoneNumber) {
+            setMyPhoneNumber(pii.phoneNumber);
+            localStorage.setItem('ama_comm_phone', pii.phoneNumber);
+          }
+          // Verification status is authoritative from admin-approved community_members.isKycVerified, not mere presence of submitted pii.kycData.
+        })
+        .catch(() => {});
+    }
+
+    const seenFsIds = new Map<string, Set<string>>();
+    const reconcileFs = <T extends { id: string }>(
+      colKey: string,
+      prev: T[],
+      fsItems: T[],
+      sortFn?: (a: T, b: T) => number
+    ): T[] => {
+      const prevSeen = seenFsIds.get(colKey) || new Set<string>();
+      const nextSeen = new Set<string>(fsItems.map(item => item.id));
+      seenFsIds.set(colKey, nextSeen);
+      const removedIds = new Set<string>();
+      prevSeen.forEach(id => {
+        if (!nextSeen.has(id)) removedIds.add(id);
+      });
+      const basePrev = removedIds.size > 0 ? prev.filter(item => !removedIds.has(item.id)) : prev;
+      const merged = mergeById(fsItems, basePrev);
+      return sortFn ? merged.sort(sortFn) : merged;
+    };
 
     const unsubPosts = onSnapshot(
-      query(collection(db, 'community_posts'), where('isPublic', '==', true), limit(100)),
+      query(collection(db, 'community_posts'), where('isPublic', '==', true), limit(150)),
       (snap) => {
         const fsPosts: CommunityPostItem[] = snap.docs
-          .map(d => d.data() as CommunityPostItem)
+          .map(d => ({ ...(d.data() as CommunityPostItem), id: d.id }))
           .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        if (fsPosts.length > 0) {
-          setPosts(prev => {
-            const fsIds = new Set(fsPosts.map(p => p.id));
-            const remainingSeed = prev.filter(p => !fsIds.has(p.id) && p.id.startsWith('seed-'));
-            return [...fsPosts, ...remainingSeed];
-          });
-        }
+        setPosts(prev =>
+          reconcileFs(
+            'community_posts',
+            prev,
+            fsPosts,
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          )
+        );
       },
       (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'community_posts');
-        } catch {}
+        safeLogFirestoreError(err, OperationType.LIST, 'community_posts');
       }
     );
 
     const unsubRooms = onSnapshot(
-      query(collection(db, 'community_rooms'), where('isPublic', '==', true), limit(100)),
+      query(collection(db, 'community_rooms'), where('isPublic', '==', true), limit(150)),
       (snap) => {
         const fsRooms: CommunityRoomItem[] = snap.docs
-          .map(d => d.data() as CommunityRoomItem)
+          .map(d => ({ ...(d.data() as CommunityRoomItem), id: d.id }))
           .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        setCommunityRooms(fsRooms);
+        setCommunityRooms(prev =>
+          reconcileFs(
+            'community_rooms',
+            prev,
+            fsRooms,
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          )
+        );
       },
       (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'community_rooms');
-        } catch {}
+        safeLogFirestoreError(err, OperationType.LIST, 'community_rooms');
       }
     );
 
@@ -862,122 +880,128 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       query(collection(db, 'community_messages'), where('isPublic', '==', true), limit(250)),
       (snap) => {
         const fsMsgs: CommunityChatMessageItem[] = snap.docs
-          .map(d => d.data() as CommunityChatMessageItem)
-          .sort((a, b) => new Date(a.createdAt).getTime() - new Date(a.createdAt).getTime());
-        if (fsMsgs.length > 0) {
-          setChatMessages(fsMsgs);
-        }
+          .map(d => ({ ...(d.data() as CommunityChatMessageItem), id: d.id }))
+          .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+        setChatMessages(prev =>
+          reconcileFs(
+            'community_messages',
+            prev,
+            fsMsgs,
+            (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+          )
+        );
       },
       (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'community_messages');
-        } catch {}
+        safeLogFirestoreError(err, OperationType.LIST, 'community_messages');
       }
     );
 
     const unsubMembers = onSnapshot(
-      query(collection(db, 'community_members'), where('isPublic', '==', true), limit(100)),
+      query(collection(db, 'community_members'), where('isPublic', '==', true), limit(150)),
       (snap) => {
-        const fsMembers: CommunityMemberItem[] = snap.docs.map(d => d.data() as CommunityMemberItem);
-        if (fsMembers.length > 0) {
-          setMembers(prev => {
-            const fsIds = new Set(fsMembers.map(m => m.id));
-            const remainingSeed = prev.filter(m => !fsIds.has(m.id));
-            return [...fsMembers, ...remainingSeed];
-          });
-        }
+        const fsMembers: CommunityMemberItem[] = snap.docs.map(d => ({
+          ...(d.data() as CommunityMemberItem),
+          id: d.id
+        }));
+        setMembers(prev => reconcileFs('community_members', prev, fsMembers));
       },
       (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'community_members');
-        } catch {}
+        safeLogFirestoreError(err, OperationType.LIST, 'community_members');
       }
     );
 
     const unsubProviders = onSnapshot(
-      query(collection(db, 'marketplace_providers'), where('isPublic', '==', true), limit(100)),
+      query(collection(db, 'marketplace_providers'), where('isPublic', '==', true), limit(150)),
       (snap) => {
         const fsProviders: MarketplaceProvider[] = snap.docs
-          .map(d => d.data() as MarketplaceProvider)
+          .map(d => ({ ...(d.data() as MarketplaceProvider), id: d.id }))
           .sort((a, b) => new Date(b.registeredAt).getTime() - new Date(a.registeredAt).getTime());
-        if (fsProviders.length > 0) {
-          setMarketplaceProviders(prev => {
-            const fsIds = new Set(fsProviders.map(p => p.id));
-            const remainingSeed = prev.filter(p => !fsIds.has(p.id));
-            return [...fsProviders, ...remainingSeed];
-          });
-        }
+        setMarketplaceProviders(prev =>
+          reconcileFs(
+            'marketplace_providers',
+            prev,
+            fsProviders,
+            (a, b) => new Date(b.registeredAt).getTime() - new Date(a.registeredAt).getTime()
+          )
+        );
       },
       (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'marketplace_providers');
-        } catch {}
+        safeLogFirestoreError(err, OperationType.LIST, 'marketplace_providers');
       }
     );
 
     const unsubRequests = onSnapshot(
-      query(collection(db, 'marketplace_requests'), where('isPublic', '==', true), limit(100)),
+      query(collection(db, 'marketplace_requests'), where('isPublic', '==', true), limit(150)),
       (snap) => {
         const fsRequests: FamilyCareRequest[] = snap.docs
-          .map(d => d.data() as FamilyCareRequest)
+          .map(d => ({ ...(d.data() as FamilyCareRequest), id: d.id }))
           .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        if (fsRequests.length > 0) {
-          setMarketplaceRequests(prev => {
-            const fsIds = new Set(fsRequests.map(r => r.id));
-            const remainingSeed = prev.filter(r => !fsIds.has(r.id));
-            return [...fsRequests, ...remainingSeed];
-          });
-        }
+        setMarketplaceRequests(prev =>
+          reconcileFs(
+            'marketplace_requests',
+            prev,
+            fsRequests,
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          )
+        );
       },
       (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'marketplace_requests');
-        } catch {}
+        safeLogFirestoreError(err, OperationType.LIST, 'marketplace_requests');
       }
     );
 
-    const unsubGifts = onSnapshot(
-      query(collection(db, 'marketplace_gifts'), where('isPublic', '==', true), limit(100)),
-      (snap) => {
-        const fsGifts: MarketplaceGiftItem[] = snap.docs
-          .map(d => d.data() as MarketplaceGiftItem)
-          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        setMarketplaceGifts(fsGifts);
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'marketplace_gifts');
-        } catch {}
-      }
-    );
+    const handleOrderDocs = (colKey: string, docs: any[]) => {
+      const fsOrders: MarketplaceOrder[] = docs
+        .map(d => ({ ...(d.data() as MarketplaceOrder), id: d.id }))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      setMarketplaceOrders(prev =>
+        reconcileFs(
+          colKey,
+          prev,
+          fsOrders,
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )
+      );
+    };
 
-    const unsubOrders = onSnapshot(
-      query(collection(db, 'marketplace_orders'), limit(100)),
-      (snap) => {
-        const fsOrders: MarketplaceOrder[] = snap.docs
-          .map(d => d.data() as MarketplaceOrder)
-          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        if (fsOrders.length > 0) {
-          setMarketplaceOrders(prev => {
-            const fsIds = new Set(fsOrders.map(o => o.id));
-            const remaining = prev.filter(o => !fsIds.has(o.id));
-            return [...fsOrders, ...remaining];
-          });
-        }
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'marketplace_orders');
-        } catch {}
-      }
-    );
+    const orderUnsubs: (() => void)[] = [];
+    if (isSuperAdmin) {
+      orderUnsubs.push(
+        onSnapshot(
+          query(collection(db, 'marketplace_orders'), limit(200)),
+          (snap) => handleOrderDocs('marketplace_orders_all', snap.docs),
+          (err) => safeLogFirestoreError(err, OperationType.LIST, 'marketplace_orders')
+        )
+      );
+    } else {
+      orderUnsubs.push(
+        onSnapshot(
+          query(collection(db, 'marketplace_orders'), where('buyerId', '==', currentUid), limit(150)),
+          (snap) => handleOrderDocs('marketplace_orders_buyer', snap.docs),
+          (err) => safeLogFirestoreError(err, OperationType.LIST, 'marketplace_orders_buyer')
+        )
+      );
+      orderUnsubs.push(
+        onSnapshot(
+          query(collection(db, 'marketplace_orders'), where('sellerId', '==', currentUid), limit(150)),
+          (snap) => handleOrderDocs('marketplace_orders_seller', snap.docs),
+          (err) => safeLogFirestoreError(err, OperationType.LIST, 'marketplace_orders_seller')
+        )
+      );
+    }
+
+    const bansQuery = isSuperAdmin
+      ? query(collection(db, 'marketplace_bans'), limit(150))
+      : query(collection(db, 'marketplace_bans'), where('targetUserId', '==', currentUid), limit(50));
 
     const unsubBans = onSnapshot(
-      query(collection(db, 'marketplace_bans'), limit(100)),
+      bansQuery,
       (snap) => {
-        const fsBans: MarketplaceBanRecord[] = snap.docs.map(d => d.data() as MarketplaceBanRecord);
-        setMarketplaceBans(fsBans);
-        // Check if device or user is in this ban list
+        const fsBans: MarketplaceBanRecord[] = snap.docs.map(d => ({
+          ...(d.data() as MarketplaceBanRecord),
+          id: d.id
+        }));
+        setMarketplaceBans(prev => reconcileFs('marketplace_bans', prev, fsBans));
         const isMeBanned = fsBans.some(
           b => (deviceId && b.targetDeviceId === deviceId) || b.targetUserId === effectiveUserId
         );
@@ -987,9 +1011,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         }
       },
       (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'marketplace_bans');
-        } catch {}
+        safeLogFirestoreError(err, OperationType.LIST, 'marketplace_bans');
       }
     );
 
@@ -1000,13 +1022,11 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       unsubMembers();
       unsubProviders();
       unsubRequests();
-      unsubGifts();
-      unsubOrders();
+      orderUnsubs.forEach(u => u());
       unsubBans();
     };
-  }, [auth.currentUser?.uid, deviceId, effectiveUserId]);
+  }, [authUid, deviceId, effectiveUserId, isSuperAdmin]);
 
-  // Open specific room if linked via URL (?screen=community&room=... or #community?room=...)
   useEffect(() => {
     try {
       const searchParams = new URLSearchParams(window.location.search);
@@ -1024,7 +1044,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           setRoomDirectoryTab('member');
         }
       }
-    } catch {}
+    } catch (err) {
+      console.warn('Room deep-link parsing warning:', err);
+    }
   }, []);
 
   // Filtered Forum Posts
@@ -1033,6 +1055,15 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     return posts
       .filter(p => {
         if (selectedField !== 'All Fields' && p.category !== selectedField) return false;
+        if (forumFilter === 'real_talk') {
+          const isRealTalk =
+            p.postIntent === 'vent_reassurance' ||
+            p.postIntent === 'real_talk' ||
+            p.category.includes('Honest Parenting') ||
+            p.category.includes('Venting') ||
+            p.category.includes('Rigid Routines');
+          if (!isRealTalk) return false;
+        }
         if (forumFilter === 'unanswered' && p.replies.length > 0) return false;
         if (forumFilter === 'expert' && !p.replies.some(r => r.isExpertResponse)) return false;
         if (q) {
@@ -1112,6 +1143,16 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     return chatMessages.filter(m => m.roomId === activeRoomId);
   }, [chatMessages, activeRoomId]);
 
+  const openEditPostModal = (post: CommunityPostItem) => {
+    setEditingPostId(post.id);
+    setNewPostCategory(post.category || 'Support & Honest Parenting');
+    setNewPostTitle(post.title || '');
+    setNewPostContent(post.content || '');
+    setNewPostTags((post.tags || []).join(', '));
+    setPostError('');
+    setIsAskModalOpen(true);
+  };
+
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     setPostError('');
@@ -1133,15 +1174,64 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       }
 
       const now = new Date().toISOString();
-      const postId = `post-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const uid = auth.currentUser?.uid || effectiveUserId;
+
+      if (editingPostId) {
+        const updatedFields = {
+          category: newPostCategory.slice(0, 100),
+          title: newPostTitle.trim().slice(0, 240),
+          content: newPostContent.trim().slice(0, 4000),
+          tags: newPostTags.split(',').map(t => t.trim()).filter(Boolean).slice(0, 10),
+          updatedAt: now
+        };
+
+        // Optimistically update & close modal immediately
+        setPosts(prev => prev.map(p => (p.id === editingPostId ? { ...p, ...updatedFields } : p)));
+        const targetId = editingPostId;
+        setEditingPostId(null);
+        setNewPostTitle('');
+        setNewPostContent('');
+        setNewPostTags('');
+        setIsAskModalOpen(false);
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous && !targetId.startsWith('seed-')) {
+          withTimeout(
+            updateDoc(doc(db, 'community_posts', targetId), updatedFields),
+            4000,
+            'updatePost'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `community_posts/${targetId}`);
+          });
+        }
+
+        withTimeout(
+          apiFetch(`/api/community/posts/${encodeURIComponent(targetId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedFields)
+          }),
+          6000,
+          'apiUpdatePost'
+        )
+          .then(r => r.json().catch(() => ({})))
+          .then(data => {
+            if (data?.post) {
+              setPosts(prev => prev.map(p => (p.id === targetId ? data.post : p)));
+            }
+          })
+          .catch(() => {});
+        return;
+      }
+
+      const postId = createSecureId('post');
       const newPost: CommunityPostItem & { isPublic: boolean } = {
         id: postId,
         authorId: uid.slice(0, 128),
         authorName: (myDisplayName.trim() || parentName || 'Parent').slice(0, 80),
         authorRole: myRole.slice(0, 80),
         authorLocation: (userLocation || '').slice(0, 120),
-        babyAgeContext: (babyAge || '').slice(0, 60),
+        babyAgeContext: '',
+        postIntent: 'question',
         category: newPostCategory.slice(0, 100),
         title: newPostTitle.trim().slice(0, 240),
         content: newPostContent.trim().slice(0, 4000),
@@ -1153,36 +1243,40 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         updatedAt: now
       };
 
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'community_posts', postId), newPost);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `community_posts/${postId}`);
-        }
-        setPosts(prev => [newPost, ...prev.filter(p => p.id !== postId)]);
-        setExpandedPostId(postId);
-        setNewPostTitle('');
-        setNewPostContent('');
-        setNewPostTags('');
-        setIsAskModalOpen(false);
-      } else {
-        const res = await fetch('/api/community/posts', {
+      // Update UI and close modal immediately once moderation clears so publishing never hangs
+      setPosts(prev => [newPost, ...prev.filter(p => p.id !== postId)]);
+      setExpandedPostId(postId);
+      setNewPostTitle('');
+      setNewPostContent('');
+      setNewPostTags('');
+      setIsAskModalOpen(false);
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          setDoc(doc(db, 'community_posts', postId), newPost),
+          4000,
+          'createPost'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.CREATE, `community_posts/${postId}`);
+        });
+      }
+
+      withTimeout(
+        apiFetch('/api/community/posts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(newPost)
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setPostError(data.error || 'Could not publish question.');
-        } else if (data.post) {
-          setPosts(prev => [data.post, ...prev]);
-          setExpandedPostId(data.post.id);
-          setNewPostTitle('');
-          setNewPostContent('');
-          setNewPostTags('');
-          setIsAskModalOpen(false);
-        }
-      }
+        }),
+        6000,
+        'apiCreatePost'
+      )
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.post) {
+            setPosts(prev => prev.map(p => (p.id === postId ? data.post : p)));
+          }
+        })
+        .catch(() => {});
     } catch {
       setPostError('Could not publish post. Please sign in or check your connection.');
     } finally {
@@ -1207,7 +1301,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       const uid = auth.currentUser?.uid || effectiveUserId;
       const specialistRoles = ['Lactation Specialist', 'Care Provider', 'Midwife / Doula', 'Nutritionist', 'Healthcare Provider'];
       const newReply: CommunityReplyItem = {
-        id: `reply-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: createSecureId('reply'),
         postId,
         authorId: uid.slice(0, 128),
         authorName: (myDisplayName.trim() || parentName || 'Parent').slice(0, 80),
@@ -1219,34 +1313,45 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         createdAt: new Date().toISOString()
       };
 
-      if (auth.currentUser && targetPost && !postId.startsWith('seed-')) {
+      if (targetPost) {
         const updatedReplies = [...targetPost.replies, newReply].slice(-100);
-        try {
-          await updateDoc(doc(db, 'community_posts', postId), {
-            replies: updatedReplies,
-            updatedAt: newReply.createdAt
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `community_posts/${postId}`);
-        }
         setPosts(prev => prev.map(p => (p.id === postId ? { ...p, replies: updatedReplies, updatedAt: newReply.createdAt } : p)));
         setReplyDrafts(prev => ({ ...prev, [postId]: '' }));
-      } else {
-        const res = await fetch(`/api/community/posts/${encodeURIComponent(postId)}/reply`, {
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous && !postId.startsWith('seed-')) {
+          withTimeout(
+            updateDoc(doc(db, 'community_posts', postId), {
+              replies: updatedReplies,
+              updatedAt: newReply.createdAt
+            }),
+            4000,
+            'addReply'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `community_posts/${postId}`);
+          });
+        }
+      }
+
+      const res = await withTimeout(
+        apiFetch(`/api/community/posts/${encodeURIComponent(postId)}/reply`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            id: newReply.id,
             authorId: uid,
             authorName: newReply.authorName,
             authorRole: newReply.authorRole,
             authorLocation: newReply.authorLocation,
             content: draft
           })
-        });
-        const data = await res.json();
+        }),
+        6000,
+        'apiAddReply'
+      ).catch(() => null);
+      if (res) {
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data.post) {
           setPosts(prev => prev.map(p => (p.id === postId ? data.post : p)));
-          setReplyDrafts(prev => ({ ...prev, [postId]: '' }));
         } else if (data.error) {
           setPostError(data.error);
         }
@@ -1262,9 +1367,11 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     const uid = auth.currentUser?.uid || effectiveUserId;
     const targetPost = posts.find(p => p.id === postId);
     try {
-      if (auth.currentUser && targetPost && !postId.startsWith('seed-')) {
-        let updatedUpvotes = targetPost.upvotes;
-        let updatedReplies = targetPost.replies;
+      let updatedUpvotes = targetPost?.upvotes || [];
+      let updatedReplies = targetPost?.replies || [];
+      const now = new Date().toISOString();
+
+      if (targetPost) {
         if (replyId) {
           updatedReplies = targetPost.replies.map(r => {
             if (r.id !== replyId) return r;
@@ -1275,49 +1382,62 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           const has = targetPost.upvotes.includes(uid);
           updatedUpvotes = has ? targetPost.upvotes.filter(id => id !== uid) : [...targetPost.upvotes, uid].slice(0, 500);
         }
-        const now = new Date().toISOString();
-        try {
-          await updateDoc(doc(db, 'community_posts', postId), {
-            upvotes: updatedUpvotes,
-            replies: updatedReplies,
-            updatedAt: now
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `community_posts/${postId}`);
-        }
         setPosts(prev => prev.map(p => (p.id === postId ? { ...p, upvotes: updatedUpvotes, replies: updatedReplies, updatedAt: now } : p)));
-      } else {
-        const res = await fetch(`/api/community/posts/${encodeURIComponent(postId)}/upvote`, {
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous && !postId.startsWith('seed-')) {
+          withTimeout(
+            updateDoc(doc(db, 'community_posts', postId), {
+              upvotes: updatedUpvotes,
+              replies: updatedReplies,
+              updatedAt: now
+            }),
+            4000,
+            'toggleUpvote'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `community_posts/${postId}`);
+          });
+        }
+      }
+
+      const res = await withTimeout(
+        apiFetch(`/api/community/posts/${encodeURIComponent(postId)}/upvote`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ userId: uid, replyId })
-        });
-        const data = await res.json();
+        }),
+        6000,
+        'apiToggleUpvote'
+      ).catch(() => null);
+      if (res) {
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data.post) {
           setPosts(prev => prev.map(p => (p.id === postId ? data.post : p)));
         }
       }
-    } catch {}
+    } catch (err) {
+      console.warn('Upvote toggle failed:', err);
+    }
   };
 
   const handleDeletePost = async (postId: string) => {
     try {
-      if (auth.currentUser && !postId.startsWith('seed-')) {
-        try {
-          await deleteDoc(doc(db, 'community_posts', postId));
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `community_posts/${postId}`);
-        }
-        setPosts(prev => prev.filter(p => p.id !== postId));
-      } else {
-        const res = await fetch(`/api/community/posts/${encodeURIComponent(postId)}`, {
-          method: 'DELETE'
+      setPosts(prev => prev.filter(p => p.id !== postId));
+      if (auth.currentUser && !auth.currentUser.isAnonymous && !postId.startsWith('seed-')) {
+        withTimeout(
+          deleteDoc(doc(db, 'community_posts', postId)),
+          4000,
+          'deletePost'
+        ).catch((err) => {
+          console.warn('Firestore post delete fallback:', err);
         });
-        if (res.ok) {
-          setPosts(prev => prev.filter(p => p.id !== postId));
-        }
       }
-    } catch {}
+      const endpoint = isSuperAdmin
+        ? `/api/admin/community/posts/${encodeURIComponent(postId)}`
+        : `/api/community/posts/${encodeURIComponent(postId)}`;
+      await withTimeout(apiFetch(endpoint, { method: 'DELETE' }), 6000, 'apiDeletePost').catch(() => {});
+    } catch (err) {
+      console.warn('Delete post failed:', err);
+    }
   };
 
   const handleSaveMemberProfile = async (e: React.FormEvent) => {
@@ -1339,54 +1459,112 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       const userEmail = auth.currentUser?.email || localStorage.getItem('ama_comm_email') || '';
       const now = new Date().toISOString();
       const existingMember = members.find(m => m.id === uid);
-      const memberRecord: CommunityMemberItem & { isPublic: boolean } = {
+      const publicMemberRecord = {
         id: uid.slice(0, 128),
+        userId: uid.slice(0, 128),
         name: myDisplayName.trim().slice(0, 80),
         role: myRole.slice(0, 80),
         specialty: (mySpecialty.trim() || (myRole === 'Parent' ? `Parent of ${babyName} (${babyAge})` : myRole)).slice(0, 120),
         location: (userLocation || '').slice(0, 120),
         bio: (myBio.trim() || `Active ${myRole} in ${userLocation}.`).slice(0, 600),
         topics: [selectedField !== 'All Fields' ? selectedField : 'Feeding & Weaning'],
-        phoneNumber: myPhoneNumber.trim().slice(0, 30),
-        email: userEmail.slice(0, 100),
-        deviceId: deviceId.slice(0, 128),
-        clientIp: clientIp.slice(0, 64),
         isKycVerified: isMyKycVerified,
-        kycData: existingMember?.kycData,
         sellerPaymentMethods: myPaymentMethods,
         isPublic: true,
         joinedAt: existingMember?.joinedAt || now,
         lastActiveAt: now
       };
+      const memberRecord: CommunityMemberItem & { isPublic: boolean } = {
+        ...publicMemberRecord,
+        phoneNumber: myPhoneNumber.trim().slice(0, 30),
+        email: userEmail.slice(0, 100),
+        deviceId: deviceId.slice(0, 128),
+        clientIp: clientIp.slice(0, 64),
+        ...(existingMember?.kycData ? { kycData: existingMember.kycData } : {})
+      };
 
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'community_members', uid), memberRecord);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `community_members/${uid}`);
+      setMembers(prev => [memberRecord, ...prev.filter(m => m.id !== uid)]);
+      setProfileSavedNotice('Your Peer Network Profile is synced!');
+      setIsProfileModalOpen(false);
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
+        (async () => {
+          try {
+            const memberRef = doc(db, 'community_members', uid);
+            const snap = await withTimeout(getDoc(memberRef), 4000, 'getMemberSave');
+            if (snap.exists()) {
+              await withTimeout(
+                updateDoc(memberRef, {
+                  name: publicMemberRecord.name,
+                  role: publicMemberRecord.role,
+                  specialty: publicMemberRecord.specialty,
+                  location: publicMemberRecord.location,
+                  bio: publicMemberRecord.bio,
+                  topics: publicMemberRecord.topics,
+                  sellerPaymentMethods: publicMemberRecord.sellerPaymentMethods,
+                  lastActiveAt: publicMemberRecord.lastActiveAt
+                }),
+                4000,
+                'updateMember'
+              );
+            } else {
+              await withTimeout(
+                setDoc(memberRef, {
+                  ...publicMemberRecord,
+                  isKycVerified: false,
+                  completedInPersonDealsCount: 0,
+                  providerLevel: 1,
+                  disputeStrikes: 0,
+                  hasProviderProtectionBadge: false,
+                  isAccountFrozen: false
+                }),
+                4000,
+                'saveMember'
+              );
+            }
+          } catch (err) {
+            safeLogFirestoreError(err, OperationType.WRITE, `community_members/${uid}`);
+          }
+        })();
+
+        const privatePiiRecord: Record<string, any> = {
+          userId: uid.slice(0, 128),
+          phoneNumber: myPhoneNumber.trim().slice(0, 30),
+          email: userEmail.slice(0, 100),
+          deviceId: deviceId.slice(0, 128),
+          clientIp: clientIp.slice(0, 64),
+          updatedAt: now
+        };
+        if (existingMember?.kycData) {
+          privatePiiRecord.kycData = existingMember.kycData;
         }
-        setMembers(prev => [memberRecord, ...prev.filter(m => m.id !== uid)]);
-        setProfileSavedNotice('Your Peer Network Profile is synced to Firestore!');
-        setTimeout(() => {
-          setIsProfileModalOpen(false);
-          setProfileSavedNotice('');
-        }, 800);
-      } else {
-        const res = await fetch('/api/community/members', {
+        withTimeout(
+          setDoc(doc(db, 'users', uid, 'private', 'pii'), privatePiiRecord, { merge: true }),
+          4000,
+          'savePrivatePii'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.WRITE, `users/${uid}/private/pii`);
+        });
+      }
+
+      withTimeout(
+        apiFetch('/api/community/members', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(memberRecord)
-        });
-        const data = await res.json();
-        if (res.ok && Array.isArray(data.members)) {
-          setMembers(data.members);
-          setProfileSavedNotice('Your Peer Network Profile is active!');
-          setTimeout(() => {
-            setIsProfileModalOpen(false);
-            setProfileSavedNotice('');
-          }, 800);
-        }
-      }
+        }),
+        6000,
+        'apiSaveMember'
+      )
+        .then(r => r.json().catch(() => ({})))
+        .then(data => {
+          if (Array.isArray(data?.members)) {
+            setMembers(prev => mergeById(data.members, prev));
+          }
+        })
+        .catch(() => {});
+
+      setTimeout(() => setProfileSavedNotice(''), 2000);
     } catch {
       setIsProfileModalOpen(false);
     } finally {
@@ -1396,7 +1574,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
   const handleConnectMember = async (targetMember: CommunityMemberItem) => {
     try {
-      const res = await fetch('/api/community/connect', {
+      const res = await apiFetch('/api/community/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1408,11 +1586,13 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       if (res.ok && Array.isArray(data.connections)) {
         setConnections(data.connections);
       }
-    } catch {}
+    } catch (err) {
+      console.warn('Member connect failed:', err);
+    }
   };
 
   const handleOpenDirectChat = (targetMember: { id: string; name: string; role?: string }) => {
-    const pair = [effectiveUserId, targetMember.id].sort().join('--');
+    const pair = [effectiveUserId, targetMember.id].sort((a, b) => a.localeCompare(b)).join('--');
     const dmRoomId = `dm-${pair}`;
     setCustomDmRoom({ id: dmRoomId, name: `Direct Chat with ${targetMember.name}` });
     setActiveRoomId(dmRoomId);
@@ -1436,27 +1616,36 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     try {
       const updatedMembers = [...room.memberIds, uid];
       const now = new Date().toISOString();
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'community_rooms', room.id), {
+      setCommunityRooms(prev =>
+        prev.map(r => (r.id === room.id ? { ...r, memberIds: updatedMembers, updatedAt: now } : r))
+      );
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'community_rooms', room.id), {
             memberIds: updatedMembers,
             updatedAt: now
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `community_rooms/${room.id}`);
-        }
-        setCommunityRooms(prev =>
-          prev.map(r => (r.id === room.id ? { ...r, memberIds: updatedMembers, updatedAt: now } : r))
-        );
-      } else {
-        const res = await fetch(`/api/community/rooms/${encodeURIComponent(room.id)}/join`, {
+          }),
+          4000,
+          'joinRoom'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.UPDATE, `community_rooms/${room.id}`);
+        });
+      }
+
+      const res = await withTimeout(
+        apiFetch(`/api/community/rooms/${encodeURIComponent(room.id)}/join`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ userId: uid })
-        });
-        const data = await res.json();
+        }),
+        6000,
+        'apiJoinRoom'
+      ).catch(() => null);
+      if (res) {
+        const data = await res.json().catch(() => ({}));
         if (res.ok && Array.isArray(data.rooms)) {
-          setCommunityRooms(data.rooms);
+          setCommunityRooms(prev => mergeById(data.rooms, prev));
         }
       }
       setRoomActionNotice(`Joined "${room.name}"!`);
@@ -1479,27 +1668,36 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     try {
       const updatedMembers = room.memberIds.filter(id => id !== uid);
       const now = new Date().toISOString();
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'community_rooms', room.id), {
+      setCommunityRooms(prev =>
+        prev.map(r => (r.id === room.id ? { ...r, memberIds: updatedMembers, updatedAt: now } : r))
+      );
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'community_rooms', room.id), {
             memberIds: updatedMembers,
             updatedAt: now
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `community_rooms/${room.id}`);
-        }
-        setCommunityRooms(prev =>
-          prev.map(r => (r.id === room.id ? { ...r, memberIds: updatedMembers, updatedAt: now } : r))
-        );
-      } else {
-        const res = await fetch(`/api/community/rooms/${encodeURIComponent(room.id)}/leave`, {
+          }),
+          4000,
+          'leaveRoom'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.UPDATE, `community_rooms/${room.id}`);
+        });
+      }
+
+      const res = await withTimeout(
+        apiFetch(`/api/community/rooms/${encodeURIComponent(room.id)}/leave`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ userId: uid })
-        });
-        const data = await res.json();
+        }),
+        6000,
+        'apiLeaveRoom'
+      ).catch(() => null);
+      if (res) {
+        const data = await res.json().catch(() => ({}));
         if (res.ok && Array.isArray(data.rooms)) {
-          setCommunityRooms(data.rooms);
+          setCommunityRooms(prev => mergeById(data.rooms, prev));
         }
       }
       setRoomActionNotice(`Left "${room.name}".`);
@@ -1509,6 +1707,15 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     } finally {
       setJoiningRoomId(null);
     }
+  };
+
+  const openEditRoomModal = (room: CommunityRoomItem) => {
+    setEditingRoomId(room.id);
+    setNewRoomName(room.name || '');
+    setNewRoomTopic(room.topic || 'General Parenting');
+    setNewRoomDescription(room.description || '');
+    setRoomActionError('');
+    setIsCreateRoomModalOpen(true);
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -1537,9 +1744,49 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         return;
       }
 
-      const uid = (auth.currentUser?.uid || effectiveUserId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
-      const roomId = `room-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const uid = (auth.currentUser?.uid || effectiveUserId).replaceAll(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
       const now = new Date().toISOString();
+
+      if (editingRoomId) {
+        const targetId = editingRoomId;
+        const updatedFields = {
+          name: cleanName.slice(0, 80),
+          topic: (newRoomTopic || 'General Parenting').slice(0, 60),
+          description: cleanDesc.slice(0, 300),
+          updatedAt: now
+        };
+        setCommunityRooms(prev => prev.map(r => (r.id === targetId ? { ...r, ...updatedFields } : r)));
+        setEditingRoomId(null);
+        setNewRoomName('');
+        setNewRoomTopic('General Parenting');
+        setNewRoomDescription('');
+        setIsCreateRoomModalOpen(false);
+        setRoomActionNotice(`Room "${updatedFields.name}" updated!`);
+        setTimeout(() => setRoomActionNotice(''), 4000);
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          withTimeout(
+            updateDoc(doc(db, 'community_rooms', targetId), updatedFields),
+            4000,
+            'updateRoom'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `community_rooms/${targetId}`);
+          });
+        }
+
+        withTimeout(
+          apiFetch(`/api/community/rooms/${encodeURIComponent(targetId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedFields)
+          }),
+          6000,
+          'apiUpdateRoom'
+        ).catch(() => {});
+        return;
+      }
+
+      const roomId = createSecureId('room');
       const newRoom: CommunityRoomItem = {
         id: roomId,
         name: cleanName.slice(0, 80),
@@ -1554,31 +1801,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         updatedAt: now
       };
 
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'community_rooms', roomId), newRoom);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `community_rooms/${roomId}`);
-        }
-        setCommunityRooms(prev => [newRoom, ...prev.filter(r => r.id !== roomId)]);
-      } else {
-        const res = await fetch('/api/community/rooms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newRoom)
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setRoomActionError(data.error || 'Could not create room.');
-          return;
-        }
-        if (Array.isArray(data.rooms)) {
-          setCommunityRooms(data.rooms);
-        } else if (data.room) {
-          setCommunityRooms(prev => [data.room, ...prev]);
-        }
-      }
-
+      setCommunityRooms(prev => [newRoom, ...prev.filter(r => r.id !== roomId)]);
       setRoomDirectoryTab('member');
       setActiveRoomId(roomId);
       setNewRoomName('');
@@ -1587,6 +1810,35 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       setIsCreateRoomModalOpen(false);
       setRoomActionNotice(`Room "${newRoom.name}" created and open for members!`);
       setTimeout(() => setRoomActionNotice(''), 5000);
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          setDoc(doc(db, 'community_rooms', roomId), newRoom),
+          4000,
+          'createRoom'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.CREATE, `community_rooms/${roomId}`);
+        });
+      }
+
+      withTimeout(
+        apiFetch('/api/community/rooms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newRoom)
+        }),
+        6000,
+        'apiCreateRoom'
+      )
+        .then(r => r.json().catch(() => ({})))
+        .then(data => {
+          if (Array.isArray(data?.rooms)) {
+            setCommunityRooms(prev => mergeById(data.rooms, prev));
+          } else if (data?.room) {
+            setCommunityRooms(prev => [data.room, ...prev.filter(r => r.id !== data.room.id)]);
+          }
+        })
+        .catch(() => {});
     } catch {
       setRoomActionError('Could not create room. Please sign in or check your connection.');
     } finally {
@@ -1598,30 +1850,33 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     const uid = auth.currentUser?.uid || effectiveUserId;
     setRoomActionError('');
     try {
-      if (auth.currentUser) {
-        try {
-          await deleteDoc(doc(db, 'community_rooms', roomId));
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `community_rooms/${roomId}`);
-        }
-        setCommunityRooms(prev => prev.filter(r => r.id !== roomId));
-      } else {
-        const res = await fetch(`/api/community/rooms/${encodeURIComponent(roomId)}?userId=${encodeURIComponent(uid)}`, {
-          method: 'DELETE'
-        });
-        const data = await res.json();
-        if (res.ok && Array.isArray(data.rooms)) {
-          setCommunityRooms(data.rooms);
-        } else {
-          setCommunityRooms(prev => prev.filter(r => r.id !== roomId));
-        }
-      }
+      setCommunityRooms(prev => prev.filter(r => r.id !== roomId));
       if (activeRoomId === roomId) {
         setActiveRoomId('general-parenting');
       }
       setConfirmDeleteRoomId(null);
       setRoomActionNotice('Room deleted.');
       setTimeout(() => setRoomActionNotice(''), 2500);
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          deleteDoc(doc(db, 'community_rooms', roomId)),
+          4000,
+          'deleteRoom'
+        ).catch((err) => {
+          console.warn('Firestore room delete fallback:', err);
+        });
+      }
+      const endpoint = isSuperAdmin
+        ? `/api/admin/community/rooms/${encodeURIComponent(roomId)}`
+        : `/api/community/rooms/${encodeURIComponent(roomId)}?userId=${encodeURIComponent(uid)}`;
+      const res = await withTimeout(apiFetch(endpoint, { method: 'DELETE' }), 6000, 'apiDeleteRoom').catch(() => null);
+      if (res) {
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && Array.isArray(data.rooms)) {
+          setCommunityRooms(data.rooms);
+        }
+      }
     } catch {
       setRoomActionError('Could not delete room.');
     }
@@ -1657,26 +1912,29 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       if (targetCustomRoom && !targetCustomRoom.memberIds.includes(uid) && targetCustomRoom.memberIds.length < 200) {
         const updatedMembers = [...targetCustomRoom.memberIds, uid];
         const nowTs = new Date().toISOString();
-        if (auth.currentUser) {
-          try {
-            await updateDoc(doc(db, 'community_rooms', targetCustomRoom.id), {
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          withTimeout(
+            updateDoc(doc(db, 'community_rooms', targetCustomRoom.id), {
               memberIds: updatedMembers,
               updatedAt: nowTs
-            });
-          } catch {}
-        } else {
-          fetch(`/api/community/rooms/${encodeURIComponent(targetCustomRoom.id)}/join`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userId: uid })
-          }).catch(() => {});
+            }),
+            4000,
+            'autoJoinRoom'
+          ).catch((err) => {
+            console.warn('Room membership sync warning:', err);
+          });
         }
+        apiFetch(`/api/community/rooms/${encodeURIComponent(targetCustomRoom.id)}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: uid })
+        }).catch(() => {});
         setCommunityRooms(prev =>
           prev.map(r => (r.id === targetCustomRoom.id ? { ...r, memberIds: updatedMembers, updatedAt: nowTs } : r))
         );
       }
 
-      const msgId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const msgId = createSecureId('msg');
       const newMsg: CommunityChatMessageItem & { isPublic: boolean } = {
         id: msgId,
         roomId: activeRoomId.slice(0, 128),
@@ -1689,34 +1947,38 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         createdAt: new Date().toISOString()
       };
 
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'community_messages', msgId), newMsg);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `community_messages/${msgId}`);
-        }
-        setChatMessages(prev => (prev.some(m => m.id === msgId) ? prev : [...prev, newMsg]));
-        setChatInput('');
-        setTimeout(() => {
-          chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-        }, 100);
-      } else {
-        const res = await fetch('/api/community/chat', {
+      setChatMessages(prev => (prev.some(m => m.id === msgId) ? prev : [...prev, newMsg]));
+      setChatInput('');
+      setTimeout(() => {
+        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 100);
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          setDoc(doc(db, 'community_messages', msgId), newMsg),
+          4000,
+          'sendMessage'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.CREATE, `community_messages/${msgId}`);
+        });
+      }
+
+      withTimeout(
+        apiFetch('/api/community/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(newMsg)
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setChatError(data.error || 'Could not send message.');
-        } else if (data.message) {
-          setChatMessages(prev => [...prev, data.message]);
-          setChatInput('');
-          setTimeout(() => {
-            chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-          }, 100);
-        }
-      }
+        }),
+        6000,
+        'apiSendMessage'
+      )
+        .then(r => r.json().catch(() => ({})))
+        .then(data => {
+          if (data?.message) {
+            setChatMessages(prev => prev.map(m => (m.id === msgId ? data.message : m)));
+          }
+        })
+        .catch(() => {});
     } catch {
       setChatError('Could not send message. Please check your connection or sign in.');
     } finally {
@@ -1731,7 +1993,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     if (!specName.trim() || !specTitle.trim()) return;
     setIsSubmittingSpecialist(true);
     try {
-      const res = await fetch('/api/community/specialists/register', {
+      const res = await apiFetch('/api/community/specialists/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1747,7 +2009,6 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data.specialists)) {
-        setSpecialists(data.specialists);
         setIsSpecialistRegisterModalOpen(false);
         setSpecName('');
         setSpecTitle('');
@@ -1760,6 +2021,23 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     } finally {
       setIsSubmittingSpecialist(false);
     }
+  };
+
+  const openEditProviderModal = (prov: MarketplaceProvider) => {
+    setEditingProviderId(prov.id);
+    setProvListingKind(prov.listingKind || (GOODS_CATEGORIES.includes(prov.category) ? 'goods' : 'service'));
+    setProvOfferMode(prov.offerMode || 'paid');
+    setProvCondition(prov.condition || 'Gently Used');
+    setProvName(prov.name || '');
+    setProvTitle(prov.title || '');
+    setProvCategory(prov.category || 'Caregivers & Sitters');
+    setProvExpYears(String(prov.experienceYears ?? 1));
+    setProvRateInfo(prov.rateInfo || '');
+    setProvLocation(prov.location || userLocation);
+    setProvAvailability(prov.availability || '');
+    setProvBio(prov.bio || '');
+    setSpecialistError('');
+    setIsProviderRegisterModalOpen(true);
   };
 
   const handleRegisterProvider = async (e: React.FormEvent) => {
@@ -1786,12 +2064,58 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       }
 
       const uid = auth.currentUser?.uid || effectiveUserId;
-      const providerId = `provider-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const computedRate =
         provOfferMode === 'gift'
           ? 'Free Gift (No Cost)'
           : (provRateInfo.trim() || 'Negotiate directly in chat').slice(0, 100);
 
+      if (editingProviderId) {
+        const targetId = editingProviderId;
+        const updatedFields = {
+          name: provName.trim().slice(0, 80),
+          title: provTitle.trim().slice(0, 120),
+          category: provCategory.slice(0, 100),
+          listingKind: provListingKind,
+          offerMode: provOfferMode,
+          ...(provListingKind === 'goods' ? { condition: provCondition.slice(0, 40) } : {}),
+          experienceYears: provListingKind === 'goods' ? 0 : Math.min(80, Math.max(0, Number(provExpYears) || 1)),
+          rateInfo: computedRate,
+          location: (provLocation.trim() || '').slice(0, 120),
+          bio: (provBio.trim() || '').slice(0, 800),
+          availability: (provAvailability.trim() || (provListingKind === 'goods' ? 'Ready for Pickup / Delivery' : 'Flexible')).slice(0, 100)
+        };
+
+        setMarketplaceProviders(prev => prev.map(p => (p.id === targetId ? { ...p, ...updatedFields } : p)));
+        setEditingProviderId(null);
+        setIsProviderRegisterModalOpen(false);
+        setProvName('');
+        setProvTitle('');
+        setProvBio('');
+        setMarketplaceNotice('Marketplace listing updated!');
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          withTimeout(
+            updateDoc(doc(db, 'marketplace_providers', targetId), updatedFields),
+            4000,
+            'updateProvider'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `marketplace_providers/${targetId}`);
+          });
+        }
+
+        withTimeout(
+          apiFetch(`/api/community/marketplace/providers/${encodeURIComponent(targetId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedFields)
+          }),
+          6000,
+          'apiUpdateProvider'
+        ).catch(() => {});
+        return;
+      }
+
+      const providerId = createSecureId('provider');
       const newProvider: MarketplaceProvider & { ownerId: string; isPublic: boolean } = {
         id: providerId,
         ownerId: uid.slice(0, 128),
@@ -1812,42 +2136,62 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         registeredAt: new Date().toISOString()
       };
 
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'marketplace_providers', providerId), newProvider);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `marketplace_providers/${providerId}`);
-        }
-        setMarketplaceProviders(prev => [newProvider, ...prev.filter(p => p.id !== providerId)]);
-        setIsProviderRegisterModalOpen(false);
-        setProvName('');
-        setProvTitle('');
-        setProvBio('');
-        setMarketplaceNotice(
-          provOfferMode === 'gift'
-            ? 'Free Gift listing published! Community members can now claim it or chat with you.'
-            : `${provListingKind === 'goods' ? 'Goods' : 'Service'} listing published to the Marketplace!`
-        );
-      } else {
-        const res = await fetch('/api/community/marketplace/providers', {
+      setMarketplaceProviders(prev => [newProvider, ...prev.filter(p => p.id !== providerId)]);
+      setIsProviderRegisterModalOpen(false);
+      setProvName('');
+      setProvTitle('');
+      setProvBio('');
+      setMarketplaceNotice(
+        provOfferMode === 'gift'
+          ? 'Free Gift listing published! Community members can now claim it or chat with you.'
+          : `${provListingKind === 'goods' ? 'Goods' : 'Service'} listing published to the Marketplace!`
+      );
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          setDoc(doc(db, 'marketplace_providers', providerId), newProvider),
+          4000,
+          'createProvider'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.CREATE, `marketplace_providers/${providerId}`);
+        });
+      }
+
+      withTimeout(
+        apiFetch('/api/community/marketplace/providers', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(newProvider)
-        });
-        const data = await res.json();
-        if (res.ok && Array.isArray(data.providers)) {
-          setMarketplaceProviders(data.providers);
-          setIsProviderRegisterModalOpen(false);
-          setProvName('');
-          setProvTitle('');
-          setProvBio('');
-        }
-      }
+        }),
+        6000,
+        'apiCreateProvider'
+      )
+        .then(r => r.json().catch(() => ({})))
+        .then(data => {
+          if (Array.isArray(data?.providers)) {
+            setMarketplaceProviders(prev => mergeById(data.providers, prev));
+          }
+        })
+        .catch(() => {});
     } catch (err) {
       console.warn('Provider/listing registration failed:', err);
     } finally {
       setIsSubmittingProvider(false);
     }
+  };
+
+  const openEditRequestModal = (req: FamilyCareRequest) => {
+    setEditingRequestId(req.id);
+    setReqFamilyName(req.familyName || '');
+    setReqNeedKind(req.needKind || (GOODS_CATEGORIES.includes(req.category) ? 'goods' : 'service'));
+    setReqAcceptsGift(req.acceptsGift !== false);
+    setReqCategory(req.category || GOODS_CATEGORIES[0]);
+    setReqTitle(req.title || '');
+    setReqDescription(req.description || '');
+    setReqSchedule(req.schedule || 'Immediate / Flexible');
+    setReqBudget(req.budget || 'Market Rate / Negotiable');
+    setSpecialistError('');
+    setIsCareRequestModalOpen(true);
   };
 
   const handlePostCareRequest = async (e: React.FormEvent) => {
@@ -1867,7 +2211,50 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       }
 
       const uid = auth.currentUser?.uid || effectiveUserId;
-      const reqId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+      if (editingRequestId) {
+        const targetId = editingRequestId;
+        const updatedFields = {
+          familyName: (reqFamilyName.trim() || myDisplayName || 'Family').slice(0, 80),
+          category: reqCategory.slice(0, 100),
+          needKind: reqNeedKind,
+          acceptsGift: reqAcceptsGift,
+          title: reqTitle.trim().slice(0, 150),
+          description: reqDescription.trim().slice(0, 1000),
+          schedule: (reqSchedule.trim() || 'Flexible').slice(0, 100),
+          budget: (reqBudget.trim() || (reqAcceptsGift ? 'Negotiable or Open to Free Gift' : 'Negotiable')).slice(0, 100)
+        };
+
+        setMarketplaceRequests(prev => prev.map(r => (r.id === targetId ? { ...r, ...updatedFields } : r)));
+        setEditingRequestId(null);
+        setIsCareRequestModalOpen(false);
+        setReqTitle('');
+        setReqDescription('');
+        setMarketplaceNotice('Your need listing has been updated!');
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          withTimeout(
+            updateDoc(doc(db, 'marketplace_requests', targetId), updatedFields),
+            4000,
+            'updateRequest'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `marketplace_requests/${targetId}`);
+          });
+        }
+
+        withTimeout(
+          apiFetch(`/api/community/marketplace/requests/${encodeURIComponent(targetId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedFields)
+          }),
+          6000,
+          'apiUpdateRequest'
+        ).catch(() => {});
+        return;
+      }
+
+      const reqId = createSecureId('req');
       const newRequest: FamilyCareRequest & { ownerId: string; isPublic: boolean } = {
         id: reqId,
         ownerId: uid.slice(0, 128),
@@ -1885,31 +2272,38 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         createdAt: new Date().toISOString()
       };
 
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'marketplace_requests', reqId), newRequest);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `marketplace_requests/${reqId}`);
-        }
-        setMarketplaceRequests(prev => [newRequest, ...prev.filter(r => r.id !== reqId)]);
-        setIsCareRequestModalOpen(false);
-        setReqTitle('');
-        setReqDescription('');
-        setMarketplaceNotice('Your need has been posted! Users can negotiate in chat or offer a Free Gift.');
-      } else {
-        const res = await fetch('/api/community/marketplace/requests', {
+      setMarketplaceRequests(prev => [newRequest, ...prev.filter(r => r.id !== reqId)]);
+      setIsCareRequestModalOpen(false);
+      setReqTitle('');
+      setReqDescription('');
+      setMarketplaceNotice('Your need has been posted! Users can negotiate in chat or offer a Free Gift.');
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          setDoc(doc(db, 'marketplace_requests', reqId), newRequest),
+          4000,
+          'createRequest'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.CREATE, `marketplace_requests/${reqId}`);
+        });
+      }
+
+      withTimeout(
+        apiFetch('/api/community/marketplace/requests', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(newRequest)
-        });
-        const data = await res.json();
-        if (res.ok && Array.isArray(data.requests)) {
-          setMarketplaceRequests(data.requests);
-          setIsCareRequestModalOpen(false);
-          setReqTitle('');
-          setReqDescription('');
-        }
-      }
+        }),
+        6000,
+        'apiCreateRequest'
+      )
+        .then(r => r.json().catch(() => ({})))
+        .then(data => {
+          if (Array.isArray(data?.requests)) {
+            setMarketplaceRequests(prev => mergeById(data.requests, prev));
+          }
+        })
+        .catch(() => {});
     } catch (err) {
       console.warn('Care/goods need submission failed:', err);
     } finally {
@@ -1960,7 +2354,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
       const uid = auth.currentUser?.uid || effectiveUserId;
       const now = new Date().toISOString();
-      const giftId = `gift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const giftId = createSecureId('gift');
 
       let giftRecord: MarketplaceGiftItem;
 
@@ -1983,34 +2377,6 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           createdAt: now
         };
 
-        if (auth.currentUser) {
-          try {
-            await setDoc(doc(db, 'marketplace_gifts', giftId), giftRecord);
-          } catch (err) {
-            handleFirestoreError(err, OperationType.CREATE, `marketplace_gifts/${giftId}`);
-          }
-          if (req.ownerId) {
-            try {
-              await updateDoc(doc(db, 'marketplace_requests', req.id), {
-                fulfillmentStatus: 'Gifted',
-                giftedById: uid.slice(0, 128),
-                giftedByName: actorName.slice(0, 80),
-                giftNote: note.slice(0, 500),
-                giftedAt: now
-              });
-            } catch (err) {
-              handleFirestoreError(err, OperationType.UPDATE, `marketplace_requests/${req.id}`);
-            }
-          }
-        } else {
-          await fetch('/api/community/marketplace/gifts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(giftRecord)
-          });
-        }
-
-        setMarketplaceGifts(prev => [giftRecord, ...prev.filter(g => g.id !== giftId)]);
         setMarketplaceRequests(prev =>
           prev.map(r =>
             r.id === req.id
@@ -2019,6 +2385,35 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           )
         );
         setMarketplaceNotice(`Free Gift sent to ${req.familyName}! You can coordinate handoff in direct chat.`);
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          withTimeout(
+            setDoc(doc(db, 'marketplace_gifts', giftId), giftRecord),
+            4000,
+            'createGift'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.CREATE, `marketplace_gifts/${giftId}`);
+          });
+          withTimeout(
+            updateDoc(doc(db, 'marketplace_requests', req.id), {
+              fulfillmentStatus: 'Gifted',
+              giftedById: uid.slice(0, 128),
+              giftedByName: actorName.slice(0, 80),
+              giftNote: note.slice(0, 500),
+              giftedAt: now
+            }),
+            4000,
+            'updateNeedGift'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `marketplace_requests/${req.id}`);
+          });
+        }
+
+        apiFetch('/api/community/marketplace/gifts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(giftRecord)
+        }).catch(() => {});
       } else if (giftModalContext.mode === 'receive_provision' && giftModalContext.targetProvision) {
         const prov = giftModalContext.targetProvision;
         giftRecord = {
@@ -2038,33 +2433,6 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           createdAt: now
         };
 
-        if (auth.currentUser) {
-          try {
-            await setDoc(doc(db, 'marketplace_gifts', giftId), giftRecord);
-          } catch (err) {
-            handleFirestoreError(err, OperationType.CREATE, `marketplace_gifts/${giftId}`);
-          }
-          if (prov.ownerId) {
-            try {
-              await updateDoc(doc(db, 'marketplace_providers', prov.id), {
-                itemStatus: 'Claimed',
-                claimedById: uid.slice(0, 128),
-                claimedByName: actorName.slice(0, 80),
-                claimedAt: now
-              });
-            } catch (err) {
-              handleFirestoreError(err, OperationType.UPDATE, `marketplace_providers/${prov.id}`);
-            }
-          }
-        } else {
-          await fetch('/api/community/marketplace/gifts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(giftRecord)
-          });
-        }
-
-        setMarketplaceGifts(prev => [giftRecord, ...prev.filter(g => g.id !== giftId)]);
         setMarketplaceProviders(prev =>
           prev.map(p =>
             p.id === prov.id
@@ -2073,6 +2441,34 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           )
         );
         setMarketplaceNotice(`Free Gift claimed from ${prov.name}! Chat directly to arrange collection or service time.`);
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          withTimeout(
+            setDoc(doc(db, 'marketplace_gifts', giftId), giftRecord),
+            4000,
+            'createGiftClaim'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.CREATE, `marketplace_gifts/${giftId}`);
+          });
+          withTimeout(
+            updateDoc(doc(db, 'marketplace_providers', prov.id), {
+              itemStatus: 'Claimed',
+              claimedById: uid.slice(0, 128),
+              claimedByName: actorName.slice(0, 80),
+              claimedAt: now
+            }),
+            4000,
+            'updateProvisionGift'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `marketplace_providers/${prov.id}`);
+          });
+        }
+
+        apiFetch('/api/community/marketplace/gifts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(giftRecord)
+        }).catch(() => {});
       }
 
       setGiftModalContext(null);
@@ -2087,37 +2483,54 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
   const handleDeleteProviderListing = async (providerId: string) => {
     try {
-      if (auth.currentUser) {
-        await deleteDoc(doc(db, 'marketplace_providers', providerId));
-      }
       setMarketplaceProviders(prev => prev.filter(p => p.id !== providerId));
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          deleteDoc(doc(db, 'marketplace_providers', providerId)),
+          4000,
+          'deleteProvider'
+        ).catch((err) => {
+          console.warn('Firestore provider delete fallback:', err);
+        });
+      }
+      const endpoint = isSuperAdmin
+        ? `/api/admin/marketplace/providers/${encodeURIComponent(providerId)}`
+        : `/api/community/marketplace/providers/${encodeURIComponent(providerId)}`;
+      await withTimeout(apiFetch(endpoint, { method: 'DELETE' }), 6000, 'apiDeleteProvider').catch(() => {});
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.DELETE, `marketplace_providers/${providerId}`);
-      } catch {}
+      console.warn('Delete provider listing error:', err);
     }
   };
 
   const handleDeleteRequestListing = async (requestId: string) => {
     try {
-      if (auth.currentUser) {
-        await deleteDoc(doc(db, 'marketplace_requests', requestId));
-      }
       setMarketplaceRequests(prev => prev.filter(r => r.id !== requestId));
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          deleteDoc(doc(db, 'marketplace_requests', requestId)),
+          4000,
+          'deleteRequest'
+        ).catch((err) => {
+          console.warn('Firestore request delete fallback:', err);
+        });
+      }
+      const endpoint = isSuperAdmin
+        ? `/api/admin/marketplace/requests/${encodeURIComponent(requestId)}`
+        : `/api/community/marketplace/requests/${encodeURIComponent(requestId)}`;
+      await withTimeout(apiFetch(endpoint, { method: 'DELETE' }), 6000, 'apiDeleteRequest').catch(() => {});
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.DELETE, `marketplace_requests/${requestId}`);
-      } catch {}
+      console.warn('Delete request listing error:', err);
     }
   };
 
-  // Copy helper with feedback
   const handleCopyText = (text: string, key: string) => {
     try {
       navigator.clipboard.writeText(text);
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 2000);
-    } catch {}
+    } catch (err) {
+      console.warn('Clipboard copy warning:', err);
+    }
   };
 
   // Countdown timer calculator
@@ -2170,17 +2583,20 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     }
 
     const newPm: SellerPaymentMethod = {
-      id: `pm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: createSecureId('pm'),
       type: pmType,
       isVerified: true,
-      bankName: pmType === 'local_bank' ? pmBankName.trim() : undefined,
-      accountNumber: pmType === 'local_bank' ? pmAccountNumber.trim() : undefined,
-      accountName: pmType === 'local_bank' ? pmAccountName.trim() : undefined,
-      appName: pmType === 'global_app' ? pmAppName.trim() : undefined,
-      handleOrEmail: pmType === 'global_app' ? pmHandle.trim() : undefined,
-      payUrl: pmType === 'global_app' && pmPayUrl.trim() ? pmPayUrl.trim() : undefined,
-      legalName: pmType === 'global_app' && pmLegalName.trim() ? pmLegalName.trim() : undefined,
-      country: pmType === 'global_app' && pmCountry.trim() ? pmCountry.trim() : undefined,
+      ...(pmType === 'local_bank' ? {
+        bankName: pmBankName.trim(),
+        accountNumber: pmAccountNumber.trim(),
+        accountName: pmAccountName.trim(),
+      } : {
+        appName: pmAppName.trim(),
+        handleOrEmail: pmHandle.trim(),
+        ...(pmPayUrl.trim() ? { payUrl: pmPayUrl.trim() } : {}),
+        ...(pmLegalName.trim() ? { legalName: pmLegalName.trim() } : {}),
+        ...(pmCountry.trim() ? { country: pmCountry.trim() } : {}),
+      }),
       createdAt: new Date().toISOString()
     };
 
@@ -2189,14 +2605,44 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     localStorage.setItem('ama_comm_payment_methods', JSON.stringify(updated));
 
     const uid = auth.currentUser?.uid || effectiveUserId;
-    if (auth.currentUser) {
-      try {
-        await updateDoc(doc(db, 'community_members', uid), {
-          sellerPaymentMethods: updated
-        });
-      } catch {}
+    if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
+      (async () => {
+        try {
+          const now = new Date().toISOString();
+          const memberRef = doc(db, 'community_members', uid);
+          const snap = await withTimeout(getDoc(memberRef), 4000, 'getMember');
+          if (snap.exists()) {
+            await withTimeout(
+              updateDoc(memberRef, {
+                sellerPaymentMethods: updated,
+                lastActiveAt: now
+              }),
+              4000,
+              'updatePaymentMethod'
+            );
+          } else {
+            await withTimeout(
+              setDoc(memberRef, {
+                id: uid.slice(0, 128),
+                userId: uid.slice(0, 128),
+                name: (myDisplayName.trim() || parentName || 'Parent').slice(0, 80),
+                role: (myRole || 'Parent').slice(0, 80),
+                location: (userLocation || '').slice(0, 120),
+                sellerPaymentMethods: updated,
+                isPublic: true,
+                joinedAt: now,
+                lastActiveAt: now
+              }),
+              4000,
+              'setPaymentMethod'
+            );
+          }
+        } catch (err) {
+          console.warn('Payment method save sync warning:', err);
+        }
+      })();
     }
-    fetch('/api/community/members', {
+    apiFetch('/api/community/members', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2219,14 +2665,28 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     localStorage.setItem('ama_comm_payment_methods', JSON.stringify(updated));
 
     const uid = auth.currentUser?.uid || effectiveUserId;
-    if (auth.currentUser) {
-      try {
-        await updateDoc(doc(db, 'community_members', uid), {
-          sellerPaymentMethods: updated
-        });
-      } catch {}
+    if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
+      (async () => {
+        try {
+          const now = new Date().toISOString();
+          const memberRef = doc(db, 'community_members', uid);
+          const snap = await withTimeout(getDoc(memberRef), 4000, 'getMemberDeletePm');
+          if (snap.exists()) {
+            await withTimeout(
+              updateDoc(memberRef, {
+                sellerPaymentMethods: updated,
+                lastActiveAt: now
+              }),
+              4000,
+              'deletePaymentMethod'
+            );
+          }
+        } catch (err) {
+          console.warn('Payment method delete sync warning:', err);
+        }
+      })();
     }
-    fetch('/api/community/members', {
+    apiFetch('/api/community/members', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2246,46 +2706,108 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
     try {
       const uid = auth.currentUser?.uid || effectiveUserId;
+      const now = new Date().toISOString();
       const kycData = {
         idType: kycIdType,
         idNumberLast4: kycLast4.trim().slice(0, 8),
         legalName: kycLegalName.trim().slice(0, 80),
-        verifiedAt: new Date().toISOString()
+        submittedAt: now,
+        status: 'pending_review'
       };
 
-      setIsMyKycVerified(true);
-      localStorage.setItem('ama_comm_kyc_verified', 'true');
-
-      if (auth.currentUser) {
-        await updateDoc(doc(db, 'community_members', uid), {
-          isKycVerified: true,
-          kycData
+      if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
+        // Isolate KYC legal ID & phone/device PII into /users/{uid}/private/pii
+        await withTimeout(
+          setDoc(
+            doc(db, 'users', uid, 'private', 'pii'),
+            {
+              userId: uid.slice(0, 128),
+              phoneNumber: myPhoneNumber.trim().slice(0, 30),
+              deviceId: deviceId.slice(0, 128),
+              clientIp: clientIp.slice(0, 64),
+              kycData,
+              updatedAt: now
+            },
+            { merge: true }
+          ),
+          5000,
+          'savePrivateKyc'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.WRITE, `users/${uid}/private/pii`);
         });
+
+        // Keep Zero-PII public profile in /community_members/{uid} without self-setting isKycVerified
+        const memberRef = doc(db, 'community_members', uid);
+        const snap = await withTimeout(getDoc(memberRef), 4000, 'getMemberKyc').catch(() => null);
+        if (snap && snap.exists()) {
+          await withTimeout(
+            updateDoc(memberRef, {
+              lastActiveAt: now
+            }),
+            4000,
+            'touchMemberKyc'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.WRITE, `community_members/${uid}`);
+          });
+        } else {
+          await withTimeout(
+            setDoc(memberRef, {
+              id: uid.slice(0, 128),
+              userId: uid.slice(0, 128),
+              name: (myDisplayName.trim() || parentName || kycLegalName.trim()).slice(0, 80),
+              role: (myRole || 'Parent').slice(0, 80),
+              location: (userLocation || '').slice(0, 120),
+              isKycVerified: false,
+              completedInPersonDealsCount: 0,
+              providerLevel: 1,
+              disputeStrikes: 0,
+              hasProviderProtectionBadge: false,
+              isAccountFrozen: false,
+              isPublic: true,
+              joinedAt: now,
+              lastActiveAt: now
+            }),
+            4000,
+            'setMemberKycPending'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.WRITE, `community_members/${uid}`);
+          });
+        }
       }
 
-      await fetch('/api/community/members', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: uid,
-          name: myDisplayName,
-          phoneNumber: myPhoneNumber,
-          deviceId,
-          clientIp,
-          isKycVerified: true,
-          kycData
-        })
-      });
+      const apiRes = await withTimeout(
+        apiFetch('/api/community/members', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: uid,
+            name: myDisplayName,
+            phoneNumber: myPhoneNumber,
+            deviceId,
+            clientIp,
+            kycData
+          })
+        }),
+        6000,
+        'apiCompleteKyc'
+      ).catch(() => null);
 
-      setKycNotice('Profile confirmation saved! Confirmed Badge active and daily order limits updated.');
+      const apiData = apiRes?.ok ? await apiRes.json().catch(() => null) : null;
+      const verifiedByServer = Boolean(apiData?.member?.isKycVerified);
+      setIsMyKycVerified(verifiedByServer);
+      localStorage.setItem('ama_comm_kyc_verified', verifiedByServer ? 'true' : 'false');
+      setKycNotice(
+        verifiedByServer
+          ? 'Profile confirmation verified! Confirmed Badge is active.'
+          : 'Profile confirmation submitted for Super Admin review! Your badge will activate once approved.'
+      );
+
       setTimeout(() => {
         setIsKycModalOpen(false);
         setKycNotice('');
-      }, 1200);
+      }, 1600);
     } catch {
-      setIsMyKycVerified(true);
-      localStorage.setItem('ama_comm_kyc_verified', 'true');
-      setIsKycModalOpen(false);
+      setKycNotice('Unable to submit profile confirmation right now. Please check your connection and try again.');
     } finally {
       setIsSubmittingKyc(false);
     }
@@ -2310,7 +2832,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         return;
       }
 
-      const amountNum = parseFloat(lockOrderAmount) || 0;
+      const amountNum = Number.parseFloat(lockOrderAmount) || 0;
       if (amountNum <= 0) {
         setLockOrderError('Please enter a valid agreed price.');
         return;
@@ -2370,10 +2892,11 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         };
       }
 
-      const randomDigits = Math.floor(1000 + Math.random() * 9000);
+      const randomDigits = secureRandomInt(1000, 9999);
       const orderCode = `ORD-${randomDigits}`;
-      const orderId = `order-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const orderId = createSecureId('order');
       const now = new Date().toISOString();
+      const buyerUid = auth.currentUser?.uid || effectiveUserId;
 
       const orderPayload: MarketplaceOrder = {
         id: orderId,
@@ -2396,7 +2919,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         sellerDeviceId: providerMember?.deviceId || '',
         sellerKycVerified: Boolean(providerMember?.isKycVerified),
 
-        buyerId: effectiveUserId,
+        buyerId: buyerUid,
         buyerName: myDisplayName || parentName || 'Consumer',
         buyerPhone: myPhoneNumber,
         buyerEmail: userEmail,
@@ -2408,28 +2931,37 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         updatedAt: now
       };
 
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'marketplace_orders', orderId), orderPayload);
-        } catch (err) {
+      setMarketplaceOrders(prev => [orderPayload, ...prev.filter(o => o.id !== orderId)]);
+      setLockOrderTarget(null);
+      setMarketplaceTypeFilter('orders');
+      setMarketplaceNotice(`Terms locked! Reference Code: ${orderCode}. Pay provider externally using this reference code, then submit transfer proof.`);
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          setDoc(doc(db, 'marketplace_orders', orderId), orderPayload),
+          4000,
+          'createOrder'
+        ).catch((err) => {
           handleFirestoreError(err, OperationType.CREATE, `marketplace_orders/${orderId}`);
-        }
+        });
       }
 
-      const res = await fetch('/api/community/marketplace/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(orderPayload)
-      });
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => [data.order, ...prev.filter(o => o.id !== data.order.id)]);
-        setLockOrderTarget(null);
-        setMarketplaceTypeFilter('orders');
-        setMarketplaceNotice(`Terms locked! Reference Code: ${orderCode}. Pay provider externally using this reference code, then submit transfer proof.`);
-      } else {
-        setLockOrderError(data.error || 'Failed to lock order terms.');
-      }
+      withTimeout(
+        apiFetch('/api/community/marketplace/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(orderPayload)
+        }),
+        6000,
+        'apiCreateOrder'
+      )
+        .then(r => r.json().catch(() => ({})))
+        .then(data => {
+          if (data?.order) {
+            setMarketplaceOrders(prev => prev.map(o => (o.id === orderId ? data.order : o)));
+          }
+        })
+        .catch(() => {});
     } catch (err: any) {
       setLockOrderError(err.message || 'Error locking order.');
     } finally {
@@ -2450,53 +2982,66 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     setProofError('');
 
     try {
+      const targetOrder = selectedOrderForProof;
       const now = new Date().toISOString();
-      const windowHours = selectedOrderForProof.isInternational ? 48 : 24;
+      const windowHours = targetOrder.isInternational ? 48 : 24;
       const reviewDeadline = new Date(Date.now() + windowHours * 60 * 60 * 1000).toISOString();
 
       const proofData = {
         method: proofMethod,
-        amountPaid: parseFloat(proofAmount) || selectedOrderForProof.agreedAmount,
-        currency: selectedOrderForProof.currency,
+        amountPaid: Number.parseFloat(proofAmount) || targetOrder.agreedAmount,
+        currency: targetOrder.currency,
         paidTimestamp: now,
         transactionId: proofTransactionId.trim(),
-        receiptProofUrl: proofReceiptDoc.trim() || undefined,
-        notes: proofNotes.trim() || undefined,
+        ...(proofReceiptDoc.trim() ? { receiptProofUrl: proofReceiptDoc.trim() } : {}),
+        ...(proofNotes.trim() ? { notes: proofNotes.trim() } : {}),
         submittedAt: now
       };
 
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'marketplace_orders', selectedOrderForProof.id), {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'marketplace_orders', targetOrder.id), {
             status: 'proof_submitted',
             paymentProof: proofData,
             reviewDeadline,
             updatedAt: now
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${selectedOrderForProof.id}`);
-        }
+          }),
+          4000,
+          'submitProof'
+        ).catch((err) => {
+          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${targetOrder.id}`);
+        });
       }
 
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(selectedOrderForProof.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'submit_proof',
-          paymentProof: proofData
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === selectedOrderForProof.id ? data.order : o)));
-        setSelectedOrderForProof(null);
-        setProofTransactionId('');
-        setProofReceiptDoc('');
-        setProofNotes('');
-        setMarketplaceNotice(`Payment proof submitted! Provider has ${windowHours} hours to verify funds in their personal account.`);
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(targetOrder.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'submit_proof',
+            paymentProof: proofData
+          })
+        }),
+        6000,
+        'apiSubmitProof'
+      ).catch(() => null);
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (res && res.ok && data.order) {
+        setMarketplaceOrders(prev => prev.map(o => (o.id === targetOrder.id ? data.order : o)));
       } else {
-        setProofError(data.error || 'Failed to submit proof.');
+        setMarketplaceOrders(prev =>
+          prev.map(o =>
+            o.id === targetOrder.id
+              ? { ...o, status: 'proof_submitted', paymentProof: proofData, reviewDeadline, updatedAt: now }
+              : o
+          )
+        );
       }
+      setSelectedOrderForProof(null);
+      setProofTransactionId('');
+      setProofReceiptDoc('');
+      setProofNotes('');
+      setMarketplaceNotice(`Payment proof submitted! Provider has ${windowHours} hours to verify funds in their personal account.`);
     } catch (err: any) {
       setProofError(err.message || 'Error submitting proof.');
     } finally {
@@ -2512,33 +3057,43 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       const newStatus = isShipping ? 'awaiting_dispatch' : 'completed';
       const dispatchDeadline = isShipping ? new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString() : undefined;
 
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'marketplace_orders', order.id), {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'marketplace_orders', order.id), {
             status: newStatus,
             confirmedAt: now,
             ...(dispatchDeadline ? { dispatchDeadline } : {}),
             ...(newStatus === 'completed' ? { completedAt: now } : {}),
             updatedAt: now
-          });
-        } catch (err) {
+          }),
+          4000,
+          'confirmReceipt'
+        ).catch((err) => {
           handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${order.id}`);
-        }
+        });
       }
 
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(order.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'confirm_receipt' })
-      });
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === order.id ? data.order : o)));
-        if (isShipping) {
-          setMarketplaceNotice(`Payment confirmed for ${order.orderCode}! Provider must upload courier waybill & packed item photo within 48 hours.`);
-        } else {
-          setMarketplaceNotice(`Payment confirmed received for ${order.orderCode}! In-person handover completed successfully.`);
-        }
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(order.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'confirm_receipt' })
+        }),
+        6000,
+        'apiConfirmReceipt'
+      ).catch(() => null);
+      const data = res ? await res.json().catch(() => ({})) : {};
+      setMarketplaceOrders(prev =>
+        prev.map(o =>
+          o.id === order.id
+            ? (res?.ok && data.order ? data.order : { ...o, status: newStatus, confirmedAt: now, updatedAt: now })
+            : o
+        )
+      );
+      if (isShipping) {
+        setMarketplaceNotice(`Payment confirmed for ${order.orderCode}! Provider must upload courier waybill & packed item photo within 48 hours.`);
+      } else {
+        setMarketplaceNotice(`Payment confirmed received for ${order.orderCode}! In-person handover completed successfully.`);
       }
     } catch (err: any) {
       setMarketplaceNotice(`Error confirming receipt: ${err.message || 'Action failed'}`);
@@ -2558,55 +3113,64 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     setShippingError('');
 
     try {
+      const targetOrder = selectedOrderForShipping;
       const now = new Date().toISOString();
-      const etaHoursNum = parseInt(shippingEtaHours, 10) || 72;
+      const etaHoursNum = Number.parseInt(shippingEtaHours, 10) || 72;
       const deliveryEta = new Date(Date.now() + etaHoursNum * 60 * 60 * 1000).toISOString();
 
       const proofObj = {
         courierName: shippingCourierName,
         waybillNumber: shippingWaybillNumber.trim(),
-        receiptDocUrl: shippingReceiptDoc.trim() || undefined,
-        packagePhotoUrl: shippingPackagePhoto.trim() || undefined,
-        notes: shippingNotes.trim() || undefined,
+        ...(shippingReceiptDoc.trim() ? { receiptDocUrl: shippingReceiptDoc.trim() } : {}),
+        ...(shippingPackagePhoto.trim() ? { packagePhotoUrl: shippingPackagePhoto.trim() } : {}),
+        ...(shippingNotes.trim() ? { notes: shippingNotes.trim() } : {}),
         shippedAt: now
       };
 
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'marketplace_orders', selectedOrderForShipping.id), {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'marketplace_orders', targetOrder.id), {
             status: 'shipped',
             shippingProof: proofObj,
             shippedAt: now,
             deliveryEta,
             updatedAt: now
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${selectedOrderForShipping.id}`);
-        }
+          }),
+          4000,
+          'uploadShipping'
+        ).catch((err) => {
+          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${targetOrder.id}`);
+        });
       }
 
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(selectedOrderForShipping.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'upload_shipping_proof',
-          shippingProof: proofObj,
-          deliveryEta
-        })
-      });
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(targetOrder.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'upload_shipping_proof',
+            shippingProof: proofObj,
+            deliveryEta
+          })
+        }),
+        6000,
+        'apiUploadShipping'
+      ).catch(() => null);
 
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === selectedOrderForShipping.id ? data.order : o)));
-        setSelectedOrderForShipping(null);
-        setShippingWaybillNumber('');
-        setShippingReceiptDoc('');
-        setShippingPackagePhoto('');
-        setShippingNotes('');
-        setMarketplaceNotice(`Courier dispatch proof uploaded! Package in transit with ${shippingCourierName} (Waybill: ${shippingWaybillNumber.trim()}).`);
-      } else {
-        setShippingError(data.error || 'Failed to upload shipping proof.');
-      }
+      const data = res ? await res.json().catch(() => ({})) : {};
+      setMarketplaceOrders(prev =>
+        prev.map(o =>
+          o.id === targetOrder.id
+            ? (res?.ok && data.order ? data.order : { ...o, status: 'shipped', shippingProof: proofObj, shippedAt: now, deliveryEta, updatedAt: now })
+            : o
+        )
+      );
+      setSelectedOrderForShipping(null);
+      setShippingWaybillNumber('');
+      setShippingReceiptDoc('');
+      setShippingPackagePhoto('');
+      setShippingNotes('');
+      setMarketplaceNotice(`Courier dispatch proof uploaded! Package in transit with ${shippingCourierName} (Waybill: ${shippingWaybillNumber.trim()}).`);
     } catch (err: any) {
       setShippingError(err.message || 'Error uploading shipping proof.');
     } finally {
@@ -2631,49 +3195,58 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     setNonDeliveryError('');
 
     try {
+      const targetOrder = selectedOrderForNonDelivery;
       const now = new Date().toISOString();
       const providerGraceDeadline = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
       const disputeEvidence = {
         reason: nonDeliveryReason.trim(),
         evidenceUrl: nonDeliveryEvidenceDoc.trim(),
-        notes: nonDeliveryNotes.trim() || undefined,
+        ...(nonDeliveryNotes.trim() ? { notes: nonDeliveryNotes.trim() } : {}),
         filedAt: now
       };
 
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'marketplace_orders', selectedOrderForNonDelivery.id), {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'marketplace_orders', targetOrder.id), {
             status: 'delivery_disputed',
             deliveryDisputedAt: now,
             deliveryDisputeEvidence: disputeEvidence,
             providerGraceDeadline,
             updatedAt: now
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${selectedOrderForNonDelivery.id}`);
-        }
+          }),
+          4000,
+          'reportNonDelivery'
+        ).catch((err) => {
+          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${targetOrder.id}`);
+        });
       }
 
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(selectedOrderForNonDelivery.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'report_non_delivery',
-          deliveryDisputeEvidence: disputeEvidence
-        })
-      });
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(targetOrder.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'report_non_delivery',
+            deliveryDisputeEvidence: disputeEvidence
+          })
+        }),
+        6000,
+        'apiReportNonDelivery'
+      ).catch(() => null);
 
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === selectedOrderForNonDelivery.id ? data.order : o)));
-        setSelectedOrderForNonDelivery(null);
-        setNonDeliveryEvidenceDoc('');
-        setNonDeliveryNotes('');
-        setMarketplaceNotice('Non-delivery reported with evidence. Provider has 24 hours to upload courier delivery proof before storefront freeze.');
-      } else {
-        setNonDeliveryError(data.error || 'Failed to submit non-delivery report.');
-      }
+      const data = res ? await res.json().catch(() => ({})) : {};
+      setMarketplaceOrders(prev =>
+        prev.map(o =>
+          o.id === targetOrder.id
+            ? (res?.ok && data.order ? data.order : { ...o, status: 'delivery_disputed', deliveryDisputedAt: now, deliveryDisputeEvidence: disputeEvidence, providerGraceDeadline, updatedAt: now })
+            : o
+        )
+      );
+      setSelectedOrderForNonDelivery(null);
+      setNonDeliveryEvidenceDoc('');
+      setNonDeliveryNotes('');
+      setMarketplaceNotice('Non-delivery reported with evidence. Provider has 24 hours to upload courier delivery proof before storefront freeze.');
     } catch (err: any) {
       setNonDeliveryError(err.message || 'Error reporting non-delivery.');
     } finally {
@@ -2694,49 +3267,58 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     setGraceError('');
 
     try {
+      const targetOrder = selectedOrderForGraceResponse;
       const now = new Date().toISOString();
       const autoCompleteDeadline = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
 
       const responsePayload = {
         responseType: graceResponseType,
         proofUrl: graceProofDoc.trim(),
-        notes: graceNotes.trim() || undefined,
+        ...(graceNotes.trim() ? { notes: graceNotes.trim() } : {}),
         respondedAt: now
       };
 
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'marketplace_orders', selectedOrderForGraceResponse.id), {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'marketplace_orders', targetOrder.id), {
             status: 'courier_delivered_pending_consumer_review',
             courierDeliveredAt: now,
             providerDeliveryResponse: responsePayload,
             autoCompleteDeadline,
             updatedAt: now
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${selectedOrderForGraceResponse.id}`);
-        }
+          }),
+          4000,
+          'providerGraceResponse'
+        ).catch((err) => {
+          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${targetOrder.id}`);
+        });
       }
 
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(selectedOrderForGraceResponse.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'provider_grace_response',
-          providerDeliveryResponse: responsePayload
-        })
-      });
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(targetOrder.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'provider_grace_response',
+            providerDeliveryResponse: responsePayload
+          })
+        }),
+        6000,
+        'apiProviderGraceResponse'
+      ).catch(() => null);
 
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === selectedOrderForGraceResponse.id ? data.order : o)));
-        setSelectedOrderForGraceResponse(null);
-        setGraceProofDoc('');
-        setGraceNotes('');
-        setMarketplaceNotice('Delivery proof submitted! Consumer has 48 hours to confirm receipt or raise condition dispute before auto-completion.');
-      } else {
-        setGraceError(data.error || 'Failed to submit grace response.');
-      }
+      const data = res ? await res.json().catch(() => ({})) : {};
+      setMarketplaceOrders(prev =>
+        prev.map(o =>
+          o.id === targetOrder.id
+            ? (res?.ok && data.order ? data.order : { ...o, status: 'courier_delivered_pending_consumer_review', courierDeliveredAt: now, providerDeliveryResponse: responsePayload, autoCompleteDeadline, updatedAt: now })
+            : o
+        )
+      );
+      setSelectedOrderForGraceResponse(null);
+      setGraceProofDoc('');
+      setGraceNotes('');
+      setMarketplaceNotice('Delivery proof submitted! Consumer has 48 hours to confirm receipt or raise condition dispute before auto-completion.');
     } catch (err: any) {
       setGraceError(err.message || 'Error submitting grace response.');
     } finally {
@@ -2748,28 +3330,38 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   const handleConfirmDeliveryReceived = async (order: MarketplaceOrder) => {
     try {
       const now = new Date().toISOString();
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'marketplace_orders', order.id), {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'marketplace_orders', order.id), {
             status: 'completed',
             completedAt: now,
             updatedAt: now
-          });
-        } catch (err) {
+          }),
+          4000,
+          'confirmDelivery'
+        ).catch((err) => {
           handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${order.id}`);
-        }
+        });
       }
 
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(order.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'confirm_delivery_received' })
-      });
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === order.id ? data.order : o)));
-        setMarketplaceNotice(`Delivery confirmed received! Order ${order.orderCode} completed successfully.`);
-      }
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(order.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'confirm_delivery_received' })
+        }),
+        6000,
+        'apiConfirmDelivery'
+      ).catch(() => null);
+      const data = res ? await res.json().catch(() => ({})) : {};
+      setMarketplaceOrders(prev =>
+        prev.map(o =>
+          o.id === order.id
+            ? (res?.ok && data.order ? data.order : { ...o, status: 'completed', completedAt: now, updatedAt: now })
+            : o
+        )
+      );
+      setMarketplaceNotice(`Delivery confirmed received! Order ${order.orderCode} completed successfully.`);
     } catch (err: any) {
       setMarketplaceNotice(`Action failed: ${err.message || 'Could not confirm delivery'}`);
     }
@@ -2779,28 +3371,38 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   const handleAutoCompleteDelivery = async (order: MarketplaceOrder) => {
     try {
       const now = new Date().toISOString();
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'marketplace_orders', order.id), {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'marketplace_orders', order.id), {
             status: 'completed',
             completedAt: now,
             updatedAt: now
-          });
-        } catch (err) {
+          }),
+          4000,
+          'autoComplete'
+        ).catch((err) => {
           handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${order.id}`);
-        }
+        });
       }
 
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(order.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'auto_complete_delivery' })
-      });
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === order.id ? data.order : o)));
-        setMarketplaceNotice(`Order ${order.orderCode} auto-completed in Provider's favor after the 48-hour review window expired.`);
-      }
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(order.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'auto_complete_delivery' })
+        }),
+        6000,
+        'apiAutoComplete'
+      ).catch(() => null);
+      const data = res ? await res.json().catch(() => ({})) : {};
+      setMarketplaceOrders(prev =>
+        prev.map(o =>
+          o.id === order.id
+            ? (res?.ok && data.order ? data.order : { ...o, status: 'completed', completedAt: now, updatedAt: now })
+            : o
+        )
+      );
+      setMarketplaceNotice(`Order ${order.orderCode} auto-completed in Provider's favor after the 48-hour review window expired.`);
     } catch (err: any) {
       setMarketplaceNotice(`Action failed: ${err.message || 'Could not auto-complete'}`);
     }
@@ -2815,26 +3417,53 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     setResolutionError('');
 
     try {
-      const now = new Date().toISOString();
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(selectedOrderForResolution.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'resolve_dispute',
-          resolution: resolutionType,
-          disputeNotes: resolutionNotes.trim()
-        })
-      });
+      const targetOrder = selectedOrderForResolution;
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(targetOrder.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'resolve_dispute',
+            resolution: resolutionType,
+            disputeNotes: resolutionNotes.trim()
+          })
+        }),
+        6000,
+        'apiResolveDispute'
+      ).catch(() => null);
 
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === selectedOrderForResolution.id ? data.order : o)));
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || res.ok) {
+        const resolvedOrder = data?.order || {
+          ...targetOrder,
+          status: resolutionType === 'consumer_false_claim' ? 'completed' : 'dispute_resolved',
+          disputeNotes: resolutionNotes.trim(),
+          updatedAt: new Date().toISOString()
+        };
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          const fsPatch: Record<string, any> = {
+            status: resolvedOrder.status,
+            updatedAt: resolvedOrder.updatedAt || new Date().toISOString(),
+          };
+          if (typeof resolvedOrder.disputeNotes === 'string') fsPatch.disputeNotes = resolvedOrder.disputeNotes;
+          if (typeof resolvedOrder.sellerSuspended === 'boolean') fsPatch.sellerSuspended = resolvedOrder.sellerSuspended;
+          if (typeof resolvedOrder.isProviderFrozen === 'boolean') fsPatch.isProviderFrozen = resolvedOrder.isProviderFrozen;
+          if (typeof resolvedOrder.isConsumerStrikeApplied === 'boolean') fsPatch.isConsumerStrikeApplied = resolvedOrder.isConsumerStrikeApplied;
+          if (typeof resolvedOrder.providerProtectionAwarded === 'boolean') fsPatch.providerProtectionAwarded = resolvedOrder.providerProtectionAwarded;
+          withTimeout(
+            updateDoc(doc(db, 'marketplace_orders', targetOrder.id), fsPatch),
+            4000,
+            'resolveDispute'
+          ).catch((err) => {
+            safeLogFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${targetOrder.id}`);
+          });
+        }
+        setMarketplaceOrders(prev => prev.map(o => (o.id === targetOrder.id ? resolvedOrder : o)));
 
-        // Sync local member states
         if (resolutionType === 'consumer_false_claim') {
           setMembers(prev =>
             prev.map(m => {
-              if (m.id === selectedOrderForResolution.sellerId) {
+              if (m.id === targetOrder.sellerId) {
                 return {
                   ...m,
                   isAccountFrozen: false,
@@ -2842,7 +3471,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   completedInPersonDealsCount: (m.completedInPersonDealsCount || 0) + 1
                 };
               }
-              if (m.id === selectedOrderForResolution.buyerId) {
+              if (m.id === targetOrder.buyerId) {
                 const updatedStrikes = (m.disputeStrikes || 0) + 1;
                 return { ...m, disputeStrikes: updatedStrikes };
               }
@@ -2855,7 +3484,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         } else {
           setMembers(prev =>
             prev.map(m => {
-              if (m.id === selectedOrderForResolution.sellerId) {
+              if (m.id === targetOrder.sellerId) {
                 return { ...m, isAccountFrozen: true };
               }
               return m;
@@ -2889,39 +3518,48 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     setDenialError('');
 
     try {
+      const targetOrder = selectedOrderForDenial;
       const now = new Date().toISOString();
-      if (auth.currentUser) {
-        try {
-          await updateDoc(doc(db, 'marketplace_orders', selectedOrderForDenial.id), {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        withTimeout(
+          updateDoc(doc(db, 'marketplace_orders', targetOrder.id), {
             status: 'denied',
             deniedAt: now,
             denialReason: denialReasonText.trim(),
             denialStatementUrl: denialStatementDoc.trim(),
             updatedAt: now
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${selectedOrderForDenial.id}`);
-        }
+          }),
+          4000,
+          'denyReceipt'
+        ).catch((err) => {
+          safeLogFirestoreError(err, OperationType.UPDATE, `marketplace_orders/${targetOrder.id}`);
+        });
       }
 
-      const res = await fetch(`/api/community/marketplace/orders/${encodeURIComponent(selectedOrderForDenial.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'deny_receipt',
-          denialReason: denialReasonText.trim(),
-          denialStatementUrl: denialStatementDoc.trim()
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setMarketplaceOrders(prev => prev.map(o => (o.id === selectedOrderForDenial.id ? data.order : o)));
-        setSelectedOrderForDenial(null);
-        setDenialStatementDoc('');
-        setMarketplaceNotice('Receipt denial recorded with statement link. Either party can download the Dispute Summary Pack.');
-      } else {
-        setDenialError(data.error || 'Failed to record denial.');
-      }
+      const res = await withTimeout(
+        apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(targetOrder.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'deny_receipt',
+            denialReason: denialReasonText.trim(),
+            denialStatementUrl: denialStatementDoc.trim()
+          })
+        }),
+        6000,
+        'apiDenyReceipt'
+      ).catch(() => null);
+      const data = res ? await res.json().catch(() => ({})) : {};
+      setMarketplaceOrders(prev =>
+        prev.map(o =>
+          o.id === targetOrder.id
+            ? (res?.ok && data.order ? data.order : { ...o, status: 'denied', deniedAt: now, denialReason: denialReasonText.trim(), denialStatementUrl: denialStatementDoc.trim(), updatedAt: now })
+            : o
+        )
+      );
+      setSelectedOrderForDenial(null);
+      setDenialStatementDoc('');
+      setMarketplaceNotice('Receipt denial recorded with statement link. Either party can download the Dispute Summary Pack.');
     } catch (err: any) {
       setDenialError(err.message || 'Error recording denial.');
     } finally {
@@ -2940,27 +3578,79 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     setIsApplyingRestriction(true);
 
     try {
-      const banRecord: MarketplaceBanRecord = {
-        id: `ban-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        targetUserId,
-        targetDeviceId,
-        reason,
-        evidenceOrderId: orderId,
-        bannedAt: new Date().toISOString(),
-        bannedBy: effectiveUserId
-      };
-
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'marketplace_bans', banRecord.id), banRecord);
-        } catch {}
+      const uid = auth.currentUser?.uid || effectiveUserId;
+      if (!isSuperAdmin) {
+        if (orderId) {
+          const now = new Date().toISOString();
+          const note = `Escalated policy report against ${targetUserId.slice(0, 64)}: ${reason.slice(0, 400)}`;
+          if (auth.currentUser && !auth.currentUser.isAnonymous) {
+            await withTimeout(
+              updateDoc(doc(db, 'marketplace_orders', orderId), {
+                status: 'delivery_disputed',
+                disputeNotes: note,
+                updatedAt: now
+              }),
+              4000,
+              'escalateOrderReport'
+            ).catch(() => {});
+          }
+          await withTimeout(
+            apiFetch(`/api/community/marketplace/orders/${encodeURIComponent(orderId)}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                status: 'delivery_disputed',
+                disputeNotes: note
+              })
+            }),
+            6000,
+            'apiEscalateOrderReport'
+          ).catch(() => {});
+        }
+        setMarketplaceNotice('Safety report submitted! A Super Admin will review the evidence and enforce any account restriction.');
+        setPendingRestrictionTarget(null);
+        return;
       }
 
-      await fetch('/api/community/marketplace/bans', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(banRecord)
-      });
+      const banRecord: MarketplaceBanRecord = {
+        id: createSecureId('ban'),
+        targetUserId: targetUserId.slice(0, 128),
+        targetDeviceId: (targetDeviceId || 'session-ban').slice(0, 128),
+        reason: reason.slice(0, 500),
+        ...(orderId ? { evidenceOrderId: orderId.slice(0, 128) } : {}),
+        bannedAt: new Date().toISOString(),
+        bannedBy: uid.slice(0, 128)
+      };
+
+      const apiRes = await withTimeout(
+        apiFetch('/api/community/marketplace/bans', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(banRecord)
+        }),
+        6000,
+        'apiCreateBan'
+      ).catch(() => null);
+
+      let fsOk = false;
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        await withTimeout(
+          setDoc(doc(db, 'marketplace_bans', banRecord.id), banRecord),
+          4000,
+          'createBan'
+        )
+          .then(() => {
+            fsOk = true;
+          })
+          .catch((err) => {
+            console.warn('Ban record sync warning:', err);
+          });
+      }
+
+      if (!apiRes?.ok && !fsOk) {
+        setMarketplaceNotice('Could not enforce restriction. Ensure your Super Admin session is active.');
+        return;
+      }
 
       setMarketplaceBans(prev => [banRecord, ...prev]);
 
@@ -3061,6 +3751,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-6 rounded-[36px] border border-white shadow-lg shadow-card/20">
         <div className="flex items-start sm:items-center gap-4">
           <button
+            type="button"
             onClick={onBack}
             className="w-10 h-10 rounded-2xl bg-white hover:bg-gray-50 flex items-center justify-center text-gray-700 shadow-xs border border-gray-100 cursor-pointer shrink-0"
             title="Back"
@@ -3068,25 +3759,26 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
             <ChevronLeft className="w-5 h-5" />
           </button>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                Parent, Peer & Care Community
-              </span>
-              <span className="text-[10px] font-bold text-gray-600 bg-white px-2.5 py-0.5 rounded-full border border-gray-100">
-                Active: {myDisplayName} ({myRole})
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-serif font-black text-gray-900 mt-1">
+            <h1 className="text-2xl sm:text-3xl font-serif font-black text-gray-900">
               Community Village & Care Ecosystem
             </h1>
-            <p className="text-xs text-gray-600 font-medium mt-0.5">
-              Connect with parents, explore care providers, join live rooms, and consult independent specialists.
-            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isSuperAdmin && onOpenAdminStudio && (
+            <button
+              type="button"
+              onClick={onOpenAdminStudio}
+              className="px-3.5 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white border-none text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-md"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Admin Studio</span>
+            </button>
+          )}
+
           <button
+            type="button"
             onClick={() => setIsProfileModalOpen(true)}
             className="px-3.5 py-2.5 rounded-2xl bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs"
           >
@@ -3095,7 +3787,15 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           </button>
 
           <button
-            onClick={() => setIsAskModalOpen(true)}
+            type="button"
+            onClick={() => {
+              setEditingPostId(null);
+              setNewPostTitle('');
+              setNewPostContent('');
+              setNewPostTags('');
+              setPostError('');
+              setIsAskModalOpen(true);
+            }}
             className="px-4 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-primary/20 border-none cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -3104,31 +3804,15 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
         </div>
       </header>
 
-      {/* Community Social Platform Policy & Third-Party Notice */}
-      <div className="bg-primary/5 border border-primary/20 rounded-3xl p-4 sm:p-5 flex items-start gap-3 shadow-2xs">
-        <ShieldCheck className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-        <div className="space-y-1 text-xs">
-          <p className="font-black text-gray-900 uppercase tracking-wider text-[11px]">
-            Community Platform Policy & Independence Notice
-          </p>
-          <p className="text-gray-700 leading-relaxed">
-            Ama Community is an open peer-to-peer parent, family, and caregiver support network. <strong>Please note that we currently have no medical, legal, or health experts directly associated or affiliated with the app yet.</strong> All specialists, advice providers, caregivers, and marketplace listings are independent third-party community members or practitioners. Content shared here is generated independently for peer support, education, and connection, and does not constitute formal medical or professional advice from the app company. Always consult your personal primary physician or emergency services for urgent health matters.
-          </p>
-        </div>
-      </div>
-
       {/* Profile Onboarding Gate: Must be completed BEFORE starting to use community network */}
       {!hasCompletedProfile ? (
-        <div className="bg-gradient-to-r from-emerald-800 to-teal-900 text-white rounded-[32px] p-6 sm:p-10 shadow-xl space-y-6 max-w-2xl mx-auto my-4 text-left">
-          <div className="space-y-2">
-            <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 inline-block">
-              One-Time Onboarding Required
-            </span>
+        <div className="bg-gradient-to-r from-emerald-800 to-teal-900 text-white rounded-[32px] p-6 sm:p-8 shadow-xl space-y-5 max-w-2xl mx-auto my-4 text-left">
+          <div className="space-y-1.5">
             <h2 className="text-2xl sm:text-3xl font-serif font-black text-emerald-100">
-              Create Your Network Profile & Join the Village
+              Create Your Network Profile
             </h2>
-            <p className="text-xs sm:text-sm text-emerald-100/90 leading-relaxed font-normal">
-              Before browsing community discussions, connecting with peers, chatting in live rooms, or exploring the care marketplace, please set up your profile so fellow parents and caregivers know who you are.
+            <p className="text-xs text-emerald-100/90 leading-relaxed font-normal">
+              Set up your display profile to join community discussions and chat rooms.
             </p>
           </div>
 
@@ -3215,6 +3899,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               const active = activeTab === tab.id;
               return (
                 <button
+                  type="button"
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id as any)}
                   className={`flex-1 min-w-max px-3.5 sm:px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
@@ -3257,11 +3942,13 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {[
                   { id: 'all', label: 'All' },
-                  { id: 'unanswered', label: 'Needs Answer' },
-                  { id: 'expert', label: 'Specialist Answered' },
-                  { id: 'popular', label: 'Most Helpful' }
+                  { id: 'real_talk', label: 'Honest Support' },
+                  { id: 'unanswered', label: 'Needs Support' },
+                  { id: 'expert', label: 'Specialist Context' },
+                  { id: 'popular', label: 'Most Warmth' }
                 ].map(f => (
                   <button
+                    type="button"
                     key={f.id}
                     onClick={() => setForumFilter(f.id as any)}
                     className={`px-3 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer border transition-all ${
@@ -3280,6 +3967,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
               {COMMUNITY_FIELDS.map(f => (
                 <button
+                  type="button"
                   key={f}
                   onClick={() => setSelectedField(f)}
                   className={`px-3 py-1.5 rounded-full text-[11px] font-bold shrink-0 cursor-pointer transition-all border ${
@@ -3300,7 +3988,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               {filteredPosts.map(post => {
                 const isExpanded = expandedPostId === post.id;
                 const hasExpertReply = post.replies.some(r => r.isExpertResponse);
-                const isMyPost = post.authorId === effectiveUserId;
+                const isPostOwner =
+                  (post.authorId === effectiveUserId || post.authorId === auth.currentUser?.uid) &&
+                  !post.id.startsWith('seed-');
+                const canDeletePost = isPostOwner || (isSuperAdmin && !post.id.startsWith('seed-'));
 
                 return (
                   <div
@@ -3316,12 +4007,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                           {hasExpertReply && (
                             <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
                               <ShieldCheck className="w-3 h-3 text-emerald-700" />
-                              <span>Clinical Reference Attached</span>
-                            </span>
-                          )}
-                          {post.babyAgeContext && (
-                            <span className="text-[10px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
-                              Baby: {post.babyAgeContext}
+                              <span>Research Summary Attached</span>
                             </span>
                           )}
                         </div>
@@ -3348,14 +4034,29 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                         </div>
                       </div>
 
-                      {isMyPost && (
-                        <button
-                          onClick={() => handleDeletePost(post.id)}
-                          className="p-1.5 rounded-xl text-gray-400 hover:text-sky-600 hover:bg-sky-50 border-none cursor-pointer"
-                          title="Delete Post"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                      {(isPostOwner || canDeletePost) && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isPostOwner && (
+                            <button
+                              type="button"
+                              onClick={() => openEditPostModal(post)}
+                              className="p-1.5 rounded-xl text-gray-400 hover:text-primary hover:bg-primary/5 border-none cursor-pointer bg-transparent"
+                              title="Edit Post"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDeletePost && (
+                            <button
+                              type="button"
+                              onClick={() => { void handleDeletePost(post.id); }}
+                              className="p-1.5 rounded-xl text-gray-400 hover:text-red-600 hover:bg-red-50 border-none cursor-pointer bg-transparent"
+                              title="Delete Post"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -3367,18 +4068,20 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-100 text-xs">
                       <div className="flex items-center gap-3">
                         <button
-                          onClick={() => handleToggleUpvote(post.id)}
+                          type="button"
+                          onClick={() => { void handleToggleUpvote(post.id); }}
                           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-all border ${
                             post.upvotes.includes(effectiveUserId)
                               ? 'bg-primary text-white border-primary shadow-2xs'
                               : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border-gray-200'
                           }`}
                         >
-                          <ThumbsUp className="w-3.5 h-3.5" />
-                          <span>{post.upvotes.length} Helped</span>
+                          <Heart className="w-3.5 h-3.5" />
+                          <span>{post.upvotes.length > 0 ? `Send Warmth (${post.upvotes.length})` : 'Send Warmth'}</span>
                         </button>
 
                         <button
+                          type="button"
                           onClick={() => setExpandedPostId(isExpanded ? null : post.id)}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 font-bold cursor-pointer"
                         >
@@ -3431,18 +4134,22 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                                       Evidence Grounding Sources:
                                     </p>
                                     <div className="flex flex-wrap gap-1.5">
-                                      {reply.sources.map((src, idx) => (
-                                        <a
-                                          key={idx}
-                                          href={src.uri}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-[10px] font-bold text-emerald-800 hover:underline bg-white px-2.5 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1"
-                                        >
-                                          <span>{src.title}</span>
-                                          <ExternalLink className="w-2.5 h-2.5" />
-                                        </a>
-                                      ))}
+                                      {reply.sources.map((src) => {
+                                        const safeUri = safeExternalUrl(src.uri);
+                                        if (!safeUri) return null;
+                                        return (
+                                          <a
+                                            key={safeUri}
+                                            href={safeUri}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-[10px] font-bold text-emerald-800 hover:underline bg-white px-2.5 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1"
+                                          >
+                                            <span>{src.title}</span>
+                                            <ExternalLink className="w-2.5 h-2.5" />
+                                          </a>
+                                        );
+                                      })}
                                     </div>
                                   </div>
                                 )}
@@ -3465,7 +4172,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                             className="flex-1 px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-primary"
                           />
                           <button
-                            onClick={() => handleAddReply(post.id)}
+                            type="button"
+                            onClick={() => { void handleAddReply(post.id); }}
                             disabled={submittingReplyId === post.id || !(replyDrafts[post.id] || '').trim()}
                             className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-50 border-none cursor-pointer flex items-center gap-1"
                           >
@@ -3497,6 +4205,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setIsAskModalOpen(true)}
                 className="px-6 py-3 rounded-2xl bg-primary text-white text-xs font-black uppercase tracking-wider inline-flex items-center gap-2 shadow-md border-none cursor-pointer"
               >
@@ -3552,6 +4261,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     </div>
                     
                     <button
+                      type="button"
                       onClick={() => handleOpenDirectChat(peer)}
                       className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold flex items-center justify-center gap-1.5 border-none cursor-pointer shadow-xs transition-colors"
                     >
@@ -3589,6 +4299,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               <div className="flex items-center gap-2 shrink-0">
                 {['All', 'Parents', 'Providers'].map(roleOpt => (
                   <button
+                    type="button"
                     key={roleOpt}
                     onClick={() => setNetworkRoleFilter(roleOpt)}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer border transition-all ${
@@ -3597,11 +4308,12 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                         : 'bg-gray-50 text-gray-700 border-gray-200'
                     }`}
                   >
-                    {roleOpt === 'All' ? 'All Directory' : roleOpt === 'Parents' ? 'Parents' : 'Care & Service Providers'}
+                    {ROLE_FILTER_LABELS[roleOpt] || roleOpt}
                   </button>
                 ))}
 
                 <button
+                  type="button"
                   onClick={() => setIsProfileModalOpen(true)}
                   className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer"
                 >
@@ -3659,7 +4371,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     {!isMe && (
                       <div className="pt-3 border-t border-gray-100 flex items-center gap-2">
                         <button
-                          onClick={() => handleConnectMember(member)}
+                          type="button"
+                          onClick={() => { void handleConnectMember(member); }}
                           className={`flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-wider border cursor-pointer transition-all ${
                             connected
                               ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -3669,6 +4382,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                           {connected ? '✓ Connected' : '+ Connect'}
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleOpenDirectChat(member)}
                           className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold flex items-center gap-1 border-none cursor-pointer"
                         >
@@ -3703,6 +4417,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setEditingRoomId(null);
+                  setNewRoomName('');
+                  setNewRoomDescription('');
                   setRoomActionError('');
                   setIsCreateRoomModalOpen(true);
                 }}
@@ -3784,6 +4501,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 <div className="space-y-2">
                   {CHAT_ROOMS.map(room => (
                     <button
+                      type="button"
                       key={room.id}
                       onClick={() => setActiveRoomId(room.id)}
                       className={`w-full p-3.5 rounded-2xl text-left border transition-all cursor-pointer ${
@@ -3841,6 +4559,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          setEditingRoomId(null);
+                          setNewRoomName('');
+                          setNewRoomDescription('');
                           setRoomActionError('');
                           setIsCreateRoomModalOpen(true);
                         }}
@@ -3854,8 +4575,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   <div className="space-y-2 max-h-[340px] overflow-y-auto pr-0.5">
                     {filteredCommunityRooms.map(room => {
                       const isSelected = activeRoomId === room.id;
-                      const isCreator = room.creatorId === (auth.currentUser?.uid || effectiveUserId);
-                      const isMember = room.memberIds.includes(auth.currentUser?.uid || effectiveUserId);
+                      const isCreator = room.creatorId === (auth.currentUser?.uid || effectiveUserId) || room.creatorId === effectiveUserId;
+                      const isMember = room.memberIds.includes(auth.currentUser?.uid || effectiveUserId) || room.memberIds.includes(effectiveUserId);
                       return (
                         <div
                           key={room.id}
@@ -3924,7 +4645,21 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                                 {copiedKey === `room-${room.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                                 <span>{copiedKey === `room-${room.id}` ? 'Copied' : 'Share'}</span>
                               </button>
-                              {isCreator ? (
+                              {isCreator && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditRoomModal(room)}
+                                  className={`p-1 rounded-lg border-none cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-white/20 text-white hover:bg-white/30'
+                                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                                  }`}
+                                  title="Edit room"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              )}
+                              {(isCreator || isSuperAdmin) ? (
                                 confirmDeleteRoomId === room.id ? (
                                   <button
                                     type="button"
@@ -3977,6 +4712,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   Direct Peer Conversation
                 </p>
                 <button
+                  type="button"
                   onClick={() => setActiveRoomId(customDmRoom.id)}
                   className={`w-full p-3 rounded-2xl text-left border transition-all cursor-pointer ${
                     activeRoomId === customDmRoom.id
@@ -3996,11 +4732,11 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               <div className="space-y-0.5 min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm sm:text-base font-serif font-black text-gray-900 truncate">
-                    {customDmRoom && activeRoomId === customDmRoom.id
-                      ? customDmRoom.name
-                      : activeCustomRoom
-                      ? `# ${activeCustomRoom.name}`
-                      : CHAT_ROOMS.find(r => r.id === activeRoomId)?.name || '# Live Room'}
+                    {(() => {
+                      if (customDmRoom && activeRoomId === customDmRoom.id) return customDmRoom.name;
+                      if (activeCustomRoom) return `# ${activeCustomRoom.name}`;
+                      return CHAT_ROOMS.find(r => r.id === activeRoomId)?.name || '# Live Room';
+                    })()}
                   </h3>
                   {activeCustomRoom && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800">
@@ -4010,7 +4746,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
                 <p className="text-[11px] text-gray-500">
                   {activeCustomRoom
-                    ? `Member-Created Room • Hosted by ${activeCustomRoom.creatorName} • ${activeCustomRoom.memberIds.length} member${activeCustomRoom.memberIds.length === 1 ? '' : 's'}`
+                    ? `Member-Created Room • Hosted by ${activeCustomRoom.creatorName} • ${activeCustomRoom.memberIds.length} ${activeCustomRoom.memberIds.length === 1 ? 'member' : 'members'}`
                     : `Official Topic Channel • Chatting as ${myDisplayName} (${myRole})`}
                 </p>
               </div>
@@ -4026,7 +4762,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                         <button
                           type="button"
                           disabled={joiningRoomId === activeCustomRoom.id}
-                          onClick={() => handleJoinRoom(activeCustomRoom)}
+                          onClick={() => { void handleJoinRoom(activeCustomRoom); }}
                           className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 border-none cursor-pointer"
                         >
                           <UserPlus className="w-3.5 h-3.5" />
@@ -4035,7 +4771,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       ) : !isCreator ? (
                         <button
                           type="button"
-                          onClick={() => handleLeaveRoom(activeCustomRoom)}
+                          onClick={() => { void handleLeaveRoom(activeCustomRoom); }}
                           className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center gap-1.5 border-none cursor-pointer"
                         >
                           <LogOut className="w-3.5 h-3.5" />
@@ -4054,7 +4790,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   );
                 })()}
                 <button
-                  onClick={fetchCommunityState}
+                  type="button"
+                  onClick={() => { void fetchCommunityState(); }}
                   className="p-2 rounded-xl bg-white hover:bg-gray-50 text-gray-600 border border-gray-200 cursor-pointer"
                   title="Refresh messages"
                 >
@@ -4149,27 +4886,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       {/* TAB 4: CARE, GOODS & FREE GIFT MARKETPLACE */}
       {activeTab === 'omugwo' && (
         <div className="space-y-6">
-          {/* Header */}
-          <div className="bg-gradient-to-br from-slate-900 via-sky-950 to-slate-900 text-white rounded-[32px] p-6 sm:p-8 shadow-md relative overflow-hidden">
-            <div className="max-w-3xl space-y-2.5 relative z-10">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-sky-400/20 text-sky-200 border border-sky-300/30">
-                  Village Care &amp; Goods Ecosystem
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-sky-100 border border-white/10">
-                  Locked Order Summaries &amp; Courier Tracking
-                </span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-serif font-black text-sky-100">
-                Care Services, Baby Goods &amp; Free Gifts Marketplace
-              </h2>
-              <p className="text-xs sm:text-sm text-sky-100/85 leading-relaxed font-normal">
-                Discover local care providers, trade maternal &amp; baby goods, exchange free community gifts, and coordinate external settlements with locked reference codes and trackable courier shipping.
-              </p>
-            </div>
-            <div className="absolute right-4 bottom-2 text-7xl opacity-10 select-none pointer-events-none">
-              🤝
-            </div>
+          <div className="px-1">
+            <h2 className="text-xl sm:text-2xl font-serif font-black text-gray-900">
+              Care Services, Baby Goods &amp; Free Gifts
+            </h2>
           </div>
 
           {/* Interactive Trust & Guidance Toolbar */}
@@ -4357,7 +5077,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   {
                     id: 'orders',
                     label: `Locked Orders (${
-                      marketplaceOrders.filter(o => o.buyerId === effectiveUserId || o.sellerId === effectiveUserId).length
+                      marketplaceOrders.filter(o => isSuperAdmin || o.buyerId === effectiveUserId || o.sellerId === effectiveUserId).length
                     })`
                   }
                 ].map(t => (
@@ -4380,10 +5100,15 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setEditingProviderId(null);
                     setProvListingKind('service');
                     setProvOfferMode('paid');
                     setProvCategory('Caregivers & Sitters');
                     setProvRateInfo('$25/hr or Negotiable');
+                    setProvName('');
+                    setProvTitle('');
+                    setProvBio('');
+                    setSpecialistError('');
                     setIsProviderRegisterModalOpen(true);
                   }}
                   className="px-3.5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer flex items-center gap-1"
@@ -4395,9 +5120,13 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setEditingRequestId(null);
                     setReqNeedKind('goods');
                     setReqCategory('Baby Gear, Strollers & Nursery Goods');
                     setReqAcceptsGift(true);
+                    setReqTitle('');
+                    setReqDescription('');
+                    setSpecialistError('');
                     setIsCareRequestModalOpen(true);
                   }}
                   className="px-3.5 py-2.5 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer flex items-center gap-1"
@@ -4444,7 +5173,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   .map(req => {
                     const isGoodsNeed = req.needKind === 'goods' || GOODS_CATEGORIES.includes(req.category);
                     const isGifted = req.fulfillmentStatus === 'Gifted';
-                    const isMyNeed = req.ownerId === effectiveUserId;
+                    const isMyNeed = req.ownerId === effectiveUserId || req.ownerId === auth.currentUser?.uid;
 
                     return (
                       <div key={req.id} className="bg-white rounded-2xl p-4 border border-sky-200 shadow-xs space-y-2.5 text-xs flex flex-col justify-between">
@@ -4468,15 +5197,27 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                               <p className="font-black text-gray-900 leading-snug">{req.title}</p>
                             </div>
 
-                            {isMyNeed && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRequestListing(req.id)}
-                                className="p-1 rounded-lg text-gray-400 hover:text-red-600 bg-transparent border-none cursor-pointer shrink-0"
-                                title="Delete Need"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                            {(isMyNeed || isSuperAdmin) && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                {isMyNeed && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditRequestModal(req)}
+                                    className="p-1 rounded-lg text-gray-400 hover:text-primary bg-transparent border-none cursor-pointer"
+                                    title="Edit Need"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRequestListing(req.id)}
+                                  className="p-1 rounded-lg text-gray-400 hover:text-red-600 bg-transparent border-none cursor-pointer"
+                                  title="Delete Need"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             )}
                           </div>
 
@@ -4525,7 +5266,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 .filter(p => marketplaceCategoryFilter === 'All Listings' || p.category === marketplaceCategoryFilter)
                 .filter(p => {
                   const provMember = members.find(m => m.id === p.ownerId);
-                  if (provMember?.isAccountFrozen && p.ownerId !== effectiveUserId) {
+                  if (provMember?.isAccountFrozen && p.ownerId !== effectiveUserId && !isSuperAdmin) {
                     return false;
                   }
                   const isGoods = p.listingKind === 'goods' || GOODS_CATEGORIES.includes(p.category);
@@ -4539,7 +5280,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   const isGoods = prov.listingKind === 'goods' || GOODS_CATEGORIES.includes(prov.category);
                   const isGift = prov.offerMode === 'gift';
                   const isClaimed = isGift && prov.itemStatus === 'Claimed';
-                  const isMine = prov.ownerId === effectiveUserId;
+                  const isMine = prov.ownerId === effectiveUserId || prov.ownerId === auth.currentUser?.uid;
                   const provMember = members.find(m => m.id === prov.ownerId);
                   const isProvLevel2 = Boolean(
                     provMember?.isKycVerified &&
@@ -4592,15 +5333,27 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                             }`}>
                               {isGift ? 'Free Gift' : prov.rateInfo}
                             </span>
-                            {isMine && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteProviderListing(prov.id)}
-                                className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 bg-transparent border-none cursor-pointer"
-                                title="Delete listing"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                            {(isMine || isSuperAdmin) && (
+                              <div className="flex items-center gap-0.5">
+                                {isMine && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditProviderModal(prov)}
+                                    className="p-1.5 rounded-lg text-gray-400 hover:text-primary bg-transparent border-none cursor-pointer"
+                                    title="Edit listing"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteProviderListing(prov.id)}
+                                  className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 bg-transparent border-none cursor-pointer"
+                                  title="Delete listing"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             )}
                           </div>
                         </div>
@@ -4628,7 +5381,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                         }`}>
                           <span>{isGift ? 'Community Gift Status:' : 'Listed Price (Negotiate in Chat):'}</span>
                           <span className="font-black">
-                            {isGift ? (isClaimed ? 'Claimed' : 'Available Free') : (prov.rateInfo || 'Negotiate directly')}
+                            {resolveProviderPriceLabel(isGift, isClaimed, prov.rateInfo)}
                           </span>
                         </div>
 
@@ -4690,7 +5443,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                               if (isAccountFrozen) return;
                               setLockOrderTarget(prov);
                               const match = prov.rateInfo.match(/\d+[\d,]*/);
-                              setLockOrderAmount(match ? match[0].replace(/,/g, '') : '');
+                              setLockOrderAmount(match ? match[0].replaceAll(',', '') : '');
                               setLockOrderHandoverType(isProvLevel2 ? 'shipping' : 'in_person');
                               if (provMember?.sellerPaymentMethods && provMember.sellerPaymentMethods.length > 0) {
                                 setLockOrderSelectedPmId(provMember.sellerPaymentMethods[0].id);
@@ -4720,7 +5473,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               {(marketplaceTypeFilter === 'all' || marketplaceTypeFilter === 'services') &&
                 INITIAL_VETTED_CAREGIVERS
-                  .filter(c => {
+                  .filter(() => {
                     if (marketplaceCategoryFilter === 'All Listings') return true;
                     if (marketplaceCategoryFilter === 'Caregivers & Sitters' || marketplaceCategoryFilter === 'Doulas & Night Care') return true;
                     return false;
@@ -4786,7 +5539,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </span>
                 <h3 className="text-base sm:text-lg font-serif font-black text-gray-900 mt-0.5">
                   Locked Marketplace Orders &amp; Payment Confirmations ({
-                    marketplaceOrders.filter(o => o.buyerId === effectiveUserId || o.sellerId === effectiveUserId).length
+                    marketplaceOrders.filter(o => isSuperAdmin || o.buyerId === effectiveUserId || o.sellerId === effectiveUserId).length
                   })
                 </h3>
                 <p className="text-xs text-gray-600 font-medium leading-relaxed">
@@ -4795,7 +5548,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               </div>
             </div>
 
-            {marketplaceOrders.filter(o => o.buyerId === effectiveUserId || o.sellerId === effectiveUserId).length === 0 ? (
+            {marketplaceOrders.filter(o => isSuperAdmin || o.buyerId === effectiveUserId || o.sellerId === effectiveUserId).length === 0 ? (
               <div className="p-8 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center space-y-2">
                 <Lock className="w-7 h-7 text-gray-400 mx-auto" />
                 <p className="text-xs font-bold text-gray-700">No locked orders recorded yet</p>
@@ -4806,7 +5559,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
             ) : (
               <div className="space-y-4">
                 {marketplaceOrders
-                  .filter(o => o.buyerId === effectiveUserId || o.sellerId === effectiveUserId)
+                  .filter(o => isSuperAdmin || o.buyerId === effectiveUserId || o.sellerId === effectiveUserId)
                   .map(order => {
                     const isConsumer = order.buyerId === effectiveUserId;
                     const isProvider = order.sellerId === effectiveUserId;
@@ -4978,15 +5731,15 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                                 )}
                               </button>
 
-                              {pm?.payUrl && (
+                              {safeExternalUrl(pm?.payUrl) && (
                                 <a
-                                  href={pm.payUrl}
+                                  href={safeExternalUrl(pm?.payUrl)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center gap-1 no-underline shadow-2xs"
                                 >
                                   <ExternalLink className="w-3.5 h-3.5" />
-                                  <span>Open {pm.appName} to Pay</span>
+                                  <span>Open {pm?.appName} to Pay</span>
                                 </a>
                               )}
                             </div>
@@ -5023,11 +5776,11 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                               </div>
                             </div>
 
-                            {order.paymentProof.receiptProofUrl && (
+                            {safeExternalUrl(order.paymentProof.receiptProofUrl, true) && (
                               <div className="pt-1 text-[11px] text-gray-600 flex items-center gap-1">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                                 <a
-                                  href={order.paymentProof.receiptProofUrl}
+                                  href={safeExternalUrl(order.paymentProof.receiptProofUrl, true)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="text-sky-700 underline font-semibold"
@@ -5091,10 +5844,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                               </div>
 
                               <div className="space-y-1">
-                                {order.shippingProof.packagePhotoUrl && (
+                                {safeExternalUrl(order.shippingProof.packagePhotoUrl, true) && (
                                   <p>
                                     <a
-                                      href={order.shippingProof.packagePhotoUrl}
+                                      href={safeExternalUrl(order.shippingProof.packagePhotoUrl, true)}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="text-sky-700 underline font-semibold flex items-center gap-1"
@@ -5104,10 +5857,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                                     </a>
                                   </p>
                                 )}
-                                {order.shippingProof.receiptDocUrl && (
+                                {safeExternalUrl(order.shippingProof.receiptDocUrl, true) && (
                                   <p>
                                     <a
-                                      href={order.shippingProof.receiptDocUrl}
+                                      href={safeExternalUrl(order.shippingProof.receiptDocUrl, true)}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="text-sky-700 underline font-semibold flex items-center gap-1"
@@ -5142,10 +5895,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                             {order.deliveryDisputeEvidence && (
                               <div className="p-2.5 rounded-xl bg-white border border-amber-200 text-[11px] space-y-1">
                                 <p><strong>Consumer Reason:</strong> {order.deliveryDisputeEvidence.reason}</p>
-                                {order.deliveryDisputeEvidence.evidenceUrl && (
+                                {safeExternalUrl(order.deliveryDisputeEvidence.evidenceUrl, true) && (
                                   <p>
                                     <a
-                                      href={order.deliveryDisputeEvidence.evidenceUrl}
+                                      href={safeExternalUrl(order.deliveryDisputeEvidence.evidenceUrl, true)}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="text-sky-700 underline font-semibold"
@@ -5176,10 +5929,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                               Provider submitted delivery confirmation. Consumer has 48 hours to inspect package and confirm receipt or report condition discrepancy. If ignored, the system auto-completes the transaction.
                             </p>
 
-                            {order.providerDeliveryResponse?.proofUrl && (
+                            {safeExternalUrl(order.providerDeliveryResponse?.proofUrl, true) && (
                               <p className="text-[11px]">
                                 <a
-                                  href={order.providerDeliveryResponse.proofUrl}
+                                  href={safeExternalUrl(order.providerDeliveryResponse?.proofUrl, true)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="text-indigo-800 underline font-bold"
@@ -5397,6 +6150,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   </h2>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setIsSpecialistRegisterModalOpen(false)}
                   className="w-8 h-8 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center border-none cursor-pointer"
                 >
@@ -5513,11 +6267,15 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     Care, Goods &amp; Free Gift Marketplace
                   </span>
                   <h2 className="text-xl font-serif font-black text-gray-900">
-                    Post Service, Goods for Sale, or Free Gift
+                    {editingProviderId ? 'Edit Marketplace Listing' : 'Post Service, Goods for Sale, or Free Gift'}
                   </h2>
                 </div>
                 <button
-                  onClick={() => setIsProviderRegisterModalOpen(false)}
+                  type="button"
+                  onClick={() => {
+                    setEditingProviderId(null);
+                    setIsProviderRegisterModalOpen(false);
+                  }}
                   className="w-8 h-8 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center border-none cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -5696,7 +6454,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setIsProviderRegisterModalOpen(false)}
+                    onClick={() => {
+                      setEditingProviderId(null);
+                      setIsProviderRegisterModalOpen(false);
+                    }}
                     className="px-4 py-2 rounded-xl bg-gray-100 text-gray-700 font-bold border-none cursor-pointer"
                   >
                     Cancel
@@ -5708,7 +6469,11 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       provOfferMode === 'gift' ? 'bg-emerald-600' : 'bg-sky-700'
                     }`}
                   >
-                    {isSubmittingProvider ? 'Publishing...' : provOfferMode === 'gift' ? 'Publish Free Gift' : 'Publish Listing'}
+                    {(() => {
+                      if (isSubmittingProvider) return editingProviderId ? 'Saving...' : 'Publishing...';
+                      if (editingProviderId) return 'Save Listing';
+                      return provOfferMode === 'gift' ? 'Publish Free Gift' : 'Publish Listing';
+                    })()}
                   </button>
                 </div>
               </form>
@@ -5733,11 +6498,15 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     Community Need Request
                   </span>
                   <h2 className="text-xl font-serif font-black text-gray-900">
-                    Post Goods or Service You Need
+                    {editingRequestId ? 'Edit Your Care or Goods Need' : 'Post Goods or Service You Need'}
                   </h2>
                 </div>
                 <button
-                  onClick={() => setIsCareRequestModalOpen(false)}
+                  type="button"
+                  onClick={() => {
+                    setEditingRequestId(null);
+                    setIsCareRequestModalOpen(false);
+                  }}
                   className="w-8 h-8 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center border-none cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -5863,7 +6632,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setIsCareRequestModalOpen(false)}
+                    onClick={() => {
+                      setEditingRequestId(null);
+                      setIsCareRequestModalOpen(false);
+                    }}
                     className="px-4 py-2 rounded-xl bg-gray-100 text-gray-700 font-bold border-none cursor-pointer"
                   >
                     Cancel
@@ -5873,7 +6645,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     disabled={isSubmittingRequest}
                     className="px-5 py-2 rounded-xl bg-gray-900 text-white font-black uppercase border-none cursor-pointer shadow-md"
                   >
-                    {isSubmittingRequest ? 'Posting...' : 'Publish Need'}
+                    {isSubmittingRequest
+                      ? (editingRequestId ? 'Saving...' : 'Posting...')
+                      : (editingRequestId ? 'Save Need' : 'Publish Need')}
                   </button>
                 </div>
               </form>
@@ -5923,8 +6697,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleSubmitGiftAction} className="space-y-4 text-xs">
                 <div>
-                  <label className="block font-bold text-gray-700 mb-1">Your Display Name *</label>
+                  <label htmlFor="gift-actor-name" className="block font-bold text-gray-700 mb-1">Your Display Name *</label>
                   <input
+                    id="gift-actor-name"
                     type="text"
                     required
                     value={giftActorName}
@@ -5934,12 +6709,13 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-gray-700 mb-1">
+                  <label htmlFor="gift-note-input" className="block font-bold text-gray-700 mb-1">
                     {giftModalContext.mode === 'give_to_need'
                       ? 'Message about the free good or service you are gifting *'
                       : 'Pickup / Delivery / Gratitude Note *'}
                   </label>
                   <textarea
+                    id="gift-note-input"
                     rows={3}
                     required
                     value={giftNoteInput}
@@ -5994,6 +6770,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   </h2>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setIsProfileModalOpen(false)}
                   className="w-8 h-8 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center border-none cursor-pointer"
                 >
@@ -6218,7 +6995,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
                 {/* Handover & Fulfillment Mode Selection */}
                 <div className="space-y-1.5">
-                  <label className="font-bold text-gray-700 block text-xs">Handover &amp; Delivery Method *</label>
+                  <p className="font-bold text-gray-700 block text-xs">Handover &amp; Delivery Method *</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -6237,30 +7014,34 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       </p>
                     </button>
 
-                    <button
-                      type="button"
-                      disabled={!isProviderLevel2}
-                      onClick={() => {
-                        if (isProviderLevel2) setLockOrderHandoverType('shipping');
-                      }}
-                      className={`p-3 rounded-2xl border text-left transition-all ${
-                        !isProviderLevel2
-                          ? 'bg-gray-50/70 border-gray-200 opacity-60 cursor-not-allowed'
-                          : lockOrderHandoverType === 'shipping'
-                          ? 'bg-sky-50 border-sky-600 ring-1 ring-sky-600 shadow-2xs cursor-pointer'
-                          : 'bg-gray-50 border-gray-200 hover:bg-gray-100 cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1 font-black text-gray-900 text-xs">
-                        <Truck className="w-3.5 h-3.5 text-sky-700" />
-                        <span>📦 Trackable Courier Dispatch</span>
-                      </div>
-                      <p className="text-[10px] text-gray-500 mt-1 leading-snug">
-                        {isProviderLevel2
-                          ? 'Waybill tracking, 48h dispatch proof, & delivery window tracking.'
-                          : '🔒 Requires Level 2 Provider (Profile Confirmation + 5 in-person handovers).'}
-                      </p>
-                    </button>
+                    {(() => {
+                      let shippingBtnClass = 'bg-gray-50 border-gray-200 hover:bg-gray-100 cursor-pointer';
+                      if (!isProviderLevel2) {
+                        shippingBtnClass = 'bg-gray-50/70 border-gray-200 opacity-60 cursor-not-allowed';
+                      } else if (lockOrderHandoverType === 'shipping') {
+                        shippingBtnClass = 'bg-sky-50 border-sky-600 ring-1 ring-sky-600 shadow-2xs cursor-pointer';
+                      }
+                      return (
+                        <button
+                          type="button"
+                          disabled={!isProviderLevel2}
+                          onClick={() => {
+                            if (isProviderLevel2) setLockOrderHandoverType('shipping');
+                          }}
+                          className={`p-3 rounded-2xl border text-left transition-all ${shippingBtnClass}`}
+                        >
+                          <div className="flex items-center gap-1 font-black text-gray-900 text-xs">
+                            <Truck className="w-3.5 h-3.5 text-sky-700" />
+                            <span>📦 Trackable Courier Dispatch</span>
+                          </div>
+                          <p className="text-[10px] text-gray-500 mt-1 leading-snug">
+                            {isProviderLevel2
+                              ? 'Waybill tracking, 48h dispatch proof, & delivery window tracking.'
+                              : '🔒 Requires Level 2 Provider (Profile Confirmation + 5 in-person handovers).'}
+                          </p>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -6288,8 +7069,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 <form onSubmit={handleCreateLockedOrder} className="space-y-4 text-xs">
                   <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2">
-                      <label className="font-bold text-gray-700 block mb-1">Agreed Total Price *</label>
+                      <label htmlFor="lock-order-amount" className="font-bold text-gray-700 block mb-1">Agreed Total Price *</label>
                       <input
+                        id="lock-order-amount"
                         type="number"
                         step="any"
                         required
@@ -6300,8 +7082,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="font-bold text-gray-700 block mb-1">Currency *</label>
+                      <label htmlFor="lock-order-currency" className="font-bold text-gray-700 block mb-1">Currency *</label>
                       <select
+                        id="lock-order-currency"
                         value={lockOrderCurrency}
                         onChange={e => setLockOrderCurrency(e.target.value)}
                         className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-bold text-xs text-gray-900 outline-none focus:border-sky-600"
@@ -6331,9 +7114,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
                   {/* Provider Payment Method Choice */}
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1.5">
+                    <p className="font-bold text-gray-700 block mb-1.5">
                       Select Provider Receiving Account / Handle *
-                    </label>
+                    </p>
                     {(() => {
                       const pms = providerMember?.sellerPaymentMethods || [];
                       if (pms.length === 0) {
@@ -7681,13 +8464,14 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       Community Live Rooms
                     </span>
                     <h2 className="text-xl font-serif font-black text-gray-900">
-                      Create a New Room
+                      {editingRoomId ? 'Edit Room Details' : 'Create a New Room'}
                     </h2>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
+                    setEditingRoomId(null);
                     setIsCreateRoomModalOpen(false);
                     setRoomActionError('');
                   }}
@@ -7755,6 +8539,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      setEditingRoomId(null);
                       setIsCreateRoomModalOpen(false);
                       setRoomActionError('');
                     }}
@@ -7767,7 +8552,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     disabled={isCreatingRoom}
                     className="px-6 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-wider border-none cursor-pointer shadow-md disabled:opacity-50"
                   >
-                    {isCreatingRoom ? 'Creating...' : 'Create & Open Room'}
+                    {isCreatingRoom
+                      ? (editingRoomId ? 'Saving...' : 'Creating...')
+                      : (editingRoomId ? 'Save Room Changes' : 'Create & Open Room')}
                   </button>
                 </div>
               </form>
@@ -7830,6 +8617,119 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   {isApplyingRestriction ? 'Applying...' : 'Confirm Restriction'}
                 </button>
               </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: Ask Question / Share Real Talk / Vent Safely (No Unsolicited Advice) */}
+      <AnimatePresence>
+        {isAskModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs overflow-y-auto">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-white rounded-[32px] p-6 max-w-lg w-full border border-gray-100 shadow-2xl space-y-4 text-left my-auto"
+            >
+              <div className="flex items-start justify-between border-b border-gray-100 pb-3">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">
+                    Community Village
+                  </span>
+                  <h2 className="text-lg font-serif font-black text-gray-900">
+                    {editingPostId ? 'Edit Community Post' : 'Share a Question or Thought'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPostId(null);
+                    setIsAskModalOpen(false);
+                  }}
+                  className="w-8 h-8 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center border-none cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleCreatePost} className="space-y-4 text-xs">
+                <div>
+                  <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Topic Circle</label>
+                  <select
+                    value={newPostCategory}
+                    onChange={(e) => setNewPostCategory(e.target.value)}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-gray-800 outline-none focus:border-primary"
+                  >
+                    {COMMUNITY_FIELDS.filter((f) => f !== 'All Fields').map((f) => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Headline *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newPostTitle}
+                    onChange={(e) => setNewPostTitle(e.target.value)}
+                    placeholder="e.g. Exhausted tonight — just needing a listening ear or gentle ideas..."
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-gray-800 outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Details *</label>
+                  <textarea
+                    rows={4}
+                    required
+                    value={newPostContent}
+                    onChange={(e) => setNewPostContent(e.target.value)}
+                    placeholder="Share honestly without worrying about schedules, milestones, or getting it perfect..."
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-medium text-gray-800 outline-none focus:border-primary resize-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Tags (optional, comma-separated)</label>
+                  <input
+                    type="text"
+                    value={newPostTags}
+                    onChange={(e) => setNewPostTags(e.target.value)}
+                    placeholder="e.g. sleep, newborn, feeding"
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-gray-800 outline-none focus:border-primary"
+                  />
+                </div>
+
+                {postError && (
+                  <p className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                    {postError}
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPostId(null);
+                      setIsAskModalOpen(false);
+                    }}
+                    className="px-4 py-2.5 rounded-2xl bg-gray-100 text-gray-700 font-bold border-none cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingPost}
+                    className="px-5 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-wider border-none cursor-pointer shadow-sm disabled:opacity-50"
+                  >
+                    {isSubmittingPost
+                      ? (editingPostId ? 'Saving...' : 'Publishing...')
+                      : (editingPostId ? 'Save Changes' : 'Publish Safely')}
+                  </button>
+                </div>
+              </form>
             </motion.div>
           </div>
         )}

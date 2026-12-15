@@ -1,85 +1,149 @@
 import React from 'react';
-import { 
-  ShieldCheck, Heart, Utensils, Activity, BookOpen, Clock, Lock, 
-  CheckCircle2, ArrowRight, Shield, ChevronRight, Globe, FileText, UserCheck, Mic, 
-  Book, CheckCircle, HelpCircle, Star
+import {
+  ShieldCheck, BookOpen, CheckCircle2, ArrowRight, ChevronRight, Edit3
 } from 'lucide-react';
-import { useSEO } from '../utils/seo';
+import { buildCanonicalUrl, useSEO } from '../utils/seo';
+import {
+  getCmsSection,
+  parseCmsLines,
+  parseCmsParagraphs,
+  resolveCmsPage,
+  type CmsPageOverride,
+} from '../utils/cms';
 import { UniversalFooter } from './UniversalFooter';
 
 interface LandingPageProps {
   onGetStarted: () => void;
-  onNavigate: (screen: string) => void;
+  onNavigate: (screen: string, data?: any) => void;
+  cmsOverride?: CmsPageOverride;
+  isSuperAdmin?: boolean;
+  onEditPage?: () => void;
 }
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onNavigate }) => {
-  // SEO Optimization for the Landing Page
+export const LandingPage: React.FC<LandingPageProps> = ({
+  onGetStarted,
+  onNavigate,
+  cmsOverride,
+  isSuperAdmin = false,
+  onEditPage,
+}) => {
   useSEO({
-    title: 'Ama Baby: All-in-One Baby Care App | Feeding, Weaning, Sleep & Cry Tracker',
-    description: 'Track breastfeeding, bottle feeds, and solid baby meals in one place. Prepare affordable local weaning foods like Tom Brown without a fridge, decode baby cries, and track sleep wake windows, diapers, and wellness records offline.',
+    title: 'Ama Baby: Baby Care App | Feeding, Tom Brown Weaning & Cry Cues',
+    description: 'Offline-first baby care app for feeding, sleep patterns, allergy logs, shelf-stable Tom Brown weaning recipes, and family sync.',
     robots: 'index, follow',
     ogType: 'website',
-    ogTitle: 'Ama Baby: All-in-One Baby Care & Local Weaning Companion',
-    ogDescription: 'Built for real families everywhere. Track breastfeeding, bottle feeds, and solid weaning meals, prepare protein-rich Tom Brown cereal without refrigeration, decode baby cries, and log sleep and immunizations privately offline.',
-    canonicalUrl: window.location.origin
+    ogTitle: 'Ama Baby: Baby Care & Offline Weaning Companion',
+    ogDescription: 'Track feeds and allergies offline, make shelf-stable Tom Brown cereal, and coordinate baby care across your family circle.',
+    canonicalUrl: buildCanonicalUrl('/')
   });
+
+  const resolved = resolveCmsPage('landing', cmsOverride);
+  const heroParagraphs = parseCmsParagraphs(resolved.heroSubtitle);
+
+  const heroNavSec = getCmsSection(resolved, 'hero-secondary-cta');
+  const headerTagParts = (heroNavSec.tag || '').split('|').map((s) => s.trim());
+  const openAppButtonText = headerTagParts[1] || 'Open App';
+  const navParts = (heroNavSec.body || '').split('|').map((s) => s.trim());
+  const navBlogText = navParts[0] || 'Blog';
+  const navManualText = navParts[1] || 'Manual';
+
+  const trustPoints = parseCmsLines(getCmsSection(resolved, 'trust-points').body);
+  const philMain = getCmsSection(resolved, 'philosophy-main');
+  const philPillar1 = getCmsSection(resolved, 'philosophy-pillar-1');
+  const philPillar2 = getCmsSection(resolved, 'philosophy-pillar-2');
+  const philQuote = getCmsSection(resolved, 'philosophy-quote');
+
+  const featuresHeader = getCmsSection(resolved, 'features-header');
+  const feature1 = getCmsSection(resolved, 'feature-1');
+  const feature2 = getCmsSection(resolved, 'feature-2');
+  const feature3 = getCmsSection(resolved, 'feature-3');
+  const feature4 = getCmsSection(resolved, 'feature-4');
+
+  const presenceHeader = getCmsSection(resolved, 'presence-header');
+  const presence1 = getCmsSection(resolved, 'presence-1');
+  const presence2 = getCmsSection(resolved, 'presence-2');
+  const presence3 = getCmsSection(resolved, 'presence-3');
+  const presence4 = getCmsSection(resolved, 'presence-4');
+  const presence4Btns = getCmsSection(resolved, 'presence-4-buttons');
+
+  const blogStripHeader = getCmsSection(resolved, 'blog-strip-header');
+  const blogStrip1 = getCmsSection(resolved, 'blog-strip-1');
+  const blogStrip2 = getCmsSection(resolved, 'blog-strip-2');
+  const blogStrip3 = getCmsSection(resolved, 'blog-strip-3');
+
+  const featureCards = [
+    { icon: '🎙️', bgClass: 'bg-primary/10 text-primary', sec: feature1 },
+    { icon: '🥗', bgClass: 'bg-teal-50 text-teal-600', sec: feature2 },
+    { icon: '💊', bgClass: 'bg-sky-50 text-sky-600', sec: feature3 },
+    { icon: '🔒', bgClass: 'bg-sky-50 text-sky-600', sec: feature4 },
+  ];
+
+  const presenceCards = [
+    { icon: '🌿', bgClass: 'bg-teal-50 text-teal-700', tagClass: 'text-teal-700', sec: presence1 },
+    { icon: '🤝', bgClass: 'bg-sky-50 text-sky-700', tagClass: 'text-sky-700', sec: presence2 },
+    { icon: '🌱', bgClass: 'bg-indigo-50 text-indigo-700', tagClass: 'text-indigo-700', sec: presence3 },
+  ];
+
+  const blogTeasers = [
+    { sec: blogStrip1, fallbackSlug: 'guilt-free-baby-care-without-tracking-anxiety' },
+    { sec: blogStrip2, fallbackSlug: 'zero-fridge-local-tom-brown-weaning-guide' },
+    { sec: blogStrip3, fallbackSlug: 'ama-baby-vs-surveillance-baby-trackers' },
+  ];
 
   return (
     <div className="min-h-screen bg-background text-gray-800 text-left font-sans">
-      
-      {/* Top Header / Navigation Bar */}
-      <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-white/60 px-4 sm:px-8 py-3 shadow-xs">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-0 cursor-pointer" onClick={onGetStarted}>
-            <img 
-              src="/assets/aistudio/Untitled_design_20261103_062723_0000_e46b1476.png" 
-              alt="Ama Baby Logo" 
-              className="w-30 h-auto object-contain shrink-0 bg-transparent shadow-none"
-            />
-            <div>
-              <span className="font-serif font-black text-xl text-gray-900 tracking-tight block">
-                Ama Baby
-              </span>
-              <span className="text-[10px] font-bold text-gray-600 uppercase tracking-widest block">
-                All-In-One Baby Care App
-              </span>
-            </div>
-          </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-bold text-gray-600">
-            <button 
-              onClick={() => onNavigate('about')} 
-              className="hover:text-primary transition-colors cursor-pointer border-none bg-transparent font-bold text-xs"
+      {/* Clean Single-Row Top Header Bar */}
+      <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200/70 px-4 sm:px-8 py-3 shadow-xs">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+          <button type="button" className="flex items-center gap-2 cursor-pointer bg-transparent border-none p-0 text-left" onClick={onGetStarted}>
+            <img
+              src="/assets/aistudio/Untitled_design_20261103_062723_0000_e46b1476.png"
+              alt="Ama Baby Logo"
+              className="w-12 h-12 object-contain shrink-0 bg-transparent shadow-none"
+            />
+            <span className="font-serif font-black text-xl text-gray-900 tracking-tight">
+              Ama Baby
+            </span>
+          </button>
+
+          <nav className="hidden md:flex items-center gap-5 text-xs font-semibold text-gray-700">
+            <button
+              type="button"
+              onClick={() => onNavigate('blog')}
+              className="hover:text-primary transition-colors cursor-pointer border-none bg-transparent font-semibold text-xs whitespace-nowrap"
             >
-              About Us
+              {navBlogText}
             </button>
-            <button 
-              onClick={() => onNavigate('blog')} 
-              className="hover:text-primary transition-colors cursor-pointer border-none bg-transparent font-bold text-xs flex items-center gap-1 text-primary"
+            <button
+              type="button"
+              onClick={() => onNavigate('user-guide')}
+              className="hover:text-primary transition-colors cursor-pointer border-none bg-transparent font-semibold text-xs whitespace-nowrap"
             >
-              <span>Blog</span>
-            </button>
-            <button 
-              onClick={() => onNavigate('user-guide')} 
-              className="hover:text-primary transition-colors cursor-pointer border-none bg-transparent font-bold text-xs"
-            >
-              User Manual
-            </button>
-            <button 
-              onClick={() => onNavigate('safety-guide')} 
-              className="hover:text-primary transition-colors cursor-pointer border-none bg-transparent font-bold text-xs"
-            >
-              Food & Safety Guide
+              {navManualText}
             </button>
           </nav>
 
-          <button
-            onClick={onGetStarted}
-            className="px-5 py-2.5 rounded-full bg-primary hover:bg-primary/90 text-white font-black text-xs uppercase tracking-wider shadow-sm transition-all cursor-pointer flex items-center gap-2 border-none"
-          >
-            <span>Open App</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {isSuperAdmin && onEditPage && (
+              <button
+                type="button"
+                onClick={onEditPage}
+                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 border-none whitespace-nowrap"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-teal-400" />
+                <span>Edit Page</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onGetStarted}
+              className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center gap-1.5 border-none whitespace-nowrap"
+            >
+              <span>{openAppButtonText}</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -87,296 +151,222 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGetStarted, onNaviga
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-16 sm:py-24 text-center space-y-8">
         <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary/10 text-primary border border-primary/20 text-xs font-black uppercase tracking-wider">
           <ShieldCheck className="w-4 h-4 text-primary" />
-          <span>Care Companion Built For Real Household Realities</span>
+          <span>{resolved.badge}</span>
         </div>
-        
+
         <h1 className="text-4xl sm:text-6xl font-serif font-black text-gray-900 leading-tight max-w-4xl mx-auto">
-          Growing Healthy, Robust Babies Using Wholesome Local Resources
+          {resolved.heroTitle}
         </h1>
 
         <div className="text-base sm:text-lg text-gray-700 max-w-3xl mx-auto leading-relaxed space-y-4">
-          <p>
-            Welcome to a parenting companion built on logic, practical wisdom, and respect for household budgets. While many baby apps assume uninterrupted internet access, continuous electricity to freeze purees, and disposable budgets for premium imported cereals, real families often operate under very different conditions.
-          </p>
-          <p>
-            Ama Baby is a free, lightweight, offline-first all-in-one baby care app designed to run smoothly on any device. Whether tracking breastfeeds, bottle amounts, and first solid meals, understanding infant cry cues, or preparing protein-dense weaning blends without refrigeration, Ama delivers clear and trustworthy guidance. Learn how to combine affordable yellow corn, sorghum, millet, and roasted soybeans into shelf-stable Tom Brown flour, log wake windows, follow standard vaccination milestones, and monitor food sensitivities privately.
-          </p>
+          {heroParagraphs.map((para) => (
+            <p key={para.slice(0, 40)}>{para}</p>
+          ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
           <button
+            type="button"
             onClick={onGetStarted}
-            className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-primary text-white font-black text-xs uppercase tracking-widest shadow-lg hover:bg-primary/95 transition-all cursor-pointer border-none flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-primary text-white font-bold text-sm shadow-lg hover:bg-primary/95 transition-all cursor-pointer border-none flex items-center justify-center gap-2 whitespace-nowrap"
           >
-            <span>Launch Free App Now</span>
+            <span>{resolved.primaryCtaText}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
 
           <button
-            onClick={() => onNavigate('user-guide')}
-            className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white hover:bg-white/90 text-gray-700 font-bold text-sm border border-white shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2"
+            type="button"
+            onClick={() => onNavigate('blog')}
+            className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white hover:bg-slate-50 text-gray-800 font-bold text-sm border border-slate-200 shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             <BookOpen className="w-4 h-4 text-primary" />
-            <span>Read User Manual</span>
+            <span>{heroNavSec.heading || 'Read the Parenting Blog'}</span>
           </button>
         </div>
 
         {/* Simple Trust Points */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-8 border-t border-white/60 text-xs font-semibold text-gray-700 max-w-3xl mx-auto">
-          <div className="flex items-center justify-center gap-2 bg-white/80 backdrop-blur-xs p-3 rounded-2xl border border-white shadow-xs">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span>Private Local-First Workspace</span>
-          </div>
-          <div className="flex items-center justify-center gap-2 bg-white/80 backdrop-blur-xs p-3 rounded-2xl border border-white shadow-xs">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span>Cheap Local Food Guide (No Power Required)</span>
-          </div>
-          <div className="flex items-center justify-center gap-2 bg-white/80 backdrop-blur-xs p-3 rounded-2xl border border-white shadow-xs">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span>Standardized Immunization Checklists</span>
-          </div>
+          {trustPoints.map((point) => (
+            <div key={point} className="flex items-center justify-center gap-2 bg-white/80 backdrop-blur-xs p-3 rounded-2xl border border-white shadow-xs">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>{point}</span>
+            </div>
+          ))}
         </div>
 
-        {/* AdSense High-Value Content Section: The Ama Philosophy */}
+        {/* The Ama Philosophy */}
         <div className="max-w-4xl mx-auto bg-card rounded-[40px] border border-white p-8 sm:p-12 shadow-xl shadow-card/20 text-left space-y-8">
           <div className="space-y-4">
-            <h2 className="text-2xl sm:text-3xl font-serif font-black text-gray-900">Why Ama Baby is the Logical Choice for Modern Families</h2>
-            <p className="text-sm sm:text-base text-gray-700 leading-relaxed">
-              In a digital world crowded with applications designed to harvest user data and promote consumerism, Ama Baby prioritizes privacy and practical resourcefulness. We believe that parenting is a fundamental human experience that shouldn't be gated by expensive subscriptions or exploited by advertising networks. Our philosophy is rooted in three core pillars: <span className="font-bold text-gray-900">Ownership, Simplicity, and Safety.</span>
+            <h2 className="text-2xl sm:text-3xl font-serif font-black text-gray-900">
+              {philMain.heading}
+            </h2>
+            <p className="text-sm sm:text-base text-gray-700 leading-relaxed whitespace-pre-line">
+              {philMain.body}
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
             <div className="space-y-3">
-              <h3 className="font-black text-primary uppercase tracking-wider text-xs">Data Ownership</h3>
-              <p className="text-xs text-gray-600 leading-relaxed">
-                Most "free" apps are actually selling your baby's digital identity. Ama is different. By using a local-first storage model, your baby's weight, feeding times, and health logs stay on your device unless you explicitly choose to sync them. This helps keep your family's daily notes right where they belong: in your hands.
-              </p>
+              <h3 className="font-black text-primary uppercase tracking-wider text-xs">{philPillar1.heading}</h3>
+              <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">{philPillar1.body}</p>
             </div>
             <div className="space-y-3">
-              <h3 className="font-black text-primary uppercase tracking-wider text-xs">Local Resourcefulness</h3>
-              <p className="text-xs text-gray-600 leading-relaxed">
-                We celebrate the wisdom of local communities. Our guides focus on using available resources, like roasted grains for Tom Brown cereal or traditional cloth for safe swaddling, rather than pushing imported products. This makes high-quality baby care accessible to everyone, regardless of their budget.
-              </p>
+              <h3 className="font-black text-primary uppercase tracking-wider text-xs">{philPillar2.heading}</h3>
+              <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">{philPillar2.body}</p>
             </div>
           </div>
 
           <div className="p-6 bg-white/80 rounded-[28px] border border-white shadow-xs">
-            <p className="text-xs text-gray-600 italic leading-relaxed">
-              "Ama was built because every mother deserves a smart companion that understands her reality. Whether you have the latest smartphone or a shared family device, Ama is here to ensure your baby thrives through logic and love."
+            <p className="text-xs text-gray-600 italic leading-relaxed whitespace-pre-line">
+              {philQuote.body}
             </p>
           </div>
         </div>
       </section>
 
-      {/* About the App / Feature Grid (Each of the 4 cards has at least 300 words) */}
+      {/* About the App / Feature Grid */}
       <section id="about" className="px-4 sm:px-8 py-16">
         <div className="max-w-6xl mx-auto space-y-12">
           <div className="text-center space-y-4">
-            <span className="text-xs font-black uppercase text-primary tracking-widest block">
-              Core Utility Pillars
-            </span>
             <h2 className="text-2xl sm:text-4xl font-serif font-black text-gray-900">
-              Innovative Features For Real-World Parenting
+              {featuresHeader.heading}
             </h2>
             <p className="text-xs sm:text-sm text-gray-600 max-w-3xl mx-auto leading-relaxed">
-              We have structured our tracking utilities into four massive, highly comprehensive resource blocks. Each card outlines a core, logical dimension of Ama Baby, designed to support sleep-deprived mothers with actionable, offline information.
+              {featuresHeader.body}
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            
-            {/* High-Fidelity Content Card 1: Acoustic Cry Assessment & Voice Helper Services */}
-            <div className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-xl font-bold">
-                  🎙️
+            {featureCards.map((card) => (
+              <div key={card.sec.id || card.sec.heading} className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4 flex flex-col justify-between">
+                <div className="space-y-4">
+                  <div className={`w-12 h-12 rounded-2xl ${card.bgClass} flex items-center justify-center text-xl font-bold`}>
+                    {card.icon}
+                  </div>
+                  <h3 className="font-serif font-black text-lg text-gray-900">{card.sec.heading}</h3>
+                  {parseCmsParagraphs(card.sec.body).map((para) => (
+                    <p key={para.slice(0, 32)} className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                      {para}
+                    </p>
+                  ))}
                 </div>
-                <h3 className="font-serif font-black text-lg text-gray-900">Acoustic Cry Assessment & Voice logging</h3>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  Infant crying can be incredibly stressful, particularly when mothers are physically exhausted and managing daily economic survival. Ama provides a highly intuitive and logical cry assessment helper. Using the microphone on your shared phone, you can record a quick five-second sound wave of your baby crying. Our system analyzes the acoustic frequency and patterns to help you understand if your child is crying due to basic hunger, stomach gas, excessive fatigue, or a wet diaper. 
-                </p>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  We match this acoustic observation with polite, gentle, and highly practical soothing tips. You will learn how to massage your baby's tummy safely to release painful gas, or how to wrap them securely using simple local cloths. This helps to eliminate frantic guessing games, bringing instant peace of mind to sleep-deprived households.
-                </p>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  Additionally, our innovative voice helper lets you log care events hands-free. Simply speak to your device to record breastfeeding start times, formula ounces, or diaper updates without needing to touch the screen. This is an incredible, logical life-saver when your hands are fully occupied holding, rocking, or cleaning your baby, enabling continuous care logging with maximum physical ease and zero software complexity.
-                </p>
               </div>
-            </div>
-
-            {/* High-Fidelity Content Card 2: Resourceful Local Infant Nutrition & Weaning Recipes */}
-            <div className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center text-xl font-bold">
-                  🥗
-                </div>
-                <h3 className="font-serif font-black text-lg text-gray-900">Resourceful Nutrition & Weaning Recipes</h3>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  We believe that raising a healthy child shouldn’t require expensive imported commercial cereals. Plain cornstarch pap is cheap but lacks the vital proteins and minerals required for strong muscles and healthy brain development. Ama provides extensive, resource-focused feeding guides designed for mothers on tight budgets who need to stop breastfeeding but feel trapped by the high cost of store-bought foods. 
-                </p>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  Our recipe repository shows you how to roast, peel, and mill yellow corn, sorghum, millet, and soybeans to create a balanced, high-protein weaning cereal blend known as Tom Brown. Since this blend is roasted dry, it requires absolutely no refrigeration to stay fresh for weeks. We encourage mothers to explore their local natural surroundings and utilize cheap, mineral-rich ingredients like wild pumpkin leaves, Moringa extracts, or a drop of red palm oil to enrich local weaning bowls.
-                </p>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  At the same time, we help you cautiously track food exposures and manage infant allergy rashes and dairy intolerances. Mothers can record what local ingredients are introduced alongside subsequent physical reactions. By identifying these dietary patterns logically over a few days, families can isolate sensitive triggers, replacing problematic crops with safe, highly nutritious local alternatives without requiring expensive clinic evaluations.
-                </p>
-              </div>
-            </div>
-
-            {/* High-Fidelity Content Card 3: Immunization Calendars & Medication Time Logs */}
-            <div className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center text-xl font-bold">
-                  💊
-                </div>
-                <h3 className="font-serif font-black text-lg text-gray-900">Immunization Calendars & Offline Alarms</h3>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  Managing a rural or suburban household is a mentally taxing process where clinic cards easily get misplaced and doctor instructions are forgotten. Ama supports your family by placing structured immunization checklists and medication time logs directly in your hands. We provide vaccine timelines aligned with standard public health schedules, helping you keep track of visits from birth up to twelve months.
-                </p>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  Mothers can set custom, gentle offline alarms that do not consume mobile data or require active cellular networks. These reminders help you remember clinic visits on time. When recording routine vitamins or doctor-prescribed medicine, our medication &amp; vitamin time log helps parents record when an item was given and set reminders based on their doctor's or product label instructions.
-                </p>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  This clear logging utility helps sleep-deprived parents remember when the last item was logged so caregivers stay coordinated. Ama also provides a dedicated offline diary to write down the exact healthcare advice and recommendations received from community midwives, creating an organized personal health history right inside your mobile browser.
-                </p>
-              </div>
-            </div>
-
-            {/* High-Fidelity Content Card 4: Private Device-Only Sandboxing & Sibling Profiles */}
-            <div className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center text-xl font-bold">
-                  🔒
-                </div>
-                <h3 className="font-serif font-black text-lg text-gray-900">Private Local-First Storage</h3>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  Your family's privacy and data ownership are a top priority. Unlike commercial tracking applications that exploit your child's milestones, weight charts, and diaper logs for behavioral ad targeting, Ama is engineered around a local-first architecture. All records (including names, feeding times, growth notes, and diaper consistency notes) are saved in your browser's local storage.
-                </p>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  You do not need to register an account, sign up with an email, or connect social media profiles to start logging your baby's day. If you choose to coordinate care with your partner, relative, or nanny, our village invite feature lets you share logs across family devices. Caregiver profiles can be set with tailored permissions, protecting your private diary entries and settings.
-                </p>
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                  We also provide direct data portability tools, allowing mothers to export their tracking journals as structured files or print them as clean, simple progress reports. These summaries can be shown to local nurses during routine infant health checks. Our settings screen features a clear-data button, allowing you to clear saved local browser storage at any time.
-                </p>
-              </div>
-            </div>
-
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Gamified Growth Activities Section (Each card expanded to at least 300 words) */}
-      <section id="gamified-growth" className="px-4 sm:px-8 py-16 text-left">
-        <div className="max-w-5xl mx-auto space-y-12">
+      {/* Presence Over Pressure & Search/AI Discovery Strip */}
+      <section id="presence-first" className="px-4 sm:px-8 py-16 text-left">
+        <div className="max-w-6xl mx-auto space-y-12">
           <div className="text-center space-y-4">
-            <span className="text-xs font-black uppercase text-sky-600 tracking-widest block">
-              Play, Learn & Grow Together
-            </span>
             <h2 className="text-2xl sm:text-4xl font-serif font-black text-gray-900">
-              Parenting Quests & Community Play Ideas
+              {presenceHeader.heading}
             </h2>
             <p className="text-xs sm:text-sm text-gray-600 max-w-3xl mx-auto leading-relaxed">
-              Helping your baby learn shouldn't require expensive developmental toys or commercial activity gyms. We show you how to leverage things you already have in your environment to build a beautiful daily routine of talking, playing, and laughing with your child.
+              {presenceHeader.body}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            
-            {/* Gamified Card 1: Daily Parenting Quests (300+ Words) */}
-            <div className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center text-xl font-bold">
-                  🎯
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {presenceCards.map((card) => (
+              <article key={card.sec.id || card.sec.heading} className="bg-white p-7 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+                <div className={`w-11 h-11 rounded-xl ${card.bgClass} flex items-center justify-center text-xl font-bold`}>
+                  {card.icon}
                 </div>
-                <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-700 text-[10px] font-black uppercase tracking-wider">
-                  +30 XP Points
-                </span>
-              </div>
-              <h3 className="font-serif font-black text-lg text-gray-900">Daily Parenting Quests</h3>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                Ama turns daily developmental stimulation into a simple, logical activity for parents. We provide three easy play quests every single day, specifically curated for your baby's age group. These activities do not require any fancy plastic toys, premium playkits, or paid nursery setups. Instead, they encourage you to explore your environment and use ordinary, safe household resources (such as clean wooden spoons, soft cloth scraps, clean water cups, and plastic bowls) to stimulate your child's senses.
-              </p>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                These five-minute brain games are engineered to build muscle strength, encourage early communication, and train visual coordination. For instance, during morning tummy time, placing a safe, unbreakable mirror or a bowl of cool water just out of baby's reach motivates them to lift their chest, building essential back and neck strength. Copying your baby's coos and babbles during diaper changes acts as a vocal echo game, training their developing brain to process conversational turn-taking and build language skills. 
-              </p>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                As you play these simple games with your child, you can tap the quest complete button inside your tracker. This adds points to your parenting journal, helping you form a consistent, loving habit of interactive play. By showing you how to turn daily household items into practical developmental tools, Ama makes nurturing early intelligence completely accessible, fun, and affordable.
-              </p>
-            </div>
+                <h3 className="font-serif font-black text-lg text-gray-900">{card.sec.heading}</h3>
+                <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line">
+                  {card.sec.body}
+                </p>
+              </article>
+            ))}
 
-            {/* Gamified Card 2: Baby Milestone Stars (300+ Words) */}
-            <div className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl font-bold">
-                  ⭐
-                </div>
-                <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase tracking-wider">
-                  Milestone Stars
-                </span>
+            <article className="bg-white p-7 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center text-xl font-bold">
+                🏘️
               </div>
-              <h3 className="font-serif font-black text-lg text-gray-900">Baby Milestone Stars</h3>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                Tracking developmental milestones is a logical way to observe your child's progress, but many parenting apps turn this into a stressful source of anxiety, comparing your child to rigid standards or prompting you to consult expensive paid specialists. Ama approaches baby progress with maximum caution, courtesy, and reassurance. We break down developmental indicators into clear, gentle monthly checksheets that show you exactly what to expect at two months, six months, and twelve months of age.
+              <h3 className="font-serif font-black text-lg text-gray-900">{presence4.heading}</h3>
+              <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line">
+                {presence4.body}
               </p>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                We focus on simple, observable actions that require zero complex testing. At two months, you can easily check if your baby smiles back when you speak to them, coos when you hold them, and attempts to look at your face. By six months, you can track if they recognize familiar faces, laugh during peek-a-boo, roll over, and sit up with light support. At twelve months, you can record milestones like pulling up to stand, waving goodbye, calling you Mama or Dada, and grabbing small pieces of roasted food with their fingers.
-              </p>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                When you observe these sweet moments, you can tap to record them in your local browser storage, earning digital milestone stars. We make it easy to review this progress over time, so you can share a clear record of your baby’s milestones with your community health nurse or family physician during routine visits. Ama helps you celebrate your baby's growth with greater peace of mind.
-              </p>
-            </div>
-
-            {/* Gamified Card 3: Storytime Reader Log (300+ Words) */}
-            <div className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center text-xl font-bold">
-                  📚
-                </div>
-                <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-700 text-[10px] font-black uppercase tracking-wider">
-                  Language Booster
-                </span>
+              <div className="pt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('blog-article', { slug: 'offline-shared-phone-baby-log-granny-mode' })}
+                  className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold border-none cursor-pointer hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-teal-400" />
+                  <span>{presence4Btns.heading || 'Read Granny Mode Story'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('blog')}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold border border-slate-200 cursor-pointer hover:bg-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-primary" />
+                  <span>{presence4Btns.body || 'Read Blog'}</span>
+                </button>
               </div>
-              <h3 className="font-serif font-black text-lg text-gray-900">Storytime Reader Log</h3>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                Reading to your infant is the single most effective way to build their early vocabulary, train their attention, and create strong bonding within the family. Many parents believe they need to purchase expensive, imported illustrated storybooks or nursery rhyme packages to stimulate their baby's mind. Ama encourages resourcefulness and creativity. You do not need a massive library to start reading to your child; you can read simple public pamphlets, local story sheets, or even describe the objects in your natural environment.
-              </p>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                Our storytime reader log helps you record each session with a simple, friendly tap. You can write down the simple stories you read, specify how many minutes you spent reading, and note down your baby’s reactions. Did they stare with curiosity, laugh at the funny voices, or gently drift off to sleep? Documenting these moments helps sleep-deprived mothers build a logical, consistent daily reading habit that accelerates language development.
-              </p>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                As you build your reading log, our platform rewards your efforts with language booster badges. Whether you read for five minutes while carrying your baby or tell a traditional story before bedtime, every single spoken word acts as a brain-building catalyst, growing your baby's mind and building a beautiful record of their very first language milestones completely free of cost.
-              </p>
-            </div>
-
-            {/* Gamified Card 4: Daily Streak Habit Flame (300+ Words) */}
-            <div className="bg-white/90 backdrop-blur-xs p-8 rounded-[36px] border border-white shadow-xl shadow-card/10 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center text-xl font-bold">
-                  🔥
-                </div>
-                <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-700 text-[10px] font-black uppercase tracking-wider">
-                  Habit Builder
-                </span>
-              </div>
-              <h3 className="font-serif font-black text-lg text-gray-900">Daily Streak Habit Flame</h3>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                When you are raising an infant under demanding economic conditions, maintaining a structured schedule is key for reducing stress and ensuring the baby's health markers are checked consistently. However, exhaustion can easily cause parents to forget daily checks. Ama solves this by building consistency into your routine with our intuitive, helpful, and logical daily streak habit flame.
-              </p>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                By logging at least one event every single day, whether it's starting a quick nursing timer, writing down a diaper change, checking off a daily play quest, or adding a weight number, you keep your habit flame active on your dashboard. This visual habit flame acts as a gentle, non-stressful prompt that encourages mothers to stay engaged with their infant's daily care patterns. 
-              </p>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                Keeping your daily streak active rewards you with free quest rerolls and reveals special custom milestones in your progress center. Over time, this consistent logging helps sleep-deprived mothers spot positive patterns in their baby's routines, such as more predictable sleeping windows. This visual feedback supports parenting confidence, helping you manage daily routines with greater peace of mind.
-              </p>
-            </div>
-
+            </article>
           </div>
+
+          {/* Engaging Parenting Articles & Stories Strip */}
+          <article className="bg-slate-900 text-white rounded-2xl p-7 sm:p-9 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h3 className="font-serif font-bold text-xl sm:text-2xl text-white">
+                  {blogStripHeader.heading}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-300">
+                  {blogStripHeader.body}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('blog')}
+                className="px-4 py-2.5 rounded-xl bg-primary text-white text-xs font-bold border-none cursor-pointer hover:bg-primary/90 shrink-0 inline-flex items-center gap-1.5"
+              >
+                <span>{blogStripHeader.tag || 'Explore All Articles'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-left">
+              {blogTeasers.map((teaser) => (
+                <button
+                  key={teaser.sec.id || teaser.fallbackSlug}
+                  type="button"
+                  onClick={() => onNavigate('blog-article', { slug: teaser.sec.body?.trim() || teaser.fallbackSlug })}
+                  className="p-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-left cursor-pointer transition-colors space-y-1"
+                >
+                  <span className="text-[11px] font-bold text-teal-300 block">{teaser.sec.tag}</span>
+                  <span className="text-sm font-bold text-white block leading-snug">
+                    {teaser.sec.heading}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </article>
         </div>
       </section>
 
-      {/* Comprehensive Footer */}
-      
+      {(resolved.extraSections.length > 0 || resolved.footerNotice) && (
+        <section className="max-w-6xl mx-auto px-4 sm:px-8 pb-10 space-y-4 text-left">
+          {resolved.extraSections.map((sec) => (
+            <div key={`${sec.heading}-${sec.body.slice(0, 24)}`} className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs space-y-2">
+              {sec.tag && <span className="text-[10px] font-black uppercase tracking-wider text-primary block">{sec.tag}</span>}
+              <h3 className="font-serif font-black text-lg text-gray-900">{sec.heading}</h3>
+              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed whitespace-pre-line">{sec.body}</p>
+            </div>
+          ))}
+          {resolved.footerNotice && (
+            <div className="rounded-2xl bg-slate-100 border border-slate-200 px-5 py-3 text-xs text-slate-600 font-medium text-center">
+              {resolved.footerNotice}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Universal Footer */}
       <UniversalFooter onNavigate={onNavigate} activeScreen="landing" />
     </div>

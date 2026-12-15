@@ -1,30 +1,19 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
   Utensils, 
   ShoppingCart, 
   Calendar, 
-  Globe, 
-  CheckCircle2, 
-  DollarSign, 
   Loader2, 
-  ChevronRight, 
-  ChevronDown, 
-  RefreshCw, 
   Copy, 
   Check, 
   AlertCircle, 
   Zap, 
-  Info,
-  Layers,
-  Heart,
-  Crown,
-  Lock,
   MapPin
 } from 'lucide-react';
 import { LocalMarketMap } from './LocalMarketMap';
 
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
+import { apiFetch } from '../utils/apiClient';
 
 interface AiMealPlannerProps {
   babyAge: string;
@@ -41,23 +30,28 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
   babyAge,
   babyName,
   allergenMatrix = [],
-  isPremium = false,
-  onOpenSubscriptionModal,
   onApplyToWeeklyPlan,
-  onSyncGroceries,
   onClose
 }) => {
   const [selectedRegion, setSelectedRegion] = useState<GlobalLocation>(() => {
-    const saved = localStorage.getItem('ama_global_location');
-    return saved ? JSON.parse(saved) : POPULAR_GLOBAL_LOCATIONS[0];
+    try {
+      const saved = localStorage.getItem('ama_global_location');
+      return saved ? JSON.parse(saved) : POPULAR_GLOBAL_LOCATIONS[0];
+    } catch {
+      return POPULAR_GLOBAL_LOCATIONS[0];
+    }
   });
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
   const [targetAge, setTargetAge] = useState(babyAge || '6 Months');
   const [dietaryPreference, setDietaryPreference] = useState<'all' | 'vegetarian' | 'dairy_free' | 'egg_free'>('all');
   const [isGenerating, setIsGenerating] = useState(false);
   const [planData, setPlanData] = useState<any>(() => {
-    const saved = localStorage.getItem('ama_ai_weekly_meal_plan');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('ama_ai_weekly_meal_plan');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
   const [activeDayIndex, setActiveDayIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<'meals' | 'groceries' | 'markets' | 'nutrition'>('meals');
@@ -65,15 +59,61 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
   const [copySuccess, setCopySuccess] = useState(false);
   const [applySuccess, setApplySuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [safetyFilterNotice, setSafetyFilterNotice] = useState('');
 
-  const clearedAllergens = allergenMatrix.filter(a => a.status === 'Cleared' || a.status === '3-Day Log Complete').map(a => a.name);
-  const suspectedAllergens = allergenMatrix.filter(a => a.status === 'Suspected Reaction').map(a => a.name);
+  const suspectedAllergens = allergenMatrix
+    .filter((a) => {
+      const status = String(a?.status || '').toLowerCase();
+      return (
+        status.includes('suspect') ||
+        status.includes('avoid') ||
+        status.includes('allerg') ||
+        status.includes('reaction')
+      );
+    })
+    .map((a) => String(a?.name || '').trim())
+    .filter(Boolean);
+
+  const buildExclusionTerms = (): string[] => {
+    const terms = new Set<string>();
+    const addExpanded = (raw: string) => {
+      const cleaned = raw.toLowerCase().trim();
+      if (!cleaned) return;
+      terms.add(cleaned);
+      cleaned.split(/[\s/,()-]+/).forEach((part) => {
+        if (part.length >= 3) terms.add(part);
+      });
+    };
+    suspectedAllergens.forEach(addExpanded);
+    if (dietaryPreference === 'dairy_free') {
+      ['milk', 'dairy', 'yogurt', 'yoghurt', 'cheese', 'butter', 'ghee', 'cream', 'whey', 'casein'].forEach((t) =>
+        terms.add(t)
+      );
+    } else if (dietaryPreference === 'egg_free') {
+      ['egg', 'eggs', 'omelette', 'omelet', 'yolk', 'mayonnaise'].forEach((t) => terms.add(t));
+    } else if (dietaryPreference === 'vegetarian') {
+      ['beef', 'chicken', 'turkey', 'pork', 'lamb', 'goat', 'liver', 'meat', 'fish', 'salmon', 'tilapia', 'mackerel', 'crayfish', 'shrimp', 'prawn'].forEach((t) =>
+        terms.add(t)
+      );
+    }
+    return Array.from(terms);
+  };
+
+  const findMatchedExclusions = (text: string, terms: string[]): string[] => {
+    if (!text || terms.length === 0) return [];
+    const lower = text.toLowerCase();
+    return terms.filter((term) => {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`\\b${escaped}s?\\b`, 'i').test(lower);
+    });
+  };
 
   const handleGeneratePlan = async () => {
     setIsGenerating(true);
     setErrorMsg('');
+    setSafetyFilterNotice('');
     try {
-      const response = await fetch("/api/ai/meal-planner", {
+      const response = await apiFetch("/api/ai/meal-planner", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -123,6 +163,53 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
         }));
       }
 
+      const exclusionTerms = buildExclusionTerms();
+      let filteredItemsCount = 0;
+
+      const sanitizeMealSlot = (slot: any) => {
+        if (!slot) return null;
+        const combined = `${slot.title || slot.name || ''} ${slot.description || slot.notes || ''}`;
+        const matches = findMatchedExclusions(combined, exclusionTerms);
+        if (matches.length === 0) return slot;
+        filteredItemsCount += 1;
+        const uniqueMatches = Array.from(new Set(matches)).slice(0, 3).join(', ');
+        return {
+          ...slot,
+          title: 'Safe Substitute Needed (Filtered)',
+          description: `Automatically removed a suggestion mentioning excluded ingredient(s): ${uniqueMatches}. Swap with a tolerated local staple from your baby's allergy tracker.`,
+          keyNutrient: slot.keyNutrient || 'Check Safe Alternatives',
+          allergenFiltered: true,
+        };
+      };
+
+      const safeDays = normalizedDays.map((day: any) => ({
+        ...day,
+        breakfast: sanitizeMealSlot(day.breakfast),
+        lunch: sanitizeMealSlot(day.lunch),
+        dinner: sanitizeMealSlot(day.dinner),
+        snack: sanitizeMealSlot(day.snack),
+      }));
+
+      const safeGroceries = (normalizedGroceries || [])
+        .map((aisle: any) => ({
+          ...aisle,
+          items: (aisle.items || []).filter((item: any) => {
+            const matches = findMatchedExclusions(String(item?.name || ''), exclusionTerms);
+            if (matches.length > 0) {
+              filteredItemsCount += 1;
+              return false;
+            }
+            return true;
+          }),
+        }))
+        .filter((aisle: any) => aisle.items.length > 0);
+
+      if (filteredItemsCount > 0) {
+        setSafetyFilterNotice(
+          `Safety check filtered ${filteredItemsCount} meal/grocery item(s) matching your baby's avoided allergens or dietary preference. Always verify ingredients before serving.`
+        );
+      }
+
       const normalizedParsed = {
         summary: rawData.summary || `7-Day solid food plan for ${babyName || 'Baby'} in ${selectedRegion.name}.`,
         nutritionalGapsFilled: rawData.nutritionalGapsFilled || [
@@ -130,14 +217,18 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
           "Brain Fats: Localized healthy fats for motor and cognitive development.",
           "Digestive Comfort: Gentle fibers for easy transition to solids."
         ],
-        days: normalizedDays,
-        groceryAisles: normalizedGroceries || [],
+        days: safeDays,
+        groceryAisles: safeGroceries,
         totalEstBudget: rawData.totalEstBudget || rawData.estimatedWeeklyCost || "Market Rate",
         currencySymbol: rawData.currencySymbol || selectedRegion.currency
       };
 
       setPlanData(normalizedParsed);
-      localStorage.setItem('ama_ai_weekly_meal_plan', JSON.stringify(normalizedParsed));
+      try {
+        localStorage.setItem('ama_ai_weekly_meal_plan', JSON.stringify(normalizedParsed));
+      } catch {
+        // Ignore storage quota errors
+      }
       setCheckedGroceries([]);
     } catch (err: any) {
       console.error("AI Meal Planning Error:", err);
@@ -224,6 +315,7 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
         <div className="flex items-center gap-2">
           {onClose && (
             <button
+              type="button"
               onClick={onClose}
               className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center border-none cursor-pointer self-end sm:self-auto"
             >
@@ -233,15 +325,22 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
         </div>
       </div>
 
+      {safetyFilterNotice && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <span>{safetyFilterNotice}</span>
+        </div>
+      )}
+
       {/* Generator Controls Bar */}
       <div className="bg-slate-50 border border-slate-100 rounded-3xl p-4 sm:p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {/* Region / Currency Global Picker */}
           <div>
-            <label className="text-[9px] font-black uppercase tracking-widest text-gray-500 block mb-1.5 flex items-center gap-1.5">
+            <p className="text-[9px] font-black uppercase tracking-widest text-gray-500 block mb-1.5 flex items-center gap-1.5">
               <span>🗺️</span>
-              <span>Global Location & Realities</span>
-            </label>
+              <span>Global Location &amp; Realities</span>
+            </p>
             <button
               type="button"
               onClick={() => setIsLocationPickerOpen(true)}
@@ -343,8 +442,8 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
 
             {planData.nutritionalGapsFilled && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-primary/10">
-                {planData.nutritionalGapsFilled.map((gap: string, idx: number) => (
-                  <div key={idx} className="bg-white/80 p-2.5 rounded-xl border border-primary/10 text-[11px] font-medium text-gray-700">
+                {planData.nutritionalGapsFilled.map((gap: string) => (
+                  <div key={gap} className="bg-white/80 p-2.5 rounded-xl border border-primary/10 text-[11px] font-medium text-gray-700">
                     {gap}
                   </div>
                 ))}
@@ -355,6 +454,7 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
           {/* Tab Selector: Meals Schedule / Grocery Shopping List / Local Markets & Map */}
           <div className="flex bg-gray-100 p-1 rounded-2xl gap-1">
             <button
+              type="button"
               onClick={() => setActiveTab('meals')}
               className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all border-none cursor-pointer flex items-center justify-center gap-1.5 ${
                 activeTab === 'meals' ? 'bg-white text-primary shadow-xs font-black' : 'text-gray-500 hover:text-gray-800'
@@ -364,6 +464,7 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
               <span>7-Day Meals</span>
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab('groceries')}
               className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all border-none cursor-pointer flex items-center justify-center gap-1.5 ${
                 activeTab === 'groceries' ? 'bg-white text-primary shadow-xs font-black' : 'text-gray-500 hover:text-gray-800'
@@ -373,6 +474,7 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
               <span>Grocery List</span>
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab('markets')}
               className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all border-none cursor-pointer flex items-center justify-center gap-1.5 ${
                 activeTab === 'markets' ? 'bg-sky-600 text-white shadow-xs font-black' : 'text-gray-500 hover:text-gray-800'
@@ -395,7 +497,8 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
               <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                 {planData.days?.map((d: any, idx: number) => (
                   <button
-                    key={idx}
+                    key={d.dayName || `day-${idx}`}
+                    type="button"
                     onClick={() => setActiveDayIndex(idx)}
                     className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider shrink-0 transition-all border-none cursor-pointer ${
                       activeDayIndex === idx
@@ -533,7 +636,7 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
 
               <div className="space-y-3">
                 {planData.groceryAisles?.map((aisle: any, idx: number) => (
-                  <div key={idx} className="bg-white border border-gray-100 rounded-3xl p-4 sm:p-5 shadow-xs space-y-3">
+                  <div key={aisle.category || `aisle-${idx}`} className="bg-white border border-gray-100 rounded-3xl p-4 sm:p-5 shadow-xs space-y-3">
                     <h4 className="text-xs font-black uppercase tracking-wider text-gray-700 flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-primary" />
                       <span>{aisle.category}</span>
@@ -542,10 +645,11 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
                     <div className="space-y-2">
                       {aisle.items?.map((item: any, itemIdx: number) => {
                         const isChecked = checkedGroceries.includes(item.name);
+                        const inputId = `grocery-${aisle.category}-${itemIdx}`.replaceAll(/\s+/g, '-').toLowerCase();
                         return (
-                          <div
-                            key={itemIdx}
-                            onClick={() => toggleGroceryItem(item.name)}
+                          <label
+                            key={`${aisle.category}-${item.name}-${itemIdx}`}
+                            htmlFor={inputId}
                             className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
                               isChecked
                                 ? 'bg-primary/5 border-primary/20 line-through text-gray-400'
@@ -554,9 +658,10 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
                           >
                             <div className="flex items-center gap-3">
                               <input
+                                id={inputId}
                                 type="checkbox"
                                 checked={isChecked}
-                                onChange={() => {}}
+                                onChange={() => toggleGroceryItem(item.name)}
                                 className="w-4 h-4 rounded text-primary accent-primary cursor-pointer"
                               />
                               <div>
@@ -567,7 +672,7 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
                             <span className="text-xs font-black text-primary">
                               ~{item.currency}{item.estCost}
                             </span>
-                          </div>
+                          </label>
                         );
                       })}
                     </div>
@@ -577,10 +682,6 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
             </div>
           )}
 
-          {/* AI Accuracy Disclaimer */}
-          <div className="p-3.5 rounded-2xl bg-primary/5 border border-primary/15 text-[10px] text-gray-600 leading-relaxed">
-            ℹ️ <strong>AI Accuracy Disclaimer:</strong> Nutritional suggestions, menus, and shopping estimates are generated using AI for educational and planning support. Always introduce new foods one at a time, check textures for choking safety, and consult a qualified healthcare provider or dietitian regarding specific dietary needs and allergies.
-          </div>
         </div>
       )}
       {/* Global Location Picker Modal */}

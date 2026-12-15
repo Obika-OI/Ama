@@ -4,17 +4,17 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   auth,
   googleProvider,
-  EmailAuthProvider,
   signInWithPopup,
-  linkWithPopup,
-  linkWithCredential,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
   sendEmailVerification,
   updateProfile,
+  firebaseProjectId,
   FirebaseUser
 } from '../firebase';
+import { authenticateSuperAdminWithFirebase, fetchSuperAdminStatus } from '../utils/cms';
+import { setInMemoryAdminToken } from '../utils/apiClient';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -22,6 +22,7 @@ interface AuthModalProps {
   currentUser: FirebaseUser | null;
   defaultParentName?: string;
   onAuthSuccess?: (user: FirebaseUser, message: string) => void;
+  onAdminTokenIssued?: (token: string) => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -29,10 +30,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   currentUser,
   defaultParentName = '',
-  onAuthSuccess
+  onAuthSuccess,
+  onAdminTokenIssued
 }) => {
-  const isAnonymous = !currentUser || currentUser.isAnonymous;
-  const [mode, setMode] = useState<'signup' | 'signin' | 'reset'>(isAnonymous ? 'signup' : 'signin');
+  const [mode, setMode] = useState<'signup' | 'signin' | 'reset'>('signup');
   const [displayName, setDisplayName] = useState(defaultParentName || currentUser?.displayName || '');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,14 +41,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [pendingGoogleFallback, setPendingGoogleFallback] = useState(false);
 
   if (!isOpen) return null;
 
   const formatAuthError = (err: any): string => {
     const code = err?.code || '';
     if (code === 'auth/email-already-in-use' || code === 'auth/credential-already-in-use') {
-      return 'An account with this email already exists. Switch to "Sign In" to access your existing backup.';
+      return 'An account with this email already exists. Switch to "Sign In" to access your existing account.';
     }
     if (code === 'auth/invalid-email') {
       return 'Please enter a valid email address.';
@@ -59,7 +59,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return 'Invalid email or password. Please double-check your details or reset your password.';
     }
     if (code === 'auth/operation-not-allowed') {
-      return 'Email/Password sign-in is not enabled yet in Firebase Console. Enable it under Authentication -> Sign-in method -> Email/Password, or use Google Sign-In.';
+      return `Email/Password sign-in is disabled on Firebase project "${firebaseProjectId}". Enable and save Email/Password under Authentication -> Sign-in method for "${firebaseProjectId}", or use Google Sign-In.`;
     }
     if (code === 'auth/unauthorized-domain') {
       return 'This domain is not authorized in Firebase Console. Add it under Authentication -> Settings -> Authorized domains.';
@@ -70,33 +70,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     return err?.message || 'Authentication failed. Please try again.';
   };
 
-  const handleGoogleAuth = async (forceSignIn = false) => {
+  const handleGoogleAuth = async () => {
     setErrorMsg('');
     setSuccessMsg('');
-    setPendingGoogleFallback(false);
     setIsLoading(true);
     try {
-      let result;
-      if (!forceSignIn && auth.currentUser && auth.currentUser.isAnonymous) {
-        result = await linkWithPopup(auth.currentUser, googleProvider);
-      } else {
-        result = await signInWithPopup(auth, googleProvider);
-      }
+      const result = await signInWithPopup(auth, googleProvider);
       const user = result.user;
-      setSuccessMsg('Signed in with Google! Your baby care records are now securely linked to your personal account.');
-      if (onAuthSuccess) {
-        onAuthSuccess(user, 'Google account connected and cloud sync enabled.');
+      let isAdminUser = false;
+      try {
+        const idToken = await user.getIdToken(true);
+        const adminStatus = await fetchSuperAdminStatus(idToken);
+        isAdminUser = adminStatus.isSuperAdmin;
+      } catch {
+        isAdminUser = false;
+      }
+
+      if (isAdminUser) {
+        localStorage.setItem('ama_onboarded', 'true');
+        setSuccessMsg('Signed in with Google as Super Admin! Live editing & Firestore access active.');
+        if (onAuthSuccess) {
+          onAuthSuccess(user, 'Signed in with Google as Super Admin.');
+        }
+      } else {
+        setSuccessMsg('Signed in with Google! Your baby care records are now securely synced.');
+        if (onAuthSuccess) {
+          onAuthSuccess(user, 'Google account signed in and cloud sync enabled.');
+        }
       }
       setTimeout(() => {
         onClose();
       }, 900);
     } catch (err: any) {
-      if (err?.code === 'auth/credential-already-in-use') {
-        setPendingGoogleFallback(true);
-        setErrorMsg('This Google account already has a saved Ama Baby backup. Click "Sign In to Existing Google Backup" below to load it.');
-      } else {
-        setErrorMsg(formatAuthError(err));
-      }
+      setErrorMsg(formatAuthError(err));
     } finally {
       setIsLoading(false);
     }
@@ -138,34 +144,75 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setIsLoading(true);
     try {
+      if (mode === 'signin') {
+        try {
+          const res = await fetch('/api/auth/super-admin-verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: trimmedEmail, password }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.matched && data?.token) {
+              setInMemoryAdminToken(data.token);
+              if (onAdminTokenIssued) onAdminTokenIssued(data.token);
+              localStorage.setItem('ama_onboarded', 'true');
+              const fbSync = await authenticateSuperAdminWithFirebase(trimmedEmail, password, data.user);
+              const resolvedUser = fbSync.firebaseUser || data.user;
+              setSuccessMsg(
+                fbSync.verificationSent
+                  ? 'Welcome back, Super Admin! Check your email to verify Firebase access, or use Google Sign-In.'
+                  : 'Welcome back, Super Admin! Full admin studio access unlocked.'
+              );
+              if (onAuthSuccess) {
+                onAuthSuccess(resolvedUser, 'Signed in as Super Admin.');
+              }
+              setTimeout(() => {
+                onClose();
+              }, 800);
+              return;
+            }
+          }
+        } catch {
+          // Proceed with standard Firebase Auth
+        }
+      }
+
       let user: FirebaseUser;
       if (mode === 'signup') {
-        if (auth.currentUser && auth.currentUser.isAnonymous) {
-          const credential = EmailAuthProvider.credential(trimmedEmail, password);
-          const result = await linkWithCredential(auth.currentUser, credential);
-          user = result.user;
-        } else {
-          const result = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
-          user = result.user;
-        }
+        const result = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+        user = result.user;
         if (displayName.trim()) {
           try {
             await updateProfile(user, { displayName: displayName.trim() });
-          } catch {}
+          } catch (err) {
+            console.warn('Profile display name update warning:', err);
+          }
         }
         try {
           await sendEmailVerification(user);
-        } catch {}
-        setSuccessMsg('Personal account created! A verification email has been sent, and your data is now synced.');
+        } catch (err) {
+          console.warn('Verification email warning:', err);
+        }
+        setSuccessMsg('Account created! A verification email has been sent, and your data is now synced.');
         if (onAuthSuccess) {
-          onAuthSuccess(user, 'Personal email account created and linked.');
+          onAuthSuccess(user, 'Account created and cloud sync enabled.');
         }
       } else {
         const result = await signInWithEmailAndPassword(auth, trimmedEmail, password);
         user = result.user;
-        setSuccessMsg('Welcome back! Your cloud care journal is syncing.');
-        if (onAuthSuccess) {
-          onAuthSuccess(user, 'Signed in with email and password.');
+        const adminStatus = await fetchSuperAdminStatus(await user.getIdToken(true)).catch(() => null);
+        if (adminStatus?.isSuperAdmin) {
+          localStorage.setItem('ama_onboarded', 'true');
+          setSuccessMsg('Welcome back, Super Admin! Full admin studio access unlocked.');
+          if (onAuthSuccess) {
+            onAuthSuccess(user, 'Signed in as Super Admin.');
+          }
+        } else {
+          setSuccessMsg('Welcome back! Your cloud care journal is syncing.');
+          if (onAuthSuccess) {
+            onAuthSuccess(user, 'Signed in with email and password.');
+          }
         }
       }
       setTimeout(() => {
@@ -204,21 +251,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="mb-5 pr-8">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 text-primary text-[10px] font-black uppercase tracking-widest mb-2.5">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isAnonymous ? 'Upgrade Guest Session' : 'Personal Account'}</span>
+              <span>Ama Baby Account</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-serif font-black text-gray-900">
-              {mode === 'signup'
-                ? isAnonymous
-                  ? 'Personalize Your Account'
-                  : 'Create Personal Account'
-                : mode === 'signin'
-                ? 'Sign In to Ama Baby'
-                : 'Reset Your Password'}
+              {({
+                signup: 'Create Account',
+                signin: 'Sign In to Ama Baby',
+                reset: 'Reset Your Password',
+              })[mode]}
             </h2>
             <p className="text-xs text-gray-600 mt-1 leading-relaxed">
-              {isAnonymous
-                ? 'You are currently using a temporary device session. Link an email/password or Google account to keep your baby logs safe across devices, join Community, and sync Village Mode.'
-                : 'Sign in with Email/Password or Google to access your encrypted cloud backup and community profile.'}
+              Sign in with Google or Email &amp; Password to sync care records across devices.
             </p>
           </div>
 
@@ -228,7 +271,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <button
                 type="button"
                 disabled={isLoading}
-                onClick={() => handleGoogleAuth(false)}
+                onClick={handleGoogleAuth}
                 className="w-full py-3 px-4 rounded-2xl border-2 border-gray-200 bg-white hover:bg-gray-50 text-gray-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60 shadow-xs"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24">
@@ -237,19 +280,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
                   <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
                 </svg>
-                <span>{isAnonymous ? 'Link & Continue with Google' : 'Continue with Google'}</span>
+                <span>Continue with Google</span>
               </button>
-
-              {pendingGoogleFallback && (
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={() => handleGoogleAuth(true)}
-                  className="w-full py-2.5 px-4 rounded-xl bg-primary text-white font-bold text-xs cursor-pointer border-none"
-                >
-                  Sign In to Existing Google Backup
-                </button>
-              )}
 
               <div className="flex items-center gap-3 pt-2">
                 <div className="flex-1 h-px bg-gray-200" />
@@ -269,7 +301,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   mode === 'signup' ? 'bg-white text-gray-900 shadow-xs' : 'bg-transparent text-gray-600'
                 }`}
               >
-                {isAnonymous ? 'Upgrade Account' : 'Create Account'}
+                Create Account
               </button>
               <button
                 type="button"
@@ -300,12 +332,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <form onSubmit={handleEmailSubmit} className="space-y-3.5">
             {mode === 'signup' && (
               <div>
-                <label className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1 pl-1">
+                <label htmlFor="auth-display-name" className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1 pl-1">
                   Your Name
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
+                    id="auth-display-name"
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
@@ -317,17 +350,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
 
             <div>
-              <label className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1 pl-1">
+              <label htmlFor="auth-email" className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1 pl-1">
                 Email Address
               </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
+                  id="auth-email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="parent@example.com"
+                  placeholder="you@example.com"
                   className="w-full pl-10 pr-4 py-3 rounded-2xl bg-gray-50 border border-gray-200 text-xs sm:text-sm font-medium text-gray-900 focus:outline-none focus:border-primary"
                 />
               </div>
@@ -335,12 +370,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             {mode !== 'reset' && (
               <div>
-                <label className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1 pl-1">
+                <label htmlFor="auth-password" className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1 pl-1">
                   Password
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
+                    id="auth-password"
                     type="password"
                     required
                     minLength={6}
@@ -355,12 +391,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             {mode === 'signup' && (
               <div>
-                <label className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1 pl-1">
+                <label htmlFor="auth-confirm-password" className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1 pl-1">
                   Confirm Password
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
+                    id="auth-confirm-password"
                     type="password"
                     required
                     minLength={6}
@@ -386,13 +423,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               ) : (
                 <>
                   <span>
-                    {mode === 'signup'
-                      ? isAnonymous
-                        ? 'Save & Personalize Account'
-                        : 'Create Account'
-                      : mode === 'signin'
-                      ? 'Sign In'
-                      : 'Send Reset Email'}
+                    {({
+                      signup: 'Create Account',
+                      signin: 'Sign In',
+                      reset: 'Send Reset Email',
+                    })[mode]}
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </>
@@ -401,7 +436,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </form>
 
           <div className="mt-4 text-center">
-            {mode === 'signin' ? (
+            {mode === 'signin' && (
               <button
                 type="button"
                 onClick={() => { setMode('reset'); setErrorMsg(''); setSuccessMsg(''); }}
@@ -409,7 +444,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               >
                 Forgot your password?
               </button>
-            ) : mode === 'reset' ? (
+            )}
+            {mode === 'reset' && (
               <button
                 type="button"
                 onClick={() => { setMode('signin'); setErrorMsg(''); setSuccessMsg(''); }}
@@ -417,7 +453,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               >
                 Back to Sign In
               </button>
-            ) : null}
+            )}
           </div>
         </motion.div>
       </motion.div>

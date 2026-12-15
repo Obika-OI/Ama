@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { 
-  Brain, Heart, ShieldCheck, AlertTriangle, PhoneCall, RefreshCw, 
-  CheckCircle2, Info, ChevronRight, ChevronLeft, Download, Share2, 
-  Sparkles, ExternalLink
+  Brain, ShieldCheck, AlertTriangle, PhoneCall, RefreshCw, Download
 } from 'lucide-react';
 
 export interface EPDSQuestion {
@@ -115,11 +113,8 @@ export const EPDS_QUESTIONS: EPDSQuestion[] = [
   }
 ];
 
-export const EPDSTool: React.FC<{ parentName?: string }> = ({ parentName = 'Mom' }) => {
+export const EPDSTool: React.FC<{ parentName?: string }> = () => {
   const [answers, setAnswers] = useState<Record<number, number>>({});
-  const [isCompleted, setIsCompleted] = useState(false);
-  const [currentStep, setCurrentStep] = useState(1);
-  const [viewMode, setViewMode] = useState<'stepper' | 'full'>('full');
 
   const handleSelectOption = (questionId: number, score: number) => {
     setAnswers(prev => ({ ...prev, [questionId]: score }));
@@ -134,8 +129,6 @@ export const EPDSTool: React.FC<{ parentName?: string }> = ({ parentName = 'Mom'
 
   const handleReset = () => {
     setAnswers({});
-    setIsCompleted(false);
-    setCurrentStep(1);
   };
 
   // Reflection summary tier
@@ -195,13 +188,15 @@ export const EPDSTool: React.FC<{ parentName?: string }> = ({ parentName = 'Mom'
         <div className="flex items-center gap-2 shrink-0">
           {isAllAnswered && (
             <button
-              onClick={() => setIsCompleted(true)}
+              type="button"
+              onClick={() => document.getElementById('epds-summary')?.scrollIntoView({ behavior: 'smooth' })}
               className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs uppercase tracking-wider cursor-pointer border-none shadow-md"
             >
               View Summary
             </button>
           )}
           <button
+            type="button"
             onClick={handleReset}
             className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 transition-colors cursor-pointer border-none"
             title="Reset Check-In"
@@ -256,14 +251,14 @@ export const EPDSTool: React.FC<{ parentName?: string }> = ({ parentName = 'Mom'
               className="px-4 py-2 bg-sky-700 text-white border border-sky-400 font-black rounded-xl text-xs uppercase tracking-wider no-underline flex items-center gap-1.5 hover:bg-sky-800 transition-colors"
             >
               <PhoneCall className="w-3.5 h-3.5" />
-              <span>PSI Warmline (1-800-944-4773)</span>
+              <span>Maternal Warmline (1-800-944-4773)</span>
             </a>
             <a 
               href="tel:111" 
               className="px-4 py-2 bg-sky-700 text-white border border-sky-400 font-black rounded-xl text-xs uppercase tracking-wider no-underline flex items-center gap-1.5 hover:bg-sky-800 transition-colors"
             >
               <PhoneCall className="w-3.5 h-3.5" />
-              <span>NHS 111 (UK) / 999 Emergency</span>
+              <span>UK Advice 111 / 999 Emergency</span>
             </a>
           </div>
         </div>
@@ -317,11 +312,11 @@ export const EPDSTool: React.FC<{ parentName?: string }> = ({ parentName = 'Mom'
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-9">
-                {q.options.map((opt, idx) => {
+                {q.options.map((opt) => {
                   const isOptSelected = selectedScore === opt.score;
                   return (
                     <button
-                      key={idx}
+                      key={`${q.id}-${opt.score}-${opt.label}`}
                       type="button"
                       onClick={() => handleSelectOption(q.id, opt.score)}
                       className={`p-3 rounded-xl text-xs text-left font-medium transition-all cursor-pointer border flex items-center justify-between gap-2 ${
@@ -348,6 +343,7 @@ export const EPDSTool: React.FC<{ parentName?: string }> = ({ parentName = 'Mom'
       {/* Results & Clinical Interpretation Card */}
       {isAllAnswered && (
         <motion.div
+          id="epds-summary"
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           className={`p-6 sm:p-8 rounded-[32px] border ${interpretation.color} space-y-4 shadow-sm`}
@@ -412,24 +408,24 @@ export const EPDSTool: React.FC<{ parentName?: string }> = ({ parentName = 'Mom'
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-3.5 bg-slate-800 rounded-2xl space-y-1">
-            <strong className="text-white block font-bold">National Maternal Mental Health Hotline (USA)</strong>
+            <strong className="text-white block font-bold">24/7 Maternal Support Line (USA)</strong>
             <span className="text-teal-400 font-mono font-bold block text-sm">Call/Text 1-833-852-6262</span>
-            <p className="text-[11px] text-slate-400">24/7, free, confidential perinatal mental health support in English and Spanish.</p>
+            <p className="text-[11px] text-slate-400">24/7, free, confidential perinatal emotional support in English and Spanish.</p>
           </div>
           <div className="p-3.5 bg-slate-800 rounded-2xl space-y-1">
-            <strong className="text-white block font-bold">Postpartum Support International (PSI)</strong>
+            <strong className="text-white block font-bold">Perinatal Peer Support Warmline</strong>
             <span className="text-teal-400 font-mono font-bold block text-sm">Call/Text 1-800-944-4773</span>
-            <p className="text-[11px] text-slate-400">Global peer support, therapist directory, and specialized perinatal groups.</p>
+            <p className="text-[11px] text-slate-400">Peer support, counselor connections, and specialized perinatal groups.</p>
           </div>
           <div className="p-3.5 bg-slate-800 rounded-2xl space-y-1">
-            <strong className="text-white block font-bold">988 Suicide & Crisis Lifeline (US & Canada)</strong>
+            <strong className="text-white block font-bold">24/7 Crisis Support Line (US &amp; Canada)</strong>
             <span className="text-teal-400 font-mono font-bold block text-sm">Dial 988</span>
             <p className="text-[11px] text-slate-400">24/7 free emotional crisis response and emergency counseling.</p>
           </div>
           <div className="p-3.5 bg-slate-800 rounded-2xl space-y-1">
-            <strong className="text-white block font-bold">United Kingdom & Europe Resources</strong>
-            <span className="text-teal-400 font-mono font-bold block text-sm">NHS 111 / Emergency 999 or 112</span>
-            <p className="text-[11px] text-slate-400">Contact your community midwife, health visitor, or NHS 111 service.</p>
+            <strong className="text-white block font-bold">United Kingdom &amp; Europe Resources</strong>
+            <span className="text-teal-400 font-mono font-bold block text-sm">Medical Advice 111 / Emergency 999 or 112</span>
+            <p className="text-[11px] text-slate-400">Contact your community midwife, local clinic, or 111 urgent advice service.</p>
           </div>
         </div>
       </div>

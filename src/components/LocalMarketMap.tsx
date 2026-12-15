@@ -4,19 +4,16 @@ import {
   MapPin, 
   ShoppingCart, 
   Search, 
-  Navigation, 
   Clock, 
   Tag, 
   PackageCheck, 
-  Info, 
   ExternalLink,
   ChevronRight,
-  Filter,
-  Globe,
-  Loader2,
-  RefreshCw
+  Loader2
 } from 'lucide-react';
 import { GlobalLocation, GlobalLocationPickerModal } from './GlobalLocationPickerModal';
+import { apiFetch } from '../utils/apiClient';
+import { loadGoogleMapsScript } from '../utils/googleMaps';
 
 export interface LocalMarketPlace {
   id: string;
@@ -42,39 +39,14 @@ interface LocalMarketMapProps {
   onClose?: () => void;
 }
 
-const loadGoogleMapsScript = (apiKey: string): Promise<void> => {
-  return new Promise((resolve, reject) => {
-    if (typeof window !== 'undefined' && (window as any).google?.maps) {
-      resolve();
-      return;
-    }
-    const existingScript = document.getElementById('google-maps-js-sdk');
-    if (existingScript) {
-      if ((window as any).google?.maps) {
-        resolve();
-      } else {
-        existingScript.addEventListener('load', () => resolve());
-        existingScript.addEventListener('error', (e) => reject(e));
-      }
-      return;
-    }
-    const script = document.createElement('script');
-    script.id = 'google-maps-js-sdk';
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places`;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = (e) => reject(e);
-    document.head.appendChild(script);
-  });
-};
 
 const MarketPlacesGoogleMap: React.FC<{
   apiKey: string;
+  locationName: string;
   center: { lat: number; lng: number };
   places: LocalMarketPlace[];
   onSelectPlace?: (place: LocalMarketPlace) => void;
-}> = ({ apiKey, center, places, onSelectPlace }) => {
+}> = ({ apiKey, locationName, center, places, onSelectPlace }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<any>(null);
   const markersRef = useRef<any[]>([]);
@@ -91,7 +63,7 @@ const MarketPlacesGoogleMap: React.FC<{
     if (!isLoaded || !containerRef.current || mapInstanceRef.current) return;
     try {
       const google = (window as any).google;
-      if (google && google.maps) {
+      if (google?.maps) {
         mapInstanceRef.current = new google.maps.Map(containerRef.current, {
           center,
           zoom: 12,
@@ -108,7 +80,9 @@ const MarketPlacesGoogleMap: React.FC<{
     if (mapInstanceRef.current && center) {
       try {
         mapInstanceRef.current.panTo(center);
-      } catch {}
+      } catch (err) {
+        console.warn('Market map pan warning:', err);
+      }
     }
   }, [center.lat, center.lng]);
 
@@ -117,13 +91,19 @@ const MarketPlacesGoogleMap: React.FC<{
     const google = (window as any).google;
 
     markersRef.current.forEach(m => {
-      try { m.setMap(null); } catch {}
+      try {
+        m.setMap(null);
+      } catch (err) {
+        console.warn('Marker cleanup warning:', err);
+      }
     });
     markersRef.current = [];
 
     places.forEach(place => {
       try {
-        const pinColor = place.category === 'market' ? '#37b1f5' : place.category === 'supermarket' ? '#60a5fa' : '#f472b6';
+        let pinColor = '#f472b6';
+        if (place.category === 'market') pinColor = '#37b1f5';
+        else if (place.category === 'supermarket') pinColor = '#60a5fa';
         const marker = new google.maps.Marker({
           position: { lat: place.lat, lng: place.lng },
           map: mapInstanceRef.current,
@@ -143,21 +123,55 @@ const MarketPlacesGoogleMap: React.FC<{
         });
 
         markersRef.current.push(marker);
-      } catch {}
+      } catch (err) {
+        console.warn('Market marker creation warning:', err);
+      }
     });
   }, [places, onSelectPlace]);
 
   if (!apiKey) {
-    const query = encodeURIComponent(`markets in ${center.lat},${center.lng}`);
+    const osmUrl = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(String(center.lat))}&mlon=${encodeURIComponent(String(center.lng))}#map=12/${encodeURIComponent(String(center.lat))}/${encodeURIComponent(String(center.lng))}`;
     return (
-      <iframe
-        title="Local Markets Map"
-        width="100%"
-        height="100%"
-        style={{ border: 0 }}
-        loading="lazy"
-        src={`https://www.google.com/maps/embed/v1/search?key=${apiKey}&q=${query}&zoom=12`}
-      />
+      <div className="w-full h-full min-h-[280px] bg-gradient-to-br from-sky-50 via-white to-pink-50 p-6 flex flex-col justify-between text-left">
+        <div className="space-y-3">
+          <div className="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+            <MapPin className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-widest text-primary">Selected Area</p>
+            <h3 className="text-lg font-serif font-black text-gray-900 mt-0.5">{locationName}</h3>
+            <p className="text-xs text-gray-600 font-medium tabular-nums mt-0.5">
+              Coordinates: {center.lat.toFixed(4)}, {center.lng.toFixed(4)}
+            </p>
+          </div>
+          <p className="text-xs text-gray-600 leading-relaxed max-w-md">
+            {places.length > 0
+              ? `${places.length} nearby outlet${places.length === 1 ? '' : 's'} loaded. Select any outlet from the list on the right to view local pricing and staple details.`
+              : 'Browse local outlets and staple guidance using the list panel or switch cities above.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t border-sky-100">
+          <a
+            href={osmUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 no-underline transition-colors"
+          >
+            <span>Open in OpenStreetMap</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`markets in ${locationName}`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-50 no-underline transition-colors"
+          >
+            <span>Search on Google Maps</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+      </div>
     );
   }
 
@@ -174,8 +188,13 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const [currentLoc, setCurrentLoc] = useState<GlobalLocation>(() => {
     if (location) return location;
-    const saved = localStorage.getItem('ama_global_location');
-    return saved ? JSON.parse(saved) : {
+    try {
+      const saved = localStorage.getItem('ama_global_location');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // Ignore malformed cached location
+    }
+    return {
       name: selectedLocationName || 'Port Harcourt, Nigeria',
       lat: 4.8156,
       lng: 7.0498,
@@ -208,7 +227,7 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
   const fetchLocationRealities = async (loc: GlobalLocation) => {
     setIsLoadingRealities(true);
     try {
-      const res = await fetch('/api/ai/location-realities', {
+      const res = await apiFetch('/api/ai/location-realities', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -272,6 +291,7 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setIsPickerOpen(true)}
             className="px-4 py-2.5 rounded-2xl bg-primary hover:bg-primary/90 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-primary/20 cursor-pointer border-none transition-all"
           >
@@ -281,6 +301,7 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
 
           {onClose && (
             <button
+              type="button"
               onClick={onClose}
               className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center border-none cursor-pointer"
             >
@@ -356,6 +377,7 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
           ].map(cat => (
             <button
               key={cat.id}
+              type="button"
               onClick={() => setActiveCategory(cat.id)}
               className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider shrink-0 transition-all border-none cursor-pointer flex items-center gap-1.5 ${
                 activeCategory === cat.id
@@ -374,6 +396,7 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
         <div className="lg:col-span-7 h-72 sm:h-96 rounded-3xl overflow-hidden border border-gray-200 relative shadow-inner">
           <MarketPlacesGoogleMap
             apiKey={apiKey}
+            locationName={currentLoc.name}
             center={{ lat: currentLoc.lat, lng: currentLoc.lng }}
             places={filteredPlaces}
             onSelectPlace={(place) => {
@@ -425,8 +448,8 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
                   Popular Fresh Staples Available
                 </p>
                 <div className="flex flex-wrap gap-1">
-                  {selectedPlace.popularStaples?.map((item, idx) => (
-                    <span key={idx} className="text-[10px] font-semibold bg-white text-gray-800 px-2 py-0.5 rounded-lg border border-gray-200">
+                  {selectedPlace.popularStaples?.map((item) => (
+                    <span key={item} className="text-[10px] font-semibold bg-white text-gray-800 px-2 py-0.5 rounded-lg border border-gray-200">
                       • {item}
                     </span>
                   ))}
@@ -462,6 +485,7 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
             {filteredPlaces.map((place) => (
               <button
                 key={place.id}
+                type="button"
                 onClick={() => {
                   setSelectedPlace(place);
                   if (onSelectPlace) onSelectPlace(place);

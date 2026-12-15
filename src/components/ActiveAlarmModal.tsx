@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
-import { Bell, Clock, CheckCircle2, RotateCcw, X, Shield, ShieldCheck } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { Bell, CheckCircle2, RotateCcw, X } from 'lucide-react';
+import { motion } from 'motion/react';
 import { Reminder } from '../types';
 import { playSynthesizedChime } from '../utils/scheduleEngine';
 
@@ -31,9 +31,7 @@ export const ActiveAlarmModal: React.FC<ActiveAlarmModalProps> = ({
 
   if (!alarm) return null;
 
-  const { reminder, triggerTime, title } = alarm;
-  const isMedication = reminder.category === 'medication' || reminder.type?.toLowerCase().includes('med');
-  const isPRN = reminder.scheduleType === 'prn';
+  const { reminder, triggerTime } = alarm;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">

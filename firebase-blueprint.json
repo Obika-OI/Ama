@@ -1,8 +1,8 @@
 {
   "entities": {
     "User": {
-      "title": "User Profile",
-      "description": "Encrypted user data synchronization document.",
+      "title": "User Hub & Index Map",
+      "description": "Primary user hub document storing encrypted personal backup and a villageIndex map linking all owned and joined Care Villages via userId.",
       "type": "object",
       "properties": {
         "userId": {
@@ -14,7 +14,21 @@
         "encryptedPayload": {
           "type": "string",
           "maxLength": 1048576,
-          "description": "AES-encrypted JSON payload containing app state."
+          "description": "AES-encrypted JSON payload containing personal app state."
+        },
+        "villageIndex": {
+          "type": "object",
+          "description": "Map keyed by villageToken holding lightweight connection index entries for multi-device hub discovery."
+        },
+        "ownedVillageIds": {
+          "type": "array",
+          "maxItems": 25,
+          "description": "Bounded list of villageToken IDs owned by this userId."
+        },
+        "joinedVillageIds": {
+          "type": "array",
+          "maxItems": 25,
+          "description": "Bounded list of villageToken IDs joined by this userId as family or caregiver."
         },
         "updatedAt": {
           "type": "string",
@@ -25,9 +39,24 @@
       },
       "required": ["userId", "encryptedPayload", "updatedAt"]
     },
+    "UserPrivatePii": {
+      "title": "User Private PII Record",
+      "description": "Strictly owner-isolated contact, verification, and device security details separated from public peer profiles.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "phoneNumber": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 100 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "clientIp": { "type": "string", "maxLength": 64 },
+        "kycData": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["userId", "updatedAt"]
+    },
     "VillageSync": {
-      "title": "Village Cloud Sync",
-      "description": "Shared multi-device family care hub metadata and configuration for Village Mode.",
+      "title": "Village Care Hub Spoke",
+      "description": "Top-level shared multi-device family care hub linked via ownerId and bounded memberUids/familyUids arrays.",
       "type": "object",
       "properties": {
         "villageToken": {
@@ -39,6 +68,17 @@
           "type": "string",
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "maxLength": 128
+        },
+        "memberUids": {
+          "type": "array",
+          "maxItems": 25
+        },
+        "familyUids": {
+          "type": "array",
+          "maxItems": 25
+        },
+        "memberRoles": {
+          "type": "object"
         },
         "babyName": {
           "type": "string",
@@ -107,7 +147,7 @@
     },
     "VillageBabyLog": {
       "title": "Synchronized Baby Log Entry",
-      "description": "Individual baby care log (feeding, sleep, diaper, growth, mood, milestone, routine, vaccine) stored dynamically per village.",
+      "description": "Individual baby care log (feeding, sleep, diaper, growth, mood, milestone, routine, vaccine) stored under /villages/{villageToken}/logs/{logId}.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
@@ -164,9 +204,12 @@
     },
     "MonitorSession": {
       "title": "Monitor Session",
-      "description": "WebRTC signaling document for baby monitor.",
+      "description": "WebRTC signaling document for a Care Village baby monitor.",
       "type": "object",
       "properties": {
+        "villageToken": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "updatedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "offer": {
           "type": "object",
           "properties": {
@@ -207,33 +250,54 @@
     },
     "CommunityPost": {
       "title": "Community Forum Post",
-      "description": "Public parent/caregiver discussion thread in the community forum.",
+      "description": "Top-level public parent/caregiver discussion thread linked via authorId.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "authorId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "authorName": { "type": "string", "maxLength": 80 },
         "authorRole": { "type": "string", "maxLength": 80 },
         "authorLocation": { "type": "string", "maxLength": 120 },
         "babyAgeContext": { "type": "string", "maxLength": 60 },
+        "postIntent": { "type": "string", "enum": ["question", "vent_reassurance", "real_talk"] },
         "category": { "type": "string", "maxLength": 100 },
         "title": { "type": "string", "maxLength": 240 },
         "content": { "type": "string", "maxLength": 4000 },
-        "tags": { "type": "array" },
-        "upvotes": { "type": "array" },
-        "replies": { "type": "array" },
+        "tags": { "type": "array", "maxItems": 10 },
+        "upvotes": { "type": "array", "maxItems": 500 },
+        "replies": { "type": "array", "maxItems": 100 },
         "isPublic": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "authorId", "authorName", "authorRole", "category", "title", "content", "upvotes", "replies", "isPublic", "createdAt", "updatedAt"]
     },
-    "CommunityMessage": {
-      "title": "Community Chat Message",
-      "description": "Live chat message in a village room.",
+    "CommunityRoom": {
+      "title": "Community Live Room",
+      "description": "Top-level community live chat room linked via creatorId and memberIds.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "creatorId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "creatorRole": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "memberIds": { "type": "array", "maxItems": 200 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "name", "topic", "description", "creatorId", "creatorName", "creatorRole", "memberIds", "isPublic", "createdAt", "updatedAt"]
+    },
+    "CommunityMessage": {
+      "title": "Community Chat Message",
+      "description": "Top-level live chat message in a community room linked via senderId.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "roomId": { "type": "string", "maxLength": 128 },
         "senderId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "senderName": { "type": "string", "maxLength": 80 },
@@ -246,24 +310,20 @@
       "required": ["id", "roomId", "senderId", "senderName", "senderRole", "text", "isPublic", "createdAt"]
     },
     "CommunityMember": {
-      "title": "Community Member Profile",
-      "description": "Public peer network profile (no private PII).",
+      "title": "Community Member Public Profile",
+      "description": "Top-level public peer network profile linked via userId (private PII isolated in /users/{userId}/private/pii).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 80 },
         "role": { "type": "string", "maxLength": 80 },
         "specialty": { "type": "string", "maxLength": 120 },
         "location": { "type": "string", "maxLength": 120 },
         "bio": { "type": "string", "maxLength": 600 },
-        "topics": { "type": "array" },
-        "phoneNumber": { "type": "string", "maxLength": 30 },
-        "email": { "type": "string", "maxLength": 100 },
-        "deviceId": { "type": "string", "maxLength": 128 },
-        "clientIp": { "type": "string", "maxLength": 64 },
+        "topics": { "type": "array", "maxItems": 10 },
         "isKycVerified": { "type": "boolean" },
-        "kycData": { "type": "object" },
-        "sellerPaymentMethods": { "type": "array" },
+        "sellerPaymentMethods": { "type": "array", "maxItems": 5 },
         "completedInPersonDealsCount": { "type": "number" },
         "providerLevel": { "type": "number" },
         "disputeStrikes": { "type": "number" },
@@ -273,14 +333,14 @@
         "joinedAt": { "type": "string", "maxLength": 64 },
         "lastActiveAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "name", "role", "isPublic", "joinedAt", "lastActiveAt"]
+      "required": ["id", "userId", "name", "role", "isPublic", "joinedAt", "lastActiveAt"]
     },
     "MarketplaceProvider": {
       "title": "Marketplace Service, Goods & Free Gift Listing",
-      "description": "Public service provider, goods for sale, or free gift provision listing.",
+      "description": "Top-level public service provider, goods for sale, or free gift listing linked via ownerId.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 80 },
         "title": { "type": "string", "maxLength": 120 },
@@ -297,7 +357,7 @@
         "location": { "type": "string", "maxLength": 120 },
         "bio": { "type": "string", "maxLength": 800 },
         "availability": { "type": "string", "maxLength": 100 },
-        "services": { "type": "array" },
+        "services": { "type": "array", "maxItems": 15 },
         "isPublic": { "type": "boolean" },
         "registeredAt": { "type": "string", "maxLength": 64 }
       },
@@ -305,10 +365,10 @@
     },
     "MarketplaceRequest": {
       "title": "Community Goods or Care Need Request",
-      "description": "Public goods or care service need posted by a family or community member.",
+      "description": "Top-level public goods or care service need linked via ownerId.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "familyName": { "type": "string", "maxLength": 80 },
         "category": { "type": "string", "maxLength": 100 },
@@ -329,48 +389,9 @@
       },
       "required": ["id", "ownerId", "familyName", "category", "title", "description", "isPublic", "createdAt"]
     },
-    "BabyName": {
-      "title": "Community Baby Name",
-      "description": "Global cultural baby name entry contributed by users to the shared encyclopedia.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
-        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "meaning": { "type": "string", "minLength": 1, "maxLength": 500 },
-        "significance": { "type": "string", "maxLength": 1000 },
-        "gender": { "type": "string", "enum": ["Male", "Female", "Unisex"] },
-        "origin": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "language": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "pronunciation": { "type": "string", "maxLength": 100 },
-        "contributedBy": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "authorId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
-        "isPublic": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
-      },
-      "required": ["id", "name", "meaning", "gender", "origin", "language", "contributedBy", "authorId", "isPublic", "createdAt"]
-    },
-    "CaregiverShift": {
-      "title": "Nanny / Caregiver Shift Record",
-      "description": "Caregiver shift start/end times and baby care handover documentation visible to authorized village family and parents.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
-        "caregiverId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
-        "caregiverName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "startTime": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "endTime": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "handedOverTo": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "notes": { "type": "string", "maxLength": 1000 },
-        "villageToken": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
-        "villageOwnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
-        "viewerUids": { "type": "array", "maxItems": 25 },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
-      },
-      "required": ["id", "caregiverId", "caregiverName", "startTime", "endTime", "handedOverTo", "createdAt"]
-    },
     "MarketplaceGift": {
       "title": "Marketplace Free Gift Record",
-      "description": "Free goods or service gift offered onto a posted need or claimed from a free gift provision.",
+      "description": "Top-level free gift offer or claim linked via giverId and recipientId.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
@@ -392,12 +413,12 @@
     },
     "MarketplaceOrder": {
       "title": "Marketplace Locked Order & Payment Record",
-      "description": "Locked order terms with immutable payment snapshot, proof submission, shipping waybill, ETA windows, review countdown, and dispute tracking.",
+      "description": "Top-level locked order linked via buyerId and sellerId with payment proof, shipping tracking, and dispute resolution.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "orderCode": { "type": "string", "maxLength": 32 },
-        "listingId": { "type": "string", "maxLength": 128 },
+        "listingId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "itemTitle": { "type": "string", "maxLength": 150 },
         "category": { "type": "string", "maxLength": 100 },
         "itemKind": { "type": "string", "enum": ["service", "goods"] },
@@ -405,7 +426,7 @@
         "agreedAmount": { "type": "number" },
         "currency": { "type": "string", "maxLength": 10 },
         "isInternational": { "type": "boolean" },
-        "status": { "type": "string", "enum": ["locked", "proof_submitted", "confirmed", "awaiting_dispatch", "shipped", "courier_delivered_pending_consumer_review", "delivery_disputed", "denied", "completed", "cancelled"] },
+        "status": { "type": "string", "enum": ["locked", "proof_submitted", "confirmed", "awaiting_dispatch", "shipped", "courier_delivered_pending_consumer_review", "delivery_disputed", "dispute_resolved", "denied", "completed", "cancelled"] },
         "sellerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "sellerName": { "type": "string", "maxLength": 80 },
         "sellerPhone": { "type": "string", "maxLength": 30 },
@@ -449,10 +470,10 @@
     },
     "MarketplaceBan": {
       "title": "Marketplace Permanent Fraud Ban",
-      "description": "Banned user ID and hardware Device ID record for fraud prevention.",
+      "description": "Top-level fraud restriction linked via targetUserId and bannedBy.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "targetUserId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "targetUserName": { "type": "string", "maxLength": 80 },
         "targetDeviceId": { "type": "string", "maxLength": 128 },
@@ -464,43 +485,143 @@
       },
       "required": ["id", "targetUserId", "targetDeviceId", "reason", "bannedAt", "bannedBy"]
     },
-    "CommunityRoom": {
-      "title": "Community Live Room",
-      "description": "User-created public community chat room that other users can discover, join, leave, and participate in.",
+    "BabyName": {
+      "title": "Community Baby Name",
+      "description": "Top-level cultural baby name entry linked via authorId.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
-        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "topic": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
-        "creatorId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
-        "creatorName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "creatorRole": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 16 },
-        "memberIds": { "type": "array", "maxItems": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "meaning": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "significance": { "type": "string", "maxLength": 1000 },
+        "gender": { "type": "string", "enum": ["Male", "Female", "Unisex"] },
+        "origin": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "language": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pronunciation": { "type": "string", "maxLength": 100 },
+        "contributedBy": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "name", "meaning", "gender", "origin", "language", "contributedBy", "authorId", "isPublic", "createdAt"]
+    },
+    "CaregiverShift": {
+      "title": "Nanny / Caregiver Shift Record",
+      "description": "Caregiver shift start/end times and baby care handover documentation linked via caregiverId, villageOwnerId, villageToken, and viewerUids.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "caregiverId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "caregiverName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "startTime": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "endTime": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "handedOverTo": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "villageToken": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "villageOwnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "viewerUids": { "type": "array", "maxItems": 25 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "caregiverId", "caregiverName", "startTime", "endTime", "handedOverTo", "createdAt"]
+    },
+    "CmsArticle": {
+      "title": "CMS Blog Article",
+      "description": "Public blog articles authored or updated in Super Admin Studio (kept outside /users/{userId}).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "readTime": { "type": "string", "maxLength": 40 },
+        "publishedDate": { "type": "string", "maxLength": 32 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "excerpt": { "type": "string", "maxLength": 500 },
+        "keyTakeaways": { "type": "array", "maxItems": 12 },
+        "content": { "type": "array", "maxItems": 60 },
+        "sources": { "type": "array", "maxItems": 12 },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "slug", "title", "subtitle", "category", "readTime", "publishedDate", "authorName", "excerpt", "content", "status", "updatedAt", "updatedBy"]
+    },
+    "CmsPage": {
+      "title": "CMS Content Page Override",
+      "description": "Live editable public page copy managed by Super Admin (kept outside /users/{userId}).",
+      "type": "object",
+      "properties": {
+        "pageId": { "type": "string", "enum": ["landing", "about", "contact", "user-guide", "safety-guide", "food-safety", "legal-terms"] },
+        "badge": { "type": "string", "maxLength": 200 },
+        "heroTitle": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "heroSubtitle": { "type": "string", "maxLength": 3000 },
+        "primaryCtaText": { "type": "string", "maxLength": 120 },
+        "sections": { "type": "array", "maxItems": 60 },
+        "footerNotice": { "type": "string", "maxLength": 1500 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["pageId", "heroTitle", "heroSubtitle", "sections", "updatedAt", "updatedBy"]
+    },
+    "OmugwoLog": {
+      "title": "Maternal Postpartum Nourishment Log",
+      "description": "Personal postpartum meal, tonic, and healing nourishment log scoped inside /users/{userId}/omugwo_logs/{logId}.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "benefits": { "type": "string", "maxLength": 400 },
+        "loggedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 600 }
+      },
+      "required": ["id", "userId", "title", "category", "loggedAt"]
+    },
+    "ContactMessage": {
+      "title": "Support Contact Message",
+      "description": "User support, safeguarding, or feedback inquiry routed to Super Admin Studio.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "adminNotes": { "type": "string", "maxLength": 1000 },
         "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
-      "required": ["id", "name", "topic", "description", "creatorId", "creatorName", "creatorRole", "memberIds", "isPublic", "createdAt", "updatedAt"]
+      "required": ["id", "name", "email", "subject", "message", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "User",
-      "description": "Private user sync document."
+      "description": "Canonical User Hub & Index Map document storing encrypted user backup and villageIndex / ownedVillageIds / joinedVillageIds."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": "UserPrivatePii",
+      "description": "Isolated private PII (phone, email, deviceId, clientIp, KYC details) accessible only to owner {userId} and Super Admin."
+    },
+    "/users/{userId}/omugwo_logs/{logId}": {
+      "schema": "OmugwoLog",
+      "description": "Personal maternal postpartum nourishment logs nested under {userId}."
     },
     "/villages/{villageToken}": {
       "schema": "VillageSync",
-      "description": "Shared multi-device Village Mode household config and baby profile hub."
+      "description": "Top-level shared Care Village spoke linked via ownerId, memberUids, familyUids, and memberRoles."
     },
     "/villages/{villageToken}/members/{memberId}": {
       "schema": "VillageMember",
-      "description": "Role-based access membership records for a baby's village."
+      "description": "Role-based access membership records under /villages/{villageToken}."
     },
     "/villages/{villageToken}/logs/{logId}": {
       "schema": "VillageBabyLog",
-      "description": "Real-time shared baby logs synced dynamically across authorized village members."
+      "description": "Real-time shared baby logs synced across authorized village members."
     },
     "/villages/{villageToken}/shared_logs/{docId}": {
       "schema": "VillageStateBundle",
@@ -516,55 +637,67 @@
     },
     "/monitors/{villageToken}": {
       "schema": "MonitorSession",
-      "description": "P2P signaling channel for a village."
+      "description": "P2P signaling channel for a Care Village monitor."
     },
     "/monitors/{villageToken}/candidates/{candidateId}": {
       "schema": "IceCandidate",
-      "description": "WebRTC candidates for a specific village monitor session."
-    },
-    "/community_posts/{postId}": {
-      "schema": "CommunityPost",
-      "description": "Public community forum posts with threaded replies and upvotes."
-    },
-    "/community_rooms/{roomId}": {
-      "schema": "CommunityRoom",
-      "description": "User-created community live chat rooms open for discovery and joining."
-    },
-    "/community_messages/{messageId}": {
-      "schema": "CommunityMessage",
-      "description": "Live chat messages in community rooms."
-    },
-    "/community_members/{memberId}": {
-      "schema": "CommunityMember",
-      "description": "Public peer network member directory."
-    },
-    "/marketplace_providers/{providerId}": {
-      "schema": "MarketplaceProvider",
-      "description": "Caregivers, doulas, and specialists listed in the marketplace."
-    },
-    "/marketplace_requests/{requestId}": {
-      "schema": "MarketplaceRequest",
-      "description": "Family care requests posted to the marketplace."
-    },
-    "/baby_names/{nameId}": {
-      "schema": "BabyName",
-      "description": "Persistent global community-contributed baby names with cultural meanings and attribution."
+      "description": "WebRTC candidates for a village monitor session."
     },
     "/caregiver_shifts/{shiftId}": {
       "schema": "CaregiverShift",
-      "description": "Nanny and caregiver shift start/end and handover records."
+      "description": "Nanny and caregiver shift start/end and handover records linked via caregiverId and villageOwnerId."
+    },
+    "/community_posts/{postId}": {
+      "schema": "CommunityPost",
+      "description": "Top-level public community forum posts linked via authorId."
+    },
+    "/community_rooms/{roomId}": {
+      "schema": "CommunityRoom",
+      "description": "Top-level community live chat rooms linked via creatorId and memberIds."
+    },
+    "/community_messages/{messageId}": {
+      "schema": "CommunityMessage",
+      "description": "Top-level live chat messages linked via senderId."
+    },
+    "/community_members/{memberId}": {
+      "schema": "CommunityMember",
+      "description": "Top-level public peer network profile linked via userId (docId === userId)."
+    },
+    "/marketplace_providers/{providerId}": {
+      "schema": "MarketplaceProvider",
+      "description": "Top-level marketplace service, goods, and gift listings linked via ownerId."
+    },
+    "/marketplace_requests/{requestId}": {
+      "schema": "MarketplaceRequest",
+      "description": "Top-level family care and goods need requests linked via ownerId."
     },
     "/marketplace_gifts/{giftId}": {
       "schema": "MarketplaceGift",
-      "description": "Community free gift offers and claims for baby goods and care services."
+      "description": "Top-level community free gift offers and claims linked via giverId and recipientId."
     },
     "/marketplace_orders/{orderId}": {
       "schema": "MarketplaceOrder",
-      "description": "Locked order records with immutable payment snapshot, proof submission, and dispute tracking."
+      "description": "Top-level locked order records linked via buyerId and sellerId."
     },
     "/marketplace_bans/{banId}": {
       "schema": "MarketplaceBan",
-      "description": "Marketplace fraud bans with blocked hardware Device IDs."
+      "description": "Top-level marketplace fraud restriction records linked via targetUserId and bannedBy."
+    },
+    "/baby_names/{nameId}": {
+      "schema": "BabyName",
+      "description": "Top-level global cultural baby name entries linked via authorId."
+    },
+    "/cms_articles/{articleId}": {
+      "schema": "CmsArticle",
+      "description": "Public blog articles authored or updated in Super Admin Studio (outside /users/{userId})."
+    },
+    "/cms_pages/{pageId}": {
+      "schema": "CmsPage",
+      "description": "No-code content overrides for public informational pages (outside /users/{userId})."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": "ContactMessage",
+      "description": "Support inquiries persisted for Super Admin triage."
     }
   }
 }

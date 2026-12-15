@@ -35,6 +35,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         >
           <div className="relative p-6 sm:p-8 text-center space-y-5">
             <button 
+              type="button"
               onClick={onClose}
               className="absolute top-6 right-6 w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-200 transition-colors cursor-pointer border-none"
               title="Close modal"
@@ -66,7 +67,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <Check className="w-4 h-4 text-primary shrink-0" />
-                <span>Family Village sharing, Granny Mode, and printable PDF summaries</span>
+                <span>Family Village sharing, caregiver logs, and printable PDF summaries</span>
               </div>
             </div>
 
@@ -76,6 +77,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             </div>
 
             <button 
+              type="button"
               onClick={onClose}
               className="w-full py-3.5 rounded-2xl font-bold bg-primary text-white hover:bg-primary/90 transition-all cursor-pointer text-xs sm:text-sm border-none shadow-md shadow-primary/20"
             >
