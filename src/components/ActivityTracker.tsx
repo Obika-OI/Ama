@@ -7,6 +7,7 @@ import { BabyCryAnalyzer } from './BabyCryAnalyzer';
 import { ImmunizationScheduler } from './ImmunizationScheduler';
 import { CaregiverShiftHistoryView } from './CaregiverShiftLogger';
 import { secureRandomInt, secureRandomUnitFloat } from '../utils/ids';
+import { compressImageForDatabase } from '../utils/helpers';
 import { apiFetch } from '../utils/apiClient';
 
 const ENERGY_LABEL: Record<string, string> = { Low: '🔋 Low', Medium: '⚡ Med', High: '🔥 High' };
@@ -245,12 +246,15 @@ export const ActivityTracker = ({
         if (cap && setMemories) {
           const resolvedAuthor = cap.relativeName || cap.caregiverName || resolvedCaregiverName || 'Family';
           const resolvedCaption = cap.caption || 'Candid bonding moment';
+          const rawCaptureUrl = cap.imageDataUrl || cap.imageUrl || imageDataUrl;
+          const safeDatabaseUrl = await compressImageForDatabase(rawCaptureUrl, 360_000);
           setMemories(prev => [
             {
               id: cap.id || `mem-${Date.now()}`,
-              url: cap.imageDataUrl || cap.imageUrl || imageDataUrl,
+              url: safeDatabaseUrl,
               date: cap.dateIso || cap.createdAt || new Date().toISOString(),
-              note: `${resolvedAuthor}: ${resolvedCaption}`
+              note: `${resolvedAuthor}: ${resolvedCaption}`,
+              hasImage: Boolean(safeDatabaseUrl)
             },
             ...prev
           ]);

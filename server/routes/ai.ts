@@ -367,7 +367,7 @@ router.post("/api/ai/genai-assistant", requireAuth, aiRateLimiter, async (req: R
     );
     const memoriesHistory = formatRecentItems(
       memories,
-      (m) => `- Memory: "${m.title || m.text || "milestone"}"`,
+      (m) => `- Memory (${m.date ? new Date(m.date).toLocaleDateString() : "recent"}): "${m.note || m.title || m.text || "milestone"}"`,
       "No memory milestones logged yet."
     );
     const generalHistory = formatRecentItems(
@@ -751,6 +751,7 @@ router.post("/api/ai/storybook", requireAuth, aiRateLimiter, async (req: Request
       diaryEntries = [],
       loggedMeals = [],
       growthLogs = [],
+      memories = [],
     } = req.body || {};
 
     const cleanName = String(babyName).slice(0, 60);
@@ -777,10 +778,16 @@ router.post("/api/ai/storybook", requireAuth, aiRateLimiter, async (req: Request
           "Growth tracked on schedule.",
           5
         );
+        const memoriesFormatted = formatRecentItems(
+          memories,
+          (m) => `• ${m.date ? new Date(m.date).toLocaleDateString() : "Captured Moment"}: ${m.note || "Precious milestone photo"}`,
+          "No milestone photos logged yet.",
+          15
+        );
 
         const prompt =
           `Write a poetic 3-chapter bedtime keepsake storybook for "${cleanName}" (${cleanAge}) grounded strictly in these real logs:\n` +
-          `DIARY:\n${diaryFormatted}\nMEALS:\n${mealsFormatted}\nGROWTH:\n${growthFormatted}`;
+          `DIARY:\n${diaryFormatted}\nCAPTURED MEMORIES:\n${memoriesFormatted}\nMEALS:\n${mealsFormatted}\nGROWTH:\n${growthFormatted}`;
 
         const response = await generateContentWithFallback(ai, { contents: prompt });
         if (response?.text) {
@@ -795,6 +802,17 @@ router.post("/api/ai/storybook", requireAuth, aiRateLimiter, async (req: Request
       Array.isArray(loggedMeals) && loggedMeals.length > 0
         ? loggedMeals.slice(0, 3).map((m: any) => `• Tasting **${m.mealName || m.name || "yummy food"}** (${m.texture || "soft puree"}).`).join("\n")
         : "• Warm feedings and soft comforting meals prepared with tender care.";
+
+    const memoriesText =
+      Array.isArray(memories) && memories.length > 0
+        ? memories
+            .slice(0, 3)
+            .map((m: { date?: string; note?: string }) => {
+              const dateLabel = m.date ? new Date(m.date).toLocaleDateString() : "a treasured moment";
+              return `• **${dateLabel}**: "${m.note || "A captured milestone moment"}"`;
+            })
+            .join("\n")
+        : "";
 
     const diaryText =
       Array.isArray(diaryEntries) && diaryEntries.length > 0
@@ -811,7 +829,8 @@ router.post("/api/ai/storybook", requireAuth, aiRateLimiter, async (req: Request
       `### Chapter 1: ${cleanName}'s Morning Sun\n\n` +
       `Little **${cleanName}** (${cleanAge}) filled the home with gentle smiles and quiet discoveries.\n\n` +
       `### Chapter 2: First Tastes & Gentle Care\n\n${mealsText}\n\n` +
-      `### Chapter 3: Family Reflections\n\n${diaryText}`;
+      `### Chapter 3: Family Reflections${memoriesText ? " & Captured Moments" : ""}\n\n` +
+      `${memoriesText ? `${memoriesText}\n` : ""}${diaryText}`;
 
     return res.json({ story: fallbackStory });
   } catch {
@@ -951,6 +970,130 @@ router.post("/api/directories/search", requireAuth, aiRateLimiter, async (req: R
       groundedPlaces: fallback.groundedPlaces,
       isQuotaExceeded: true,
       isFallback: true,
+    });
+  }
+});
+
+router.post("/api/ai/baby-monitor-analyze", requireAuth, aiRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const {
+      imageBase64,
+      mimeType = "image/jpeg",
+      babyName = "Baby",
+      babyAge = "",
+      motionScore = 0,
+      audioDb = 0,
+      question = "",
+    } = req.body || {};
+
+    if (typeof imageBase64 !== "string" || imageBase64.trim().length < 50 || imageBase64.length > 2_500_000) {
+      return res.status(400).json({ error: "A live camera frame is required to run a room check." });
+    }
+
+    const ai = getGenAI();
+    if (!ai) {
+      return res.status(503).json({
+        error: "Automatic room check is not configured on this server. Live video remains active.",
+      });
+    }
+
+    const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, "").trim();
+    const safeMime = mimeType === "image/png" ? "image/png" : "image/jpeg";
+    const safeBabyName = String(babyName || "Baby").trim().slice(0, 60);
+    const safeAge = String(babyAge || "").trim().slice(0, 40);
+    const safeMotion = Math.max(0, Math.min(100, Math.round(Number(motionScore) || 0)));
+    const safeAudio = Math.max(0, Math.min(100, Math.round(Number(audioDb) || 0)));
+    const safeQuestion = String(question || "").trim().slice(0, 240);
+
+    const promptText =
+      `Inspect this live nursery baby monitor frame for ${safeBabyName}${safeAge ? ` (${safeAge})` : ""}. ` +
+      `Sensor readings: motion level ${safeMotion}/100, sound level ${safeAudio}/100. ` +
+      `${safeQuestion ? `Caregiver question: "${safeQuestion}". ` : ""}` +
+      `Note posture/sleep state, facial visibility or loose bedding near the face, room lighting, and a brief practical care note (non-diagnostic).`;
+
+    const interaction = await ai.interactions.create({
+      model: "gemini-4-hydrogen",
+      system_instruction:
+        "You inspect nursery monitor snapshots for parents and caregivers. " +
+        "Describe only what is clearly visible in the frame. Never provide medical diagnoses. " +
+        "Set severity to 'urgent' only if baby appears in active distress, face/airway looks covered by loose bedding, or position looks unsafe; " +
+        "set 'attention' for notable movement, waking up, or poor visibility; otherwise 'calm'. Keep every field concise and plain-spoken.",
+      generation_config: { thinking_level: "low" },
+      store: false,
+      input: [
+        {
+          type: "image",
+          mime_type: safeMime,
+          data: cleanBase64,
+        },
+        {
+          type: "text",
+          text: promptText,
+        },
+      ],
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            state: {
+              type: "string",
+              description: "One of: sleeping_calmly, awake_alert, fussy_moving, crying_distress, empty_crib, caregiver_present, unclear",
+            },
+            severity: {
+              type: "string",
+              description: "One of: calm, attention, urgent",
+            },
+            title: { type: "string", description: "Short 2-5 word nursery status headline" },
+            summary: { type: "string", description: "1-2 sentence plain observation of what is visible" },
+            safetyCheck: { type: "string", description: "Brief visibility, posture, and sleep-space note" },
+            soothingTip: { type: "string", description: "1 short practical suggestion for parents or caregivers" },
+            confidence: { type: "string", description: "One of: high, medium, low" },
+          },
+          required: ["state", "severity", "title", "summary", "safetyCheck", "soothingTip", "confidence"],
+        },
+      },
+    });
+
+    const parsed = extractAndParseJson<{
+      state?: string;
+      severity?: string;
+      title?: string;
+      summary?: string;
+      safetyCheck?: string;
+      soothingTip?: string;
+      confidence?: string;
+    }>(interaction.output_text || "");
+
+    if (!parsed || !parsed.summary) {
+      return res.status(502).json({
+        error: "Could not read this frame clearly. Try adjusting lighting or camera angle.",
+      });
+    }
+
+    const severity = parsed.severity === "urgent" || parsed.severity === "attention" ? parsed.severity : "calm";
+    return res.json({
+      state: String(parsed.state || "observing").slice(0, 48),
+      severity,
+      title: String(parsed.title || "Nursery Status").slice(0, 120),
+      summary: String(parsed.summary).slice(0, 500),
+      safetyCheck: String(parsed.safetyCheck || "Check crib area visually on screen.").slice(0, 300),
+      soothingTip: String(parsed.soothingTip || "Continue monitoring.").slice(0, 300),
+      confidence: parsed.confidence === "high" || parsed.confidence === "low" ? parsed.confidence : "medium",
+      motionScore: safeMotion,
+      audioDb: safeAudio,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    const status = err?.status || err?.code || "";
+    if (status === "RESOURCE_EXHAUSTED" || status === 429) {
+      return res.status(429).json({
+        error: "Room checks are temporarily busy. Live video streaming and local recording remain active.",
+      });
+    }
+    return res.status(500).json({
+      error: "Room check could not run right now. Live video streaming continues uninterrupted.",
     });
   }
 });

@@ -103,6 +103,7 @@ export const Journal = ({
   setLoggedMoods,
   memories = [],
   setMemories,
+  onDeleteMemory,
   setAllTimePoints,
   setDailyStreak,
   setLastQuestDate,
@@ -153,6 +154,7 @@ export const Journal = ({
   setLoggedMoods?: (moods: any[]) => void,
   memories?: any[],
   setMemories?: (memories: any[]) => void,
+  onDeleteMemory?: (mem: any) => void,
   setAllTimePoints?: any,
   setDailyStreak?: (streak: number) => void,
   setLastQuestDate?: (date: string) => void,
@@ -2225,9 +2227,15 @@ export const Journal = ({
                   diaperLogs={diaperLogs}
                   growthLogs={growthLogs}
                   vaccineSchedule={vaccineSchedule}
+                  memories={memories}
                 />
               )}
-              <MemorySlideshow memories={memories} babyName={babyName} onAddMemory={setMemories ? (m) => setMemories([...memories, m]) : undefined} />
+              <MemorySlideshow
+                memories={memories}
+                babyName={babyName}
+                onAddMemory={setMemories ? (m) => setMemories([m, ...memories]) : undefined}
+                onDeleteMemory={onDeleteMemory}
+              />
             </div>
             
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 text-left">

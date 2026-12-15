@@ -8,6 +8,8 @@ import {
   encryptPayload,
   decryptPayload,
   safeExternalUrl,
+  stripHeavyMemoryImagesForSummary,
+  mergeMemoryRecords,
 } from '../src/utils/helpers';
 
 test('encryptString / decryptString round-trip UTF-8 content cleanly', () => {
@@ -51,3 +53,33 @@ test('calculateBabyAge handles invalid, future, infant, and toddler dates', () =
   const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10);
   assert.equal(calculateBabyAge(tenDaysAgo), '1 Week');
 });
+
+test('stripHeavyMemoryImagesForSummary strips base64 data URLs while preserving metadata', () => {
+  const input = [
+    { id: 'm1', url: 'data:image/jpeg;base64,/9j/4AAQ', date: '2026-12-10T10:00:00.000Z', note: 'First smile' },
+    { id: 'm2', url: 'https://cdn.example.com/pic.jpg', date: '2026-12-11T10:00:00.000Z', note: 'Park walk' },
+  ];
+  const stripped = stripHeavyMemoryImagesForSummary(input);
+  assert.equal(stripped[0].url, '');
+  assert.equal(stripped[0].hasImage, true);
+  assert.equal(stripped[0].note, 'First smile');
+  assert.equal(stripped[1].url, 'https://cdn.example.com/pic.jpg');
+});
+
+test('mergeMemoryRecords preserves valid base64 links when incoming summary metadata has empty url', () => {
+  const localWithPhoto = [
+    { id: 'm1', url: 'data:image/jpeg;base64,/9j/4AAQ', date: '2026-12-10T10:00:00.000Z', note: 'First smile' },
+  ];
+  const incomingSummary = [
+    { id: 'm1', url: '', hasImage: true, date: '2026-12-10T10:00:00.000Z', note: 'First smile edited', updatedAt: '2026-12-12T10:00:00.000Z' },
+    { id: 'm2', url: 'data:image/png;base64,iVBOR', date: '2026-12-11T10:00:00.000Z', note: 'Tummy time' },
+  ];
+  const merged = mergeMemoryRecords(localWithPhoto, incomingSummary);
+  assert.equal(merged.length, 2);
+  const m1 = merged.find((item) => item.id === 'm1');
+  const m2 = merged.find((item) => item.id === 'm2');
+  assert.equal(m1?.url, 'data:image/jpeg;base64,/9j/4AAQ');
+  assert.equal(m1?.note, 'First smile edited');
+  assert.equal(m2?.url, 'data:image/png;base64,iVBOR');
+});
+

@@ -926,10 +926,5 @@
   },
   "cmsArticles": [],
   "cmsPages": {},
-  "adminCredential": {
-    "salt": "d271d4e53f0070bb40a2db2673c87077",
-    "hash": "c6e751348f181c2ddeef5d664a6e3d1bc311e201eac90bf72d136d6c65b253633e8be96460905fe47fa62271795cecf84bc2fb8950af64a4e41fa67519a220f1",
-    "isCustomPassword": false,
-    "updatedAt": "2026-12-08T23:01:29.602Z"
-  }
+  "contactMessages": []
 }

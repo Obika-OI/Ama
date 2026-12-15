@@ -30,7 +30,7 @@ export const AboutScreen: React.FC<AboutScreenProps> = ({
     robots: 'index, follow',
     ogType: 'website',
     ogTitle: 'About Ama Baby | Built for Real Families Everywhere',
-    ogDescription: 'Lightweight, offline-capable all-in-one baby care tracking with zero invasive ads, practical weaning guidance, and private family village sync.',
+    ogDescription: 'Lightweight, offline-capable all-in-one baby care tracking with a calm, non-intrusive design, practical weaning guidance, and private family village sync.',
     canonicalUrl: buildCanonicalUrl('/about')
   });
 

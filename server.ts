@@ -1,7 +1,9 @@
 import express, { type Request, type Response } from "express";
 import fs from "fs";
+import http from "http";
 import path from "path";
 import { createServer as createViteServer } from "vite";
+import { attachBabyMonitorWebSocket } from "./server/monitorHub";
 import adminRoutes from "./server/routes/admin";
 import aiRoutes from "./server/routes/ai";
 import babyNameRoutes from "./server/routes/babyNames";
@@ -203,7 +205,10 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = http.createServer(app);
+  attachBabyMonitorWebSocket(server);
+
+  server.listen(PORT, "0.0.0.0", () => {
     console.info(`Ama Baby Care server listening on http://0.0.0.0:${PORT}`);
   });
 }

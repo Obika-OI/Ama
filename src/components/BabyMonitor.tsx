@@ -1,48 +1,115 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  VideoOff, 
-  ChevronLeft, 
-  Camera, 
-  Monitor as MonitorIcon, 
-  Circle, 
-  Square, 
-  ShieldCheck, 
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  Video,
+  VideoOff,
+  ChevronLeft,
+  Camera,
+  Monitor as MonitorIcon,
+  Circle,
+  Square,
+  ShieldCheck,
   Info,
   Loader2,
   Wifi,
-  AlertCircle
+  AlertCircle,
+  Eye,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  RefreshCw,
+  Download,
+  Trash2,
+  Play,
+  X,
+  Users,
+  Send,
+  HardDrive,
+  Activity,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { 
-  auth,
-  db, 
-  doc, 
-  setDoc, 
-  updateDoc, 
-  onSnapshot, 
-  collection, 
-  addDoc, 
-  query, 
-  getDocs,
-  deleteDoc,
-  handleFirestoreError,
-  OperationType
-} from '../firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../firebase';
+import { apiFetch } from '../utils/apiClient';
+import {
+  listLocalMonitorClips,
+  saveLocalMonitorClip,
+  getLocalMonitorClipBlob,
+  deleteLocalMonitorClip,
+  formatBytesCompact,
+  type LocalMonitorClipMeta,
+} from '../utils/monitorClipStore';
 
 interface BabyMonitorProps {
   onBack: () => void;
   villageToken?: string;
   babyName?: string;
+  babyAge?: string;
+  parentName?: string;
   userRole?: 'admin' | 'family' | 'nanny';
   isSuperAdmin?: boolean;
 }
 
-export const BabyMonitor: React.FC<BabyMonitorProps> = ({ 
-  onBack, 
+interface RoomPeerSummary {
+  peerId: string;
+  displayName: string;
+  userRole: 'admin' | 'family' | 'nanny' | string;
+}
+
+interface MonitorInsightEvent {
+  id: string;
+  timestamp: string;
+  authorName: string;
+  authorRole: 'admin' | 'family' | 'nanny' | string;
+  state: string;
+  severity: 'calm' | 'attention' | 'urgent';
+  title: string;
+  summary: string;
+  safetyCheck: string;
+  soothingTip: string;
+  motionScore?: number;
+  audioDb?: number;
+}
+
+interface VillageNoteEvent {
+  id: string;
+  fromName: string;
+  fromRole: string;
+  note: string;
+  timestamp: string;
+}
+
+const ICE_SERVERS: RTCConfiguration = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ],
+};
+
+const ROLE_DISPLAY: Record<string, string> = {
+  admin: 'Parent',
+  family: 'Family Circle',
+  nanny: 'Caregiver',
+};
+
+function getSupportedRecorderMimeType(): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+    'video/mp4',
+  ];
+  return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+}
+
+export const BabyMonitor: React.FC<BabyMonitorProps> = ({
+  onBack,
   villageToken = localStorage.getItem('ama_village_sync_token') || '',
   babyName = 'Baby',
+  babyAge = '',
+  parentName = '',
   userRole = 'admin',
-  isSuperAdmin = false
+  isSuperAdmin = false,
 }) => {
   const normalizedToken = (villageToken || '').trim();
   const hasValidVillageToken =
@@ -50,76 +117,465 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     normalizedToken !== 'DEMO_VILLAGE' &&
     normalizedToken !== 'demo-village';
 
+  const resolvedDisplayName =
+    parentName.trim() ||
+    auth.currentUser?.displayName?.trim() ||
+    ROLE_DISPLAY[userRole] ||
+    'Family Member';
+
   const [mode, setMode] = useState<'selection' | 'camera' | 'monitor'>('selection');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [isMicMuted, setIsMicMuted] = useState(false);
+  const [isViewerMuted, setIsViewerMuted] = useState(true);
   const [isActive, setIsActive] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<'idle' | 'connecting' | 'connected' | 'disconnected'>('idle');
+  const [isLocalVideoReady, setIsLocalVideoReady] = useState(false);
+  const [isRemoteVideoReady, setIsRemoteVideoReady] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<'idle' | 'connecting' | 'connected' | 'relay' | 'disconnected'>('idle');
+  const [wsConnected, setWsConnected] = useState(false);
+  const [authUid, setAuthUid] = useState<string>(() => auth.currentUser?.uid || '');
   const [errorMsg, setErrorMsg] = useState('');
   const [cameraPermission, setCameraPermission] = useState<'granted' | 'prompt' | 'denied' | 'unknown'>('unknown');
   const [isRequestingCamera, setIsRequestingCamera] = useState(false);
-  
-  const localVideoRef = useRef<HTMLVideoElement>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement>(null);
-  const peerConnection = useRef<RTCPeerConnection | null>(null);
-  const localStream = useRef<MediaStream | null>(null);
-  const remoteStream = useRef<MediaStream | null>(null);
-  const mediaRecorder = useRef<MediaRecorder | null>(null);
-  const recordedChunks = useRef<Blob[]>([]);
-  const snapshotUnsubsRef = useRef<Array<() => void>>([]);
-  const hasActiveSignalingRef = useRef<boolean>(false);
 
-  const getSessionDocRef = () => doc(db, 'monitors', normalizedToken);
+  // Room presence & live relay
+  const [broadcasters, setBroadcasters] = useState<RoomPeerSummary[]>([]);
+  const [viewers, setViewers] = useState<RoomPeerSummary[]>([]);
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [relayFrameUrl, setRelayFrameUrl] = useState<string>('');
+  const [forceRelayMode, setForceRelayMode] = useState(false);
 
-  const ICE_SERVERS = {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-    ],
-  };
+  // On-device sensor meters & optional room check
+  const [motionScore, setMotionScore] = useState(0);
+  const [audioDb, setAudioDb] = useState(0);
+  const [autoRoomCheckEnabled, setAutoRoomCheckEnabled] = useState(true);
+  const [autoSaveAlertClips, setAutoSaveAlertClips] = useState(true);
+  const [isAnalyzingFrame, setIsAnalyzingFrame] = useState(false);
+  const [roomCheckErrorMsg, setRoomCheckErrorMsg] = useState('');
+  const [roomQuestion, setRoomQuestion] = useState('');
+  const [insights, setInsights] = useState<MonitorInsightEvent[]>([]);
+  const [villageNotes, setVillageNotes] = useState<VillageNoteEvent[]>([]);
+  const [noteInput, setNoteInput] = useState('');
 
-  const acquireCameraMediaStream = async (): Promise<MediaStream> => {
-    if (!navigator?.mediaDevices?.getUserMedia) {
-      throw new Error('Camera access is not supported in this browser or context (requires HTTPS).');
+  // Local IndexedDB Video Vault
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingTag, setRecordingTag] = useState<'manual' | 'ai_alert'>('manual');
+  const [localClips, setLocalClips] = useState<LocalMonitorClipMeta[]>([]);
+  const [playingClip, setPlayingClip] = useState<{ meta: LocalMonitorClipMeta; url: string } | null>(null);
+  const [toastNotice, setToastNotice] = useState('');
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const myPeerIdRef = useRef<string>('');
+  const modeRef = useRef<'selection' | 'camera' | 'monitor'>('selection');
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const relayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const relayRecordCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const prevMotionPixelsRef = useRef<Uint8ClampedArray | null>(null);
+
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const broadcasterPcsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const viewerPcRef = useRef<RTCPeerConnection | null>(null);
+  const viewerTargetBroadcasterRef = useRef<string>('');
+  const pendingViewerCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const pendingBroadcasterCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const peerConnStatusRef = useRef<Map<string, string>>(new Map());
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const motionTimerRef = useRef<number | null>(null);
+  const relayTimerRef = useRef<number | null>(null);
+  const roomCheckHeartbeatTimerRef = useRef<number | null>(null);
+  const lastRoomCheckAtRef = useRef<number>(0);
+  const lastAutoClipAtRef = useRef<number>(0);
+  const motionScoreRef = useRef<number>(0);
+  const audioDbRef = useRef<number>(0);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordingStartMsRef = useRef<number>(0);
+  const recordingTickTimerRef = useRef<number | null>(null);
+  const autoClipStopTimerRef = useRef<number | null>(null);
+  const activeRecordingContextRef = useRef<{
+    triggerType: 'manual' | 'ai_alert';
+    aiTitle?: string;
+    aiSummary?: string;
+    severity?: 'calm' | 'attention' | 'urgent';
+  }>({ triggerType: 'manual' });
+
+  const autoRoomCheckRef = useRef(autoRoomCheckEnabled);
+  autoRoomCheckRef.current = autoRoomCheckEnabled;
+  const autoSaveRef = useRef(autoSaveAlertClips);
+  autoSaveRef.current = autoSaveAlertClips;
+  const forceRelayRef = useRef(forceRelayMode);
+  forceRelayRef.current = forceRelayMode;
+  const broadcastersRef = useRef(broadcasters);
+  broadcastersRef.current = broadcasters;
+  const viewersRef = useRef(viewers);
+  viewersRef.current = viewers;
+  const isViewerMutedRef = useRef(isViewerMuted);
+  isViewerMutedRef.current = isViewerMuted;
+  const latestInsight = insights[0] || null;
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUid(user && !user.isAnonymous ? user.uid : '');
+    });
+    return () => unsub();
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    setToastNotice(msg);
+    window.setTimeout(() => {
+      setToastNotice((prev) => (prev === msg ? '' : prev));
+    }, 3500);
+  }, []);
+
+  const refreshLocalClips = useCallback(async () => {
+    const clips = await listLocalMonitorClips(hasValidVillageToken ? normalizedToken : undefined);
+    setLocalClips(clips);
+  }, [hasValidVillageToken, normalizedToken]);
+
+  useEffect(() => {
+    void refreshLocalClips();
+  }, [refreshLocalClips]);
+
+  const sendWs = useCallback((payload: Record<string, unknown>) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: true });
-      return stream;
-    } catch (primaryErr: any) {
-      if (primaryErr?.name === 'NotAllowedError' || primaryErr?.name === 'PermissionDeniedError') {
-        throw primaryErr;
+  }, []);
+
+  const captureSnapshotFromActiveStage = useCallback(
+    (maxWidth = 640, quality = 0.72): string | null => {
+      const canvas = relayCanvasRef.current || document.createElement('canvas');
+      relayCanvasRef.current = canvas;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+
+      if (modeRef.current === 'camera' && localVideoRef.current && localVideoRef.current.videoWidth > 0) {
+        const vw = localVideoRef.current.videoWidth;
+        const vh = localVideoRef.current.videoHeight;
+        const scale = Math.min(1, maxWidth / vw);
+        canvas.width = Math.max(160, Math.round(vw * scale));
+        canvas.height = Math.max(120, Math.round(vh * scale));
+        ctx.drawImage(localVideoRef.current, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/jpeg', quality);
       }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        return stream;
-      } catch (secondaryErr: any) {
-        if (secondaryErr?.name === 'NotAllowedError' || secondaryErr?.name === 'PermissionDeniedError') {
-          throw secondaryErr;
+
+      if (modeRef.current === 'monitor') {
+        if (remoteVideoRef.current && remoteVideoRef.current.videoWidth > 0) {
+          const vw = remoteVideoRef.current.videoWidth;
+          const vh = remoteVideoRef.current.videoHeight;
+          const scale = Math.min(1, maxWidth / vw);
+          canvas.width = Math.max(160, Math.round(vw * scale));
+          canvas.height = Math.max(120, Math.round(vh * scale));
+          ctx.drawImage(remoteVideoRef.current, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/jpeg', quality);
         }
-        const fallbackStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        return fallbackStream;
+        if (relayFrameUrl.startsWith('data:image/')) {
+          return relayFrameUrl;
+        }
+      }
+      return null;
+    },
+    [relayFrameUrl]
+  );
+
+  const pushRelayFrameNow = useCallback(() => {
+    if (modeRef.current !== 'camera' || viewersRef.current.length === 0) return;
+    const anyPeerPendingOrFailed =
+      forceRelayRef.current ||
+      viewersRef.current.some((v) => peerConnStatusRef.current.get(v.peerId) !== 'connected');
+    if (!anyPeerPendingOrFailed) return;
+
+    const frame = captureSnapshotFromActiveStage(480, 0.58);
+    if (frame && frame.length < 175_000) {
+      sendWs({
+        type: 'relay-frame',
+        frameData: frame,
+        motionScore: motionScoreRef.current,
+        audioDb: audioDbRef.current,
+      });
+    }
+  }, [captureSnapshotFromActiveStage, sendWs]);
+
+  const stopRecordingInternal = useCallback(() => {
+    if (autoClipStopTimerRef.current) {
+      window.clearTimeout(autoClipStopTimerRef.current);
+      autoClipStopTimerRef.current = null;
+    }
+    if (recordingTickTimerRef.current) {
+      window.clearInterval(recordingTickTimerRef.current);
+      recordingTickTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // Ignore stop errors
       }
     }
+    setIsRecording(false);
+    setRecordingSeconds(0);
+  }, []);
+
+  const startLocalRecording = useCallback(
+    (options?: {
+      triggerType?: 'manual' | 'ai_alert';
+      durationLimitMs?: number;
+      aiTitle?: string;
+      aiSummary?: string;
+      severity?: 'calm' | 'attention' | 'urgent';
+    }) => {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') return;
+
+      let streamToRecord: MediaStream | null = null;
+      if (modeRef.current === 'camera') {
+        streamToRecord = localStreamRef.current;
+      } else if (modeRef.current === 'monitor') {
+        if (remoteStreamRef.current && remoteStreamRef.current.getTracks().length > 0) {
+          streamToRecord = remoteStreamRef.current;
+        } else if (relayRecordCanvasRef.current) {
+          streamToRecord = relayRecordCanvasRef.current.captureStream(4);
+        }
+      }
+
+      if (!streamToRecord || typeof MediaRecorder === 'undefined') {
+        setErrorMsg('No active video stream is available to record locally yet.');
+        return;
+      }
+
+      const triggerType = options?.triggerType || 'manual';
+      const thumbnail = captureSnapshotFromActiveStage(320, 0.65) || undefined;
+      activeRecordingContextRef.current = {
+        triggerType,
+        aiTitle: options?.aiTitle,
+        aiSummary: options?.aiSummary,
+        severity: options?.severity,
+      };
+
+      try {
+        const mimeType = getSupportedRecorderMimeType();
+        const recorder = mimeType
+          ? new MediaRecorder(streamToRecord, { mimeType })
+          : new MediaRecorder(streamToRecord);
+
+        recordedChunksRef.current = [];
+        recordingStartMsRef.current = Date.now();
+        setRecordingTag(triggerType);
+        setRecordingSeconds(0);
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            recordedChunksRef.current.push(ev.data);
+          }
+        };
+
+        recorder.onstop = async () => {
+          const chunks = recordedChunksRef.current;
+          recordedChunksRef.current = [];
+          if (chunks.length === 0) return;
+
+          const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+          const durationSec = Math.max(1, Math.round((Date.now() - recordingStartMsRef.current) / 1000));
+          const ctxMeta = activeRecordingContextRef.current;
+          try {
+            await saveLocalMonitorClip({
+              blob,
+              villageToken: normalizedToken,
+              babyName,
+              capturedByMode: modeRef.current === 'camera' ? 'camera' : 'monitor',
+              durationSec,
+              triggerType: ctxMeta.triggerType,
+              aiTitle: ctxMeta.aiTitle,
+              aiSummary: ctxMeta.aiSummary,
+              severity: ctxMeta.severity,
+              thumbnailDataUrl: thumbnail,
+            });
+            await refreshLocalClips();
+            showToast(
+              ctxMeta.triggerType === 'ai_alert'
+                ? 'Alert clip saved on this device.'
+                : 'Recording saved on this device.'
+            );
+          } catch {
+            setErrorMsg('Unable to save recording to this device’s local storage.');
+          }
+        };
+
+        recorder.start(1000);
+        mediaRecorderRef.current = recorder;
+        setIsRecording(true);
+
+        recordingTickTimerRef.current = window.setInterval(() => {
+          setRecordingSeconds((prev) => prev + 1);
+        }, 1000);
+
+        if (options?.durationLimitMs && options.durationLimitMs > 0) {
+          autoClipStopTimerRef.current = window.setTimeout(() => {
+            stopRecordingInternal();
+          }, options.durationLimitMs);
+        }
+      } catch {
+        setErrorMsg('Video recording is not supported on this browser configuration.');
+      }
+    },
+    [babyName, captureSnapshotFromActiveStage, normalizedToken, refreshLocalClips, showToast, stopRecordingInternal]
+  );
+
+  const runRoomCheck = useCallback(
+    async (customQuestion = '', requestedBy?: string) => {
+      if (isAnalyzingFrame) return;
+      const dataUrl = captureSnapshotFromActiveStage(640, 0.72);
+      if (!dataUrl) {
+        setRoomCheckErrorMsg('Waiting for live video before checking the room.');
+        return;
+      }
+
+      lastRoomCheckAtRef.current = Date.now();
+      setIsAnalyzingFrame(true);
+      setRoomCheckErrorMsg('');
+      try {
+        const res = await apiFetch('/api/ai/baby-monitor-analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: dataUrl,
+            mimeType: 'image/jpeg',
+            babyName,
+            babyAge,
+            motionScore: motionScoreRef.current,
+            audioDb: audioDbRef.current,
+            question: customQuestion || (requestedBy ? `Requested live check by ${requestedBy}` : ''),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setRoomCheckErrorMsg(data?.error || 'Room check could not run right now. Live video remains active.');
+          return;
+        }
+
+        const event: MonitorInsightEvent = {
+          id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: data.timestamp || new Date().toISOString(),
+          authorName: resolvedDisplayName,
+          authorRole: userRole,
+          state: data.state || 'observing',
+          severity: data.severity === 'urgent' || data.severity === 'attention' ? data.severity : 'calm',
+          title: data.title || 'Nursery Update',
+          summary: data.summary || '',
+          safetyCheck: data.safetyCheck || '',
+          soothingTip: data.soothingTip || '',
+          motionScore: data.motionScore,
+          audioDb: data.audioDb,
+        };
+
+        setInsights((prev) => [event, ...prev.filter((item) => item.id !== event.id)].slice(0, 15));
+        sendWs({ type: 'ai-insight', insight: event });
+
+        // Auto-save short local alert clip on attention/urgent if enabled
+        if (
+          autoSaveRef.current &&
+          (event.severity === 'attention' || event.severity === 'urgent') &&
+          Date.now() - lastAutoClipAtRef.current > 45_000 &&
+          (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive')
+        ) {
+          lastAutoClipAtRef.current = Date.now();
+          startLocalRecording({
+            triggerType: 'ai_alert',
+            durationLimitMs: 10_000,
+            aiTitle: event.title,
+            aiSummary: event.summary,
+            severity: event.severity,
+          });
+        }
+      } catch {
+        setRoomCheckErrorMsg('Could not reach room check service right now. Live video remains active.');
+      } finally {
+        setIsAnalyzingFrame(false);
+      }
+    },
+    [
+      babyAge,
+      babyName,
+      captureSnapshotFromActiveStage,
+      isAnalyzingFrame,
+      resolvedDisplayName,
+      sendWs,
+      startLocalRecording,
+      userRole,
+    ]
+  );
+
+  const runRoomCheckRef = useRef(runRoomCheck);
+  runRoomCheckRef.current = runRoomCheck;
+
+  const acquireCameraMediaStream = async (targetFacing: 'environment' | 'user' = facingMode): Promise<MediaStream> => {
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      throw new Error('Camera access is not supported in this browser or requires a secure HTTPS connection.');
+    }
+
+    const attempts: MediaStreamConstraints[] = [
+      { video: { facingMode: targetFacing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true },
+      { video: { facingMode: targetFacing }, audio: true },
+      { video: true, audio: true },
+      { video: true, audio: false },
+    ];
+
+    let lastErr: any = null;
+    for (const constraints of attempts) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (stream.getVideoTracks().length > 0) {
+          return stream;
+        }
+        stream.getTracks().forEach((t) => t.stop());
+      } catch (err: any) {
+        lastErr = err;
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          throw err;
+        }
+      }
+    }
+    throw lastErr || new Error('Could not open camera video track.');
   };
 
-  const requestCameraPermissionPrompt = async (keepStream = false): Promise<MediaStream | null> => {
+  const requestCameraPermissionPrompt = async (
+    keepStream = false,
+    targetFacing: 'environment' | 'user' = facingMode
+  ): Promise<MediaStream | null> => {
     setIsRequestingCamera(true);
     setErrorMsg('');
     try {
       const stream = keepStream
-        ? await acquireCameraMediaStream()
+        ? await acquireCameraMediaStream(targetFacing)
         : await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       setCameraPermission('granted');
       if (!keepStream) {
-        stream.getTracks().forEach(t => t.stop());
+        stream.getTracks().forEach((t) => t.stop());
         return null;
       }
       return stream;
     } catch (err: any) {
-      const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
+      const errName = err?.name || '';
+      const denied = errName === 'NotAllowedError' || errName === 'PermissionDeniedError';
+      const notFound = errName === 'NotFoundError' || errName === 'DevicesNotFoundError';
+      const inUse = errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError';
       setCameraPermission(denied ? 'denied' : 'unknown');
       setErrorMsg(
         denied
-          ? 'Camera permission is currently blocked. Please allow camera access in your browser address bar settings and tap Retry.'
+          ? 'Camera permission is blocked. Allow Camera & Microphone access in your browser address bar, then try again.'
+          : notFound
+          ? 'No camera was found on this device.'
+          : inUse
+          ? 'Camera is busy in another tab or app. Close the other camera app and try again.'
           : err?.message || 'Could not access camera or microphone. Please check device permissions.'
       );
       return null;
@@ -128,9 +584,494 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     }
   };
 
+  const closeBroadcasterPeer = useCallback((peerId: string) => {
+    const pc = broadcasterPcsRef.current.get(peerId);
+    if (pc) {
+      try {
+        pc.close();
+      } catch {
+        // Ignore
+      }
+      broadcasterPcsRef.current.delete(peerId);
+    }
+    pendingBroadcasterCandidatesRef.current.delete(peerId);
+    peerConnStatusRef.current.delete(peerId);
+  }, []);
+
+  const stopSession = useCallback(
+    async (stayConnectedRoom = true) => {
+      stopRecordingInternal();
+      setIsActive(false);
+      setIsLocalVideoReady(false);
+      setIsRemoteVideoReady(false);
+      setConnectionStatus('idle');
+      setRelayFrameUrl('');
+      setMotionScore(0);
+      setAudioDb(0);
+      motionScoreRef.current = 0;
+      audioDbRef.current = 0;
+      prevMotionPixelsRef.current = null;
+
+      if (motionTimerRef.current) {
+        window.clearInterval(motionTimerRef.current);
+        motionTimerRef.current = null;
+      }
+      if (relayTimerRef.current) {
+        window.clearInterval(relayTimerRef.current);
+        relayTimerRef.current = null;
+      }
+      if (roomCheckHeartbeatTimerRef.current) {
+        window.clearInterval(roomCheckHeartbeatTimerRef.current);
+        roomCheckHeartbeatTimerRef.current = null;
+      }
+      if (audioCtxRef.current) {
+        try {
+          await audioCtxRef.current.close();
+        } catch {
+          // Ignore
+        }
+        audioCtxRef.current = null;
+        analyserRef.current = null;
+      }
+
+      broadcasterPcsRef.current.forEach((pc) => {
+        try {
+          pc.close();
+        } catch {
+          // Ignore
+        }
+      });
+      broadcasterPcsRef.current.clear();
+      pendingBroadcasterCandidatesRef.current.clear();
+      peerConnStatusRef.current.clear();
+
+      if (viewerPcRef.current) {
+        try {
+          viewerPcRef.current.close();
+        } catch {
+          // Ignore
+        }
+        viewerPcRef.current = null;
+      }
+      viewerTargetBroadcasterRef.current = '';
+      pendingViewerCandidatesRef.current = [];
+
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = null;
+      }
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = null;
+      }
+
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((track) => track.stop());
+        localStreamRef.current = null;
+      }
+      remoteStreamRef.current = null;
+
+      if (stayConnectedRoom) {
+        sendWs({ type: 'set-mode', mode: 'idle' });
+      }
+    },
+    [sendWs, stopRecordingInternal]
+  );
+
+  const stopSessionRef = useRef(stopSession);
+  stopSessionRef.current = stopSession;
+
+  // Create WebRTC Offer from Camera to a specific connected Village Viewer
+  const createOfferForViewer = useCallback(
+    async (viewerPeerId: string) => {
+      if (modeRef.current !== 'camera' || !localStreamRef.current) return;
+      const existingPc = broadcasterPcsRef.current.get(viewerPeerId);
+      if (existingPc) {
+        if (existingPc.connectionState === 'failed' || existingPc.connectionState === 'closed') {
+          closeBroadcasterPeer(viewerPeerId);
+        } else {
+          return;
+        }
+      }
+
+      const pc = new RTCPeerConnection(ICE_SERVERS);
+      broadcasterPcsRef.current.set(viewerPeerId, pc);
+      peerConnStatusRef.current.set(viewerPeerId, 'connecting');
+
+      localStreamRef.current.getTracks().forEach((track) => {
+        pc.addTrack(track, localStreamRef.current!);
+      });
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          sendWs({
+            type: 'signal',
+            targetPeerId: viewerPeerId,
+            signalType: 'ice',
+            payload: ev.candidate.toJSON(),
+          });
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        peerConnStatusRef.current.set(viewerPeerId, state);
+        if (state === 'connected') {
+          setConnectionStatus('connected');
+        } else if (state === 'failed') {
+          setConnectionStatus(forceRelayRef.current ? 'relay' : 'connecting');
+        }
+      };
+
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendWs({
+          type: 'signal',
+          targetPeerId: viewerPeerId,
+          signalType: 'offer',
+          payload: { type: offer.type, sdp: offer.sdp },
+        });
+      } catch {
+        closeBroadcasterPeer(viewerPeerId);
+      }
+    },
+    [closeBroadcasterPeer, sendWs]
+  );
+
+  const createOfferRef = useRef(createOfferForViewer);
+  createOfferRef.current = createOfferForViewer;
+
+  // Handle incoming Offer on Viewer device from Nursery Camera
+  const handleOfferFromBroadcaster = useCallback(
+    async (fromPeerId: string, sdpPayload: RTCSessionDescriptionInit) => {
+      if (modeRef.current !== 'monitor') return;
+      if (viewerPcRef.current) {
+        try {
+          viewerPcRef.current.close();
+        } catch {
+          // Ignore
+        }
+      }
+
+      viewerTargetBroadcasterRef.current = fromPeerId;
+      pendingViewerCandidatesRef.current = [];
+
+      const pc = new RTCPeerConnection(ICE_SERVERS);
+      viewerPcRef.current = pc;
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          sendWs({
+            type: 'signal',
+            targetPeerId: fromPeerId,
+            signalType: 'ice',
+            payload: ev.candidate.toJSON(),
+          });
+        }
+      };
+
+      pc.ontrack = (ev) => {
+        const stream = ev.streams[0] || new MediaStream([ev.track]);
+        if (stream) {
+          remoteStreamRef.current = stream;
+          const el = remoteVideoRef.current;
+          if (el) {
+            if (el.srcObject !== stream) {
+              el.srcObject = stream;
+            }
+            el.muted = isViewerMutedRef.current;
+            el.play().catch(() => {
+              el.muted = true;
+              setIsViewerMuted(true);
+              el.play().catch(() => {});
+            });
+          }
+          setIsRemoteVideoReady(true);
+          setConnectionStatus('connected');
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        if (state === 'connected') {
+          setConnectionStatus('connected');
+        } else if (state === 'failed' || state === 'disconnected') {
+          setConnectionStatus((prev) => (prev === 'relay' || relayFrameUrl ? 'relay' : 'connecting'));
+        }
+      };
+
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(sdpPayload));
+        const queued = [...pendingViewerCandidatesRef.current];
+        pendingViewerCandidatesRef.current = [];
+        for (const cand of queued) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        sendWs({
+          type: 'signal',
+          targetPeerId: fromPeerId,
+          signalType: 'answer',
+          payload: { type: answer.type, sdp: answer.sdp },
+        });
+      } catch {
+        // Relay frames will still render seamlessly if P2P negotiation hits firewall
+      }
+    },
+    [relayFrameUrl, sendWs]
+  );
+
+  const handleOfferRef = useRef(handleOfferFromBroadcaster);
+  handleOfferRef.current = handleOfferFromBroadcaster;
+
+  // Connect WebSocket room whenever authenticated & Care Village is linked
+  useEffect(() => {
+    if (isSuperAdmin || !hasValidVillageToken || !authUid || !auth.currentUser || auth.currentUser.isAnonymous) {
+      return;
+    }
+
+    let cancelled = false;
+    let reconnectTimer: number | null = null;
+    let permanentClose = false;
+
+    const connectWs = async () => {
+      if (cancelled || permanentClose || !auth.currentUser) return;
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        if (cancelled) return;
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${proto}//${window.location.host}/ws/monitor`);
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          if (cancelled) {
+            ws.close();
+            return;
+          }
+          setWsConnected(true);
+          ws.send(
+            JSON.stringify({
+              type: 'auth',
+              token: idToken,
+              villageToken: normalizedToken,
+              displayName: resolvedDisplayName,
+              userRole,
+              mode:
+                modeRef.current === 'camera'
+                  ? 'broadcaster'
+                  : modeRef.current === 'monitor'
+                  ? 'viewer'
+                  : 'idle',
+            })
+          );
+        };
+
+        ws.onmessage = async (ev) => {
+          let data: any;
+          try {
+            data = JSON.parse(ev.data);
+          } catch {
+            return;
+          }
+          if (!data || typeof data.type !== 'string') return;
+
+          if (data.type === 'authenticated') {
+            myPeerIdRef.current = data.peerId || '';
+            setBroadcasters(Array.isArray(data.broadcasters) ? data.broadcasters : []);
+            setViewers(Array.isArray(data.viewers) ? data.viewers : []);
+            setOnlineCount(Number(data.onlineCount) || 0);
+            if (Array.isArray(data.recentInsights) && data.recentInsights.length > 0) {
+              setInsights((prev) => (prev.length > 0 ? prev : data.recentInsights));
+            }
+            if (modeRef.current === 'camera') {
+              sendWs({ type: 'set-mode', mode: 'broadcaster' });
+              if (Array.isArray(data.viewers)) {
+                data.viewers.forEach((v: RoomPeerSummary) => {
+                  if (v.peerId !== myPeerIdRef.current) {
+                    void createOfferRef.current(v.peerId);
+                  }
+                });
+              }
+              pushRelayFrameNow();
+            } else if (modeRef.current === 'monitor') {
+              sendWs({ type: 'set-mode', mode: 'viewer' });
+            }
+            return;
+          }
+
+          if (data.type === 'room-state') {
+            const nextBroadcasters: RoomPeerSummary[] = Array.isArray(data.broadcasters) ? data.broadcasters : [];
+            const nextViewers: RoomPeerSummary[] = Array.isArray(data.viewers) ? data.viewers : [];
+            setBroadcasters(nextBroadcasters);
+            setViewers(nextViewers);
+            setOnlineCount(Number(data.onlineCount) || 0);
+
+            if (modeRef.current === 'camera') {
+              const activeViewerIds = new Set(nextViewers.map((v) => v.peerId));
+              broadcasterPcsRef.current.forEach((_pc, peerId) => {
+                if (!activeViewerIds.has(peerId)) {
+                  closeBroadcasterPeer(peerId);
+                }
+              });
+              let addedViewer = false;
+              nextViewers.forEach((v) => {
+                if (v.peerId !== myPeerIdRef.current) {
+                  const existing = broadcasterPcsRef.current.get(v.peerId);
+                  if (!existing || existing.connectionState === 'failed' || existing.connectionState === 'closed') {
+                    addedViewer = true;
+                    void createOfferRef.current(v.peerId);
+                  }
+                }
+              });
+              if (addedViewer) {
+                window.setTimeout(() => pushRelayFrameNow(), 150);
+              }
+            }
+            return;
+          }
+
+          if (data.type === 'peer-left') {
+            closeBroadcasterPeer(data.peerId);
+            if (modeRef.current === 'monitor' && data.peerId === viewerTargetBroadcasterRef.current) {
+              setRelayFrameUrl('');
+              setIsRemoteVideoReady(false);
+              setConnectionStatus('connecting');
+            }
+            return;
+          }
+
+          if (data.type === 'signal') {
+            const fromPeerId = String(data.fromPeerId || '');
+            if (data.signalType === 'offer' && modeRef.current === 'monitor') {
+              await handleOfferRef.current(fromPeerId, data.payload);
+            } else if (data.signalType === 'answer' && modeRef.current === 'camera') {
+              const pc = broadcasterPcsRef.current.get(fromPeerId);
+              if (pc && !pc.remoteDescription) {
+                await pc.setRemoteDescription(new RTCSessionDescription(data.payload)).catch(() => {});
+                const queued = pendingBroadcasterCandidatesRef.current.get(fromPeerId) || [];
+                pendingBroadcasterCandidatesRef.current.delete(fromPeerId);
+                for (const cand of queued) {
+                  await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+                }
+              }
+            } else if (data.signalType === 'ice') {
+              if (modeRef.current === 'camera') {
+                const pc = broadcasterPcsRef.current.get(fromPeerId);
+                if (pc?.remoteDescription) {
+                  await pc.addIceCandidate(new RTCIceCandidate(data.payload)).catch(() => {});
+                } else {
+                  const arr = pendingBroadcasterCandidatesRef.current.get(fromPeerId) || [];
+                  arr.push(data.payload);
+                  pendingBroadcasterCandidatesRef.current.set(fromPeerId, arr);
+                }
+              } else if (modeRef.current === 'monitor') {
+                const pc = viewerPcRef.current;
+                if (pc?.remoteDescription) {
+                  await pc.addIceCandidate(new RTCIceCandidate(data.payload)).catch(() => {});
+                } else {
+                  pendingViewerCandidatesRef.current.push(data.payload);
+                }
+              }
+            }
+            return;
+          }
+
+          if (data.type === 'relay-frame' && modeRef.current === 'monitor') {
+            if (typeof data.frameData === 'string') {
+              setRelayFrameUrl(data.frameData);
+              if (typeof data.motionScore === 'number') setMotionScore(data.motionScore);
+              if (typeof data.audioDb === 'number') setAudioDb(data.audioDb);
+              setConnectionStatus((prev) => (prev === 'connected' ? 'connected' : 'relay'));
+
+              // Draw frame onto hidden relay recording canvas so viewers can record on cross-network relay
+              const recCanvas = relayRecordCanvasRef.current;
+              if (recCanvas) {
+                const img = new Image();
+                img.onload = () => {
+                  const ctx = recCanvas.getContext('2d');
+                  if (ctx) {
+                    recCanvas.width = img.width || 480;
+                    recCanvas.height = img.height || 360;
+                    ctx.drawImage(img, 0, 0, recCanvas.width, recCanvas.height);
+                  }
+                };
+                img.src = data.frameData;
+              }
+            }
+            return;
+          }
+
+          if (data.type === 'ai-insight' && data.insight) {
+            const incoming = data.insight as MonitorInsightEvent;
+            setInsights((prev) => {
+              if (prev.some((i) => i.id === incoming.id)) return prev;
+              return [incoming, ...prev].slice(0, 15);
+            });
+            return;
+          }
+
+          if (data.type === 'request-ai-check' && modeRef.current === 'camera') {
+            void runRoomCheckRef.current(data.question || '', data.fromName);
+            return;
+          }
+
+          if (data.type === 'village-note') {
+            setVillageNotes((prev) => [
+              {
+                id: data.id || String(Date.now()),
+                fromName: data.fromName || 'Family',
+                fromRole: data.fromRole || 'family',
+                note: data.note || '',
+                timestamp: data.timestamp || new Date().toISOString(),
+              },
+              ...prev,
+            ].slice(0, 10));
+            return;
+          }
+
+          if (data.type === 'error' && data.error) {
+            setErrorMsg(String(data.error));
+          }
+        };
+
+        ws.onclose = (ev) => {
+          setWsConnected(false);
+          if (ev.code === 4002 || ev.code === 4003) {
+            permanentClose = true;
+            return;
+          }
+          if (!cancelled) {
+            reconnectTimer = window.setTimeout(connectWs, 2500);
+          }
+        };
+      } catch {
+        setWsConnected(false);
+        if (!cancelled && !permanentClose) {
+          reconnectTimer = window.setTimeout(connectWs, 3000);
+        }
+      }
+    };
+
+    void connectWs();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (wsRef.current) {
+        try {
+          wsRef.current.close();
+        } catch {
+          // Ignore
+        }
+        wsRef.current = null;
+      }
+    };
+  }, [authUid, closeBroadcasterPeer, hasValidVillageToken, isSuperAdmin, normalizedToken, pushRelayFrameNow, resolvedDisplayName, sendWs, userRole]);
+
+  // Camera permission probe on mount (non-blocking) + unmount-only cleanup
   useEffect(() => {
     let active = true;
-    const checkAndPromptCameraPermission = async () => {
+    const checkPermission = async () => {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
       try {
         if (navigator.permissions?.query) {
@@ -140,317 +1081,389 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           permStatus.onchange = () => {
             if (active) setCameraPermission(permStatus.state as any);
           };
-          if (permStatus.state === 'prompt') {
-            await requestCameraPermissionPrompt(false);
-          } else if (permStatus.state === 'denied') {
-            setErrorMsg('Camera permission is blocked. Allow camera access in browser site settings to stream video.');
-          }
-          return;
         }
       } catch {
-        // Fallback for browsers without navigator.permissions.query('camera')
+        // Fallback silently; user can press Allow Camera Access or Start Camera Stream
       }
-      await requestCameraPermissionPrompt(false);
     };
 
     if (!isSuperAdmin) {
-      checkAndPromptCameraPermission();
+      void checkPermission();
     }
     return () => {
       active = false;
-      stopSession();
+      void stopSessionRef.current(false);
     };
   }, [isSuperAdmin]);
 
-  // Ensure mounted <video> elements always receive the active MediaStream
-  useEffect(() => {
-    if (mode === 'camera' && localVideoRef.current && localStream.current) {
-      if (localVideoRef.current.srcObject !== localStream.current) {
-        localVideoRef.current.srcObject = localStream.current;
+  // Callback refs ensure <video> elements receive srcObject immediately upon mounting
+  const setLocalVideoEl = useCallback((el: HTMLVideoElement | null) => {
+    localVideoRef.current = el;
+    if (el && localStreamRef.current) {
+      if (el.srcObject !== localStreamRef.current) {
+        el.srcObject = localStreamRef.current;
       }
+      el.muted = true;
+      el.playsInline = true;
+      el.play().catch(() => {});
+    }
+  }, []);
+
+  const setRemoteVideoEl = useCallback((el: HTMLVideoElement | null) => {
+    remoteVideoRef.current = el;
+    if (el && remoteStreamRef.current) {
+      if (el.srcObject !== remoteStreamRef.current) {
+        el.srcObject = remoteStreamRef.current;
+      }
+      el.muted = isViewerMutedRef.current;
+      el.playsInline = true;
+      el.play().catch(() => {
+        el.muted = true;
+        setIsViewerMuted(true);
+        el.play().catch(() => {});
+      });
+    }
+  }, []);
+
+  // Also re-sync <video> elements if active stream or mode updates after mount
+  useEffect(() => {
+    if (mode === 'camera' && localVideoRef.current && localStreamRef.current) {
+      if (localVideoRef.current.srcObject !== localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+      }
+      localVideoRef.current.muted = true;
       localVideoRef.current.play().catch(() => {});
     }
-    if (mode === 'monitor' && remoteVideoRef.current && remoteStream.current) {
-      if (remoteVideoRef.current.srcObject !== remoteStream.current) {
-        remoteVideoRef.current.srcObject = remoteStream.current;
+    if (mode === 'monitor' && remoteVideoRef.current && remoteStreamRef.current) {
+      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
       }
-      remoteVideoRef.current.play().catch(() => {});
+      remoteVideoRef.current.muted = isViewerMutedRef.current;
+      remoteVideoRef.current.play().catch(() => {
+        if (remoteVideoRef.current) {
+          remoteVideoRef.current.muted = true;
+          setIsViewerMuted(true);
+          remoteVideoRef.current.play().catch(() => {});
+        }
+      });
     }
   }, [mode, isActive, connectionStatus]);
 
-  const stopSession = async () => {
-    setIsActive(false);
-    setConnectionStatus('idle');
-
-    snapshotUnsubsRef.current.forEach(unsub => {
-      try {
-        unsub();
-      } catch (err) {
-        console.warn('Monitor unsubscribe warning:', err);
-      }
-    });
-    snapshotUnsubsRef.current = [];
-
-    if (mediaRecorder.current && mediaRecorder.current.state !== 'inactive') {
-      try {
-        mediaRecorder.current.stop();
-      } catch (err) {
-        console.warn('MediaRecorder stop warning:', err);
-      }
-    }
-
-    if (localStream.current) {
-      localStream.current.getTracks().forEach(track => track.stop());
-      localStream.current = null;
-    }
-    remoteStream.current = null;
-
-    if (peerConnection.current) {
-      peerConnection.current.close();
-      peerConnection.current = null;
-    }
-
-    if (!hasActiveSignalingRef.current || !auth.currentUser || userRole !== 'admin' || !hasValidVillageToken) {
-      hasActiveSignalingRef.current = false;
-      return;
-    }
-    hasActiveSignalingRef.current = false;
-
-    // Cleanup signaling only for Primary Parent after signaling session was initialized
-    try {
-      await deleteDoc(getSessionDocRef());
-      const candidatesCol = collection(db, `monitors/${normalizedToken}/candidates`);
-      const candidates = await getDocs(query(candidatesCol));
-      await Promise.all(
-        candidates.docs.map(async (d) => {
-          try {
-            await deleteDoc(d.ref);
-          } catch (e) {
-            handleFirestoreError(e, OperationType.DELETE, `monitors/${normalizedToken}/candidates/${d.id}`);
-          }
-        })
-      );
-    } catch (e) {
-      console.warn('Monitor signaling cleanup notice:', e);
-    }
-  };
-
-  const setupPeerConnection = (isOfferer: boolean) => {
-    peerConnection.current = new RTCPeerConnection(ICE_SERVERS);
-
-    // Track state
-    peerConnection.current.onconnectionstatechange = () => {
-      const state = peerConnection.current?.connectionState;
-      if (state === 'connected') setConnectionStatus('connected');
-      if (state === 'failed' || state === 'disconnected') setConnectionStatus('disconnected');
-    };
-
-    // Send candidates to Firestore
-    peerConnection.current.onicecandidate = (event) => {
-      if (event.candidate && hasValidVillageToken) {
-        const candidatesCol = collection(db, `monitors/${normalizedToken}/candidates`);
-        addDoc(candidatesCol, {
-          ...event.candidate.toJSON(),
-          from: isOfferer ? 'viewer' : 'camera',
-          timestamp: Date.now()
-        }).catch(e => {
-          handleFirestoreError(e, OperationType.CREATE, `monitors/${normalizedToken}/candidates`);
-        });
-      }
-    };
-
-    // Receive tracks
-    peerConnection.current.ontrack = (event) => {
-      const stream = event.streams[0];
-      if (stream) {
-        remoteStream.current = stream;
-        if (remoteVideoRef.current) {
-          remoteVideoRef.current.srcObject = stream;
-          remoteVideoRef.current.play().catch(() => {});
-        }
-      }
-    };
-
-    // Add local tracks
-    const streamRef = localStream.current;
-    if (streamRef) {
-      streamRef.getTracks().forEach(track => {
-        peerConnection.current?.addTrack(track, streamRef);
-      });
-    }
-  };
-
-  const startCameraMode = async () => {
+  const startCameraMode = async (targetFacing: 'environment' | 'user' = facingMode) => {
     setErrorMsg('');
+    setRoomCheckErrorMsg('');
     if (!auth.currentUser || !hasValidVillageToken) {
       setErrorMsg('Please sign in and connect an active Care Village in Settings before starting the baby monitor.');
       return;
     }
-    const stream = await requestCameraPermissionPrompt(true);
+
+    // Release any open camera/stream BEFORE opening a new camera to avoid device lock errors
+    await stopSession(true);
+
+    const stream = await requestCameraPermissionPrompt(true, targetFacing);
     if (!stream) return;
 
-    const sessionDocRef = getSessionDocRef();
-    localStream.current = stream;
-    hasActiveSignalingRef.current = true;
+    localStreamRef.current = stream;
+    setIsMicMuted(false);
+    setIsLocalVideoReady(false);
     setMode('camera');
+    modeRef.current = 'camera';
     setIsActive(true);
-    setConnectionStatus('connecting');
+    setConnectionStatus('connected');
 
-    setupPeerConnection(false);
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = stream;
+      localVideoRef.current.muted = true;
+      localVideoRef.current.play().catch(() => {});
+    }
 
-    // Listen for offer from viewer
-    const unsubSession = onSnapshot(sessionDocRef, async (snapshot) => {
-      const data = snapshot.data();
-      if (!peerConnection.current || peerConnection.current.signalingState !== 'stable') {
-        if (data?.offer && !peerConnection.current?.remoteDescription) {
-          try {
-            await peerConnection.current?.setRemoteDescription(new RTCSessionDescription(data.offer));
-            const answer = await peerConnection.current?.createAnswer();
-            if (answer) {
-              await peerConnection.current?.setLocalDescription(answer);
-              await updateDoc(sessionDocRef, {
-                villageToken: normalizedToken,
-                ...(auth.currentUser?.uid ? { updatedBy: auth.currentUser.uid } : {}),
-                answer: { type: answer.type, sdp: answer.sdp },
-                updatedAt: Date.now()
-              });
-            }
-          } catch (e) {
-            handleFirestoreError(e, OperationType.UPDATE, `monitors/${normalizedToken}`);
-          }
+    // Attach local audio meter
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioCtx && stream.getAudioTracks().length > 0) {
+        const audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+          void audioCtx.resume().catch(() => {});
         }
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        audioCtxRef.current = audioCtx;
+        analyserRef.current = analyser;
       }
-    }, (e) => {
-      handleFirestoreError(e, OperationType.GET, `monitors/${normalizedToken}`);
-    });
-    snapshotUnsubsRef.current.push(unsubSession);
+    } catch {
+      // Audio meter optional
+    }
 
-    // Listen for ICE candidates from viewer
-    const candidatesCol = collection(db, `monitors/${normalizedToken}/candidates`);
-    const unsubCandidates = onSnapshot(query(candidatesCol), (snapshot) => {
-      snapshot.docChanges().forEach(async (change) => {
-        if (change.type === 'added') {
-          const data = change.doc.data();
-          if (data.from === 'viewer' && peerConnection.current?.remoteDescription) {
-            await peerConnection.current.addIceCandidate(new RTCIceCandidate(data));
+    // Motion & sound monitoring loop (1s interval, 100% on-device)
+    const motionCanvas = document.createElement('canvas');
+    motionCanvas.width = 96;
+    motionCanvas.height = 72;
+    const motionCtx = motionCanvas.getContext('2d');
+    const audioBins = new Uint8Array(128);
+
+    motionTimerRef.current = window.setInterval(() => {
+      let currentMotion = 0;
+      if (motionCtx && localVideoRef.current && localVideoRef.current.videoWidth > 0) {
+        motionCtx.drawImage(localVideoRef.current, 0, 0, 96, 72);
+        const frame = motionCtx.getImageData(0, 0, 96, 72).data;
+        if (prevMotionPixelsRef.current) {
+          let changed = 0;
+          const prev = prevMotionPixelsRef.current;
+          for (let i = 0; i < frame.length; i += 16) {
+            const diff =
+              Math.abs(frame[i] - prev[i]) +
+              Math.abs(frame[i + 1] - prev[i + 1]) +
+              Math.abs(frame[i + 2] - prev[i + 2]);
+            if (diff > 65) changed++;
           }
+          const sampledPixels = frame.length / 16;
+          currentMotion = Math.min(100, Math.round((changed / sampledPixels) * 180));
         }
-      });
-    }, (e) => {
-      handleFirestoreError(e, OperationType.LIST, `monitors/${normalizedToken}/candidates`);
+        prevMotionPixelsRef.current = new Uint8ClampedArray(frame);
+      }
+
+      let currentDb = 0;
+      if (analyserRef.current) {
+        analyserRef.current.getByteFrequencyData(audioBins);
+        let sum = 0;
+        for (let i = 0; i < audioBins.length; i++) sum += audioBins[i];
+        const avg = sum / audioBins.length;
+        currentDb = Math.min(100, Math.round((avg / 140) * 100));
+      }
+
+      motionScoreRef.current = currentMotion;
+      audioDbRef.current = currentDb;
+      setMotionScore(currentMotion);
+      setAudioDb(currentDb);
+
+      // Event-driven room check with 25s cooldown
+      if (
+        autoRoomCheckRef.current &&
+        (currentMotion >= 26 || currentDb >= 36) &&
+        Date.now() - lastRoomCheckAtRef.current > 25_000
+      ) {
+        void runRoomCheckRef.current('');
+      }
+    }, 1000);
+
+    // Cross-network WebSocket frame relay when viewers aren't connected over P2P HD
+    relayTimerRef.current = window.setInterval(() => {
+      pushRelayFrameNow();
+    }, 420);
+
+    // Periodic calm room check every 60s when enabled
+    roomCheckHeartbeatTimerRef.current = window.setInterval(() => {
+      if (autoRoomCheckRef.current && Date.now() - lastRoomCheckAtRef.current > 55_000) {
+        void runRoomCheckRef.current('');
+      }
+    }, 15_000);
+
+    // Announce camera online to Care Village room & send offers to waiting viewers
+    sendWs({ type: 'set-mode', mode: 'broadcaster' });
+    viewersRef.current.forEach((v) => {
+      if (v.peerId !== myPeerIdRef.current) {
+        void createOfferRef.current(v.peerId);
+      }
     });
-    snapshotUnsubsRef.current.push(unsubCandidates);
+
+    // Run initial room check once video warms up
+    window.setTimeout(() => {
+      if (modeRef.current === 'camera' && autoRoomCheckRef.current) {
+        void runRoomCheckRef.current('');
+      }
+    }, 2200);
   };
 
   const startMonitorMode = async () => {
     setErrorMsg('');
+    setRoomCheckErrorMsg('');
     if (!auth.currentUser || !hasValidVillageToken) {
       setErrorMsg('Please sign in and connect an active Care Village in Settings before watching the baby monitor.');
       return;
     }
-    const sessionDocRef = getSessionDocRef();
-    hasActiveSignalingRef.current = true;
+    await stopSession(true);
     setMode('monitor');
+    modeRef.current = 'monitor';
     setIsActive(true);
     setConnectionStatus('connecting');
-
-    setupPeerConnection(true);
-
-    const offer = await peerConnection.current?.createOffer();
-    if (offer) {
-      await peerConnection.current?.setLocalDescription(offer);
-      try {
-        await setDoc(sessionDocRef, {
-          villageToken: normalizedToken,
-          ...(auth.currentUser?.uid ? { updatedBy: auth.currentUser.uid } : {}),
-          offer: { type: offer.type, sdp: offer.sdp },
-          updatedAt: Date.now()
-        });
-      } catch (e) {
-        handleFirestoreError(e, OperationType.WRITE, `monitors/${normalizedToken}`);
-      }
-    }
-
-    // Listen for answer from camera
-    const unsubSession = onSnapshot(sessionDocRef, async (snapshot) => {
-      const data = snapshot.data();
-      if (data?.answer && !peerConnection.current?.remoteDescription) {
-        await peerConnection.current?.setRemoteDescription(new RTCSessionDescription(data.answer));
-      }
-    }, (e) => {
-      handleFirestoreError(e, OperationType.GET, `monitors/${normalizedToken}`);
-    });
-    snapshotUnsubsRef.current.push(unsubSession);
-
-    // Listen for ICE candidates from camera
-    const candidatesCol = collection(db, `monitors/${normalizedToken}/candidates`);
-    const unsubCandidates = onSnapshot(query(candidatesCol), (snapshot) => {
-      snapshot.docChanges().forEach(async (change) => {
-        if (change.type === 'added') {
-          const data = change.doc.data();
-          if (data.from === 'camera' && peerConnection.current?.remoteDescription) {
-            await peerConnection.current.addIceCandidate(new RTCIceCandidate(data));
-          }
-        }
-      });
-    }, (e) => {
-      handleFirestoreError(e, OperationType.LIST, `monitors/${normalizedToken}/candidates`);
-    });
-    snapshotUnsubsRef.current.push(unsubCandidates);
+    sendWs({ type: 'set-mode', mode: 'viewer' });
   };
 
-  const toggleRecording = () => {
-    if (isRecording) {
-      mediaRecorder.current?.stop();
-      setIsRecording(false);
-    } else {
-      const stream = mode === 'camera' ? localStream.current : remoteVideoRef.current?.srcObject as MediaStream;
-      if (!stream) return;
-
-      recordedChunks.current = [];
-      mediaRecorder.current = new MediaRecorder(stream);
-      mediaRecorder.current.ondataavailable = (e) => {
-        if (e.data.size > 0) recordedChunks.current.push(e.data);
-      };
-      mediaRecorder.current.onstop = () => {
-        const blob = new Blob(recordedChunks.current, { type: 'video/webm' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `baby_monitor_${Date.now()}.webm`;
-        a.click();
-      };
-      mediaRecorder.current.start();
-      setIsRecording(true);
+  const handleToggleCameraFacing = async () => {
+    const next = facingMode === 'environment' ? 'user' : 'environment';
+    setFacingMode(next);
+    if (mode === 'camera') {
+      await startCameraMode(next);
     }
+  };
+
+  const handleToggleMic = () => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    const nextMuted = !isMicMuted;
+    stream.getAudioTracks().forEach((track) => {
+      track.enabled = !nextMuted;
+    });
+    setIsMicMuted(nextMuted);
+  };
+
+  const handleToggleViewerAudio = () => {
+    const next = !isViewerMuted;
+    setIsViewerMuted(next);
+    isViewerMutedRef.current = next;
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.muted = next;
+      remoteVideoRef.current.play().catch(() => {});
+    }
+  };
+
+  const handleRoomCheckSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = roomQuestion.trim();
+    if (!q) {
+      if (mode === 'camera') {
+        void runRoomCheck('');
+      } else if (broadcasters.length > 0 && connectionStatus !== 'connected' && !relayFrameUrl) {
+        sendWs({ type: 'request-ai-check', question: '' });
+        showToast('Requested room check from nursery camera.');
+      } else {
+        void runRoomCheck('');
+      }
+      return;
+    }
+
+    setRoomQuestion('');
+    if (mode === 'camera' || remoteVideoRef.current?.videoWidth || relayFrameUrl) {
+      await runRoomCheck(q);
+    } else {
+      sendWs({ type: 'request-ai-check', question: q });
+      showToast('Sent question to the live nursery camera.');
+    }
+  };
+
+  const handleSendVillageNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = noteInput.trim();
+    if (!text) return;
+    sendWs({ type: 'village-note', note: text });
+    setNoteInput('');
+  };
+
+  const handlePlayLocalClip = async (meta: LocalMonitorClipMeta) => {
+    const loaded = await getLocalMonitorClipBlob(meta.id);
+    if (!loaded) {
+      setErrorMsg('Could not load this local video clip from device storage.');
+      return;
+    }
+    const url = URL.createObjectURL(loaded.blob);
+    setPlayingClip({ meta: loaded.meta, url });
+  };
+
+  const handleCloseClipPlayer = () => {
+    if (playingClip?.url) {
+      URL.revokeObjectURL(playingClip.url);
+    }
+    setPlayingClip(null);
+  };
+
+  const handleDownloadLocalClip = async (meta: LocalMonitorClipMeta) => {
+    const loaded = await getLocalMonitorClipBlob(meta.id);
+    if (!loaded) return;
+    const url = URL.createObjectURL(loaded.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const ext = meta.mimeType.includes('mp4') ? 'mp4' : 'webm';
+    a.download = `${(meta.babyName || 'baby').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${meta.id}.${ext}`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handleDeleteLocalClip = async (id: string) => {
+    await deleteLocalMonitorClip(id);
+    if (playingClip?.meta.id === id) {
+      handleCloseClipPlayer();
+    }
+    await refreshLocalClips();
+  };
+
+  const totalLocalBytes = localClips.reduce((acc, c) => acc + (c.sizeBytes || 0), 0);
+
+  const severityStyles: Record<'calm' | 'attention' | 'urgent', string> = {
+    calm: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+    attention: 'bg-sky-50 border-sky-200 text-sky-900',
+    urgent: 'bg-rose-50 border-rose-200 text-rose-900',
   };
 
   return (
-    <div className="p-4 sm:p-6 md:p-8 lg:p-10 pb-32 space-y-8 bg-background min-h-screen text-left">
-      <header className="flex items-center justify-between pt-3 sm:pt-4 pb-2 px-1">
-        <div className="flex items-center gap-4">
+    <div className="p-4 sm:p-6 md:p-8 lg:p-10 pb-32 space-y-6 bg-background min-h-screen text-left">
+      <canvas ref={relayRecordCanvasRef} className="hidden" />
+
+      <header className="flex flex-wrap items-center justify-between gap-3 pt-2 pb-1 px-1">
+        <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={onBack} 
+            onClick={() => {
+              void stopSession(false).then(() => onBack());
+            }}
             className="w-11 h-11 rounded-full bg-white shadow-sm flex items-center justify-center text-gray-800 hover:scale-105 transition-transform cursor-pointer border-none"
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
           <div>
-            <h1 className="text-2xl font-serif font-black text-gray-800">Village Baby Monitor</h1>
-            <p className="text-[9px] text-primary font-black uppercase tracking-[0.2em] mt-0.5">Secure P2P Video & Audio</p>
+            <h1 className="text-2xl font-serif font-black text-gray-800">Baby Monitor</h1>
+            <p className="text-[10px] text-primary font-black uppercase tracking-[0.18em] mt-0.5">
+              Live Video &bull; Care Village &bull; Saved on This Device
+            </p>
           </div>
         </div>
-        
-        {isActive && (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-50 border border-sky-200">
-            <div className={`w-2 h-2 rounded-full ${connectionStatus === 'connected' ? 'bg-emerald-500' : 'bg-sky-400'}`} />
-            <span className="text-[10px] font-black uppercase tracking-wider text-sky-900">
-              {connectionStatus === 'connected' ? 'Live' : 'Connecting...'}
-            </span>
-          </div>
-        )}
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {hasValidVillageToken && !isSuperAdmin && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-sky-100 shadow-xs">
+              <Users className="w-3.5 h-3.5 text-primary" />
+              <span className="text-[10px] font-black uppercase tracking-wider text-gray-700">
+                {wsConnected ? `${onlineCount} in Village Room` : 'Connecting Room...'}
+              </span>
+            </div>
+          )}
+
+          {isActive && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-50 border border-sky-200">
+              <div
+                className={`w-2 h-2 rounded-full ${
+                  connectionStatus === 'connected'
+                    ? 'bg-emerald-500 animate-pulse'
+                    : connectionStatus === 'relay'
+                    ? 'bg-sky-500 animate-pulse'
+                    : 'bg-sky-400'
+                }`}
+              />
+              <span className="text-[10px] font-black uppercase tracking-wider text-sky-900">
+                {connectionStatus === 'connected'
+                  ? 'Live P2P HD'
+                  : connectionStatus === 'relay'
+                  ? 'Cross-Network Relay'
+                  : 'Connecting...'}
+              </span>
+            </div>
+          )}
+        </div>
       </header>
+
+      {toastNotice && (
+        <div className="px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold shadow-xs flex items-center justify-between">
+          <span>{toastNotice}</span>
+          <button
+            type="button"
+            onClick={() => setToastNotice('')}
+            className="text-emerald-700 bg-transparent border-none cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {isSuperAdmin ? (
         <div className="bg-card rounded-[36px] p-8 border border-white shadow-sm text-left space-y-4">
@@ -458,7 +1471,9 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
             <div className="w-12 h-12 rounded-2xl bg-white text-primary flex items-center justify-center text-2xl shadow-xs">
               🛡️
             </div>
-            <h2 className="text-lg font-serif font-black text-gray-900">Village Baby Monitor is disabled for Super Admin.</h2>
+            <h2 className="text-lg font-serif font-black text-gray-900">
+              Village Baby Monitor is disabled for Super Admin.
+            </h2>
           </div>
           <button
             type="button"
@@ -486,214 +1501,702 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
             onClick={onBack}
             className="px-5 py-2.5 rounded-2xl bg-primary text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer"
           >
-            Back to Settings / Dashboard
+            Back to Dashboard
           </button>
         </div>
       ) : (
-      <>
-      {cameraPermission !== 'granted' && (
-        <div className="p-4 bg-white border border-sky-200 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs">
-          <div className="flex items-center gap-3 text-gray-700">
-            <Camera className="w-5 h-5 text-sky-600 shrink-0" />
-            <span className="font-semibold">
-              {cameraPermission === 'denied'
-                ? 'Camera permission is blocked in browser settings.'
-                : 'Camera permission is required for nursery video feeds.'}
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={isRequestingCamera}
-            onClick={() => requestCameraPermissionPrompt(false)}
-            className="px-4 py-2 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-black uppercase tracking-wider text-[10px] border-none cursor-pointer shrink-0 disabled:opacity-60"
-          >
-            {isRequestingCamera ? 'Requesting...' : 'Allow Camera Access'}
-          </button>
-        </div>
-      )}
+        <>
+          {cameraPermission !== 'granted' && (
+            <div className="p-4 bg-white border border-sky-200 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs">
+              <div className="flex items-center gap-3 text-gray-700">
+                <Camera className="w-5 h-5 text-sky-600 shrink-0" />
+                <span className="font-semibold">
+                  {cameraPermission === 'denied'
+                    ? 'Camera permission is blocked in browser settings.'
+                    : 'Allow camera access if using this device as the nursery stream camera.'}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={isRequestingCamera}
+                onClick={() => requestCameraPermissionPrompt(false)}
+                className="px-4 py-2 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-black uppercase tracking-wider text-[10px] border-none cursor-pointer shrink-0 disabled:opacity-60"
+              >
+                {isRequestingCamera ? 'Requesting...' : 'Allow Camera Access'}
+              </button>
+            </div>
+          )}
 
-      {errorMsg && (
-        <div className="p-4 bg-sky-50 border border-sky-100 rounded-3xl flex items-center gap-3 text-sky-900 text-xs font-bold shadow-sm">
-          <AlertCircle className="w-5 h-5 text-sky-600 shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+          {errorMsg && (
+            <div className="p-4 bg-sky-50 border border-sky-200 rounded-3xl flex items-center justify-between gap-3 text-sky-900 text-xs font-bold shadow-sm">
+              <div className="flex items-center gap-3">
+                <AlertCircle className="w-5 h-5 text-sky-600 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setErrorMsg('')}
+                className="text-sky-700 bg-transparent border-none cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
-      <AnimatePresence mode="wait">
-        {mode === 'selection' && (
-          <motion.div 
-            key="selection"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="grid grid-cols-1 md:grid-cols-2 gap-6"
-          >
-            <button
-              type="button"
-              onClick={startCameraMode}
-              className="p-8 rounded-[40px] bg-card border-2 border-white shadow-xl shadow-card/20 text-left space-y-6 group hover:border-sky-300 transition-all active:scale-98 cursor-pointer"
-            >
-              <div className="w-16 h-16 rounded-3xl bg-sky-100 text-sky-600 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">
-                <Camera className="w-8 h-8" />
-              </div>
-              <div className="space-y-2">
-                <h3 className="text-xl font-serif font-black text-gray-900">Set Up as Camera</h3>
-                <p className="text-xs text-gray-500 leading-relaxed font-medium">
-                  Use this device as the nursery camera. Place it near {babyName}'s crib and ensure it's connected to power.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-sky-600 pt-2">
-                <span>Start Streaming →</span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={startMonitorMode}
-              className="p-8 rounded-[40px] bg-card border-2 border-white shadow-xl shadow-card/20 text-left space-y-6 group hover:border-sky-300 transition-all active:scale-98 cursor-pointer"
-            >
-              <div className="w-16 h-16 rounded-3xl bg-sky-100 text-sky-600 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">
-                <MonitorIcon className="w-8 h-8" />
-              </div>
-              <div className="space-y-2">
-                <h3 className="text-xl font-serif font-black text-gray-900">Watch as Monitor</h3>
-                <p className="text-xs text-gray-500 leading-relaxed font-medium">
-                  Receive live audio and video from the nursery camera. Supports background audio and local recording.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-sky-600 pt-2">
-                <span>Connect to Village →</span>
-              </div>
-            </button>
-          </motion.div>
-        )}
-
-        {(mode === 'camera' || mode === 'monitor') && (
-          <motion.div 
-            key="active"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="space-y-6"
-          >
-            <div className="relative aspect-video bg-slate-900 rounded-[40px] overflow-hidden shadow-2xl border-4 border-white">
-              {mode === 'camera' ? (
-                <video 
-                  ref={localVideoRef} 
-                  autoPlay 
-                  muted 
-                  playsInline 
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <video 
-                  ref={remoteVideoRef} 
-                  autoPlay 
-                  playsInline 
-                  className="w-full h-full object-cover"
-                />
-              )}
-
-              <div className="absolute top-6 left-6 flex items-center gap-3">
-                <div className="px-3 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-[9px] font-black uppercase tracking-widest text-white flex items-center gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-                  <span>{mode === 'camera' ? 'Camera Mode' : 'Viewing Monitor'}</span>
-                </div>
-                {isRecording && (
-                  <div className="px-3 py-1.5 rounded-full bg-[#FFD6E8] backdrop-blur-md border border-white/20 text-[9px] font-black uppercase tracking-widest text-slate-800 flex items-center gap-2">
-                    <Circle className="w-1.5 h-1.5 fill-current" />
-                    <span>Recording</span>
+          {mode === 'selection' && (
+            <div className="space-y-6">
+              {/* Live Village Stream Status Strip */}
+              <div className="bg-white/90 border border-white rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
+                      broadcasters.length > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'
+                    }`}
+                  >
+                    <Video className="w-5 h-5" />
                   </div>
+                  <div>
+                    <p className="text-xs font-black text-gray-900">
+                      {broadcasters.length > 0
+                        ? `${broadcasters.map((b) => b.displayName).join(', ')} streaming live for ${babyName}`
+                        : `No nursery camera streaming yet for ${babyName}`}
+                    </p>
+                    <p className="text-[11px] text-gray-500">
+                      {viewers.length > 0
+                        ? `${viewers.length} Care Village member${viewers.length > 1 ? 's' : ''} watching`
+                        : 'Parents, Family Circle & Caregivers in your Care Village can watch together.'}
+                    </p>
+                  </div>
+                </div>
+                {broadcasters.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void startMonitorMode()}
+                    className="px-4 py-2.5 rounded-2xl bg-primary text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer shrink-0"
+                  >
+                    Watch Live &rarr;
+                  </button>
                 )}
               </div>
 
-              {connectionStatus === 'connecting' && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/60 backdrop-blur-sm space-y-4">
-                  <Loader2 className="w-12 h-12 text-sky-400 animate-spin" />
-                  <p className="text-white text-xs font-black uppercase tracking-widest">Establishing Peer Connection...</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <button
+                  type="button"
+                  onClick={() => void startCameraMode()}
+                  className="p-8 rounded-[36px] bg-card border-2 border-white shadow-lg text-left space-y-5 group hover:border-sky-300 transition-all cursor-pointer"
+                >
+                  <div className="w-16 h-16 rounded-3xl bg-sky-100 text-sky-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <Camera className="w-8 h-8" />
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-xl font-serif font-black text-gray-900">Broadcast Nursery Camera</h3>
+                    <p className="text-xs text-gray-600 leading-relaxed font-medium">
+                      Stream live video and audio from {babyName}&apos;s room to parents and Care Village members, with motion and sound alerts saved on this device.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-sky-700 pt-1">
+                    <span>Start Camera Stream &rarr;</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void startMonitorMode()}
+                  className="p-8 rounded-[36px] bg-card border-2 border-white shadow-lg text-left space-y-5 group hover:border-sky-300 transition-all cursor-pointer"
+                >
+                  <div className="w-16 h-16 rounded-3xl bg-sky-100 text-sky-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <MonitorIcon className="w-8 h-8" />
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-xl font-serif font-black text-gray-900">Watch Live Stream</h3>
+                    <p className="text-xs text-gray-600 leading-relaxed font-medium">
+                      Watch live video from {babyName}&apos;s room with your Care Village, check room updates, and save clips directly on this device.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-sky-700 pt-1">
+                    <span>{broadcasters.length > 0 ? 'Watch Live Now →' : 'Open Viewer & Wait →'}</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(mode === 'camera' || mode === 'monitor') && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Live Video Stage */}
+                <div className="lg:col-span-2 space-y-4">
+                  <div className="relative aspect-video bg-slate-900 rounded-[36px] overflow-hidden shadow-2xl border-4 border-white">
+                    {mode === 'camera' ? (
+                      <>
+                        <video
+                          ref={setLocalVideoEl}
+                          autoPlay
+                          muted
+                          playsInline
+                          onLoadedMetadata={() => {
+                            setIsLocalVideoReady(true);
+                            pushRelayFrameNow();
+                          }}
+                          onPlaying={() => {
+                            setIsLocalVideoReady(true);
+                            pushRelayFrameNow();
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                        {!isLocalVideoReady && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/70 space-y-2 p-6 text-center pointer-events-none">
+                            <Loader2 className="w-8 h-8 text-sky-400 animate-spin" />
+                            <p className="text-white text-xs font-black uppercase tracking-widest">
+                              Starting camera preview...
+                            </p>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <video
+                          ref={setRemoteVideoEl}
+                          autoPlay
+                          muted={isViewerMuted}
+                          playsInline
+                          onLoadedMetadata={() => setIsRemoteVideoReady(true)}
+                          onPlaying={() => setIsRemoteVideoReady(true)}
+                          className={`w-full h-full object-cover ${
+                            relayFrameUrl && (forceRelayMode || connectionStatus !== 'connected')
+                              ? 'opacity-0'
+                              : 'opacity-100'
+                          }`}
+                        />
+                        {relayFrameUrl && (forceRelayMode || connectionStatus !== 'connected') && (
+                          <img
+                            src={relayFrameUrl}
+                            alt={`Live nursery stream for ${babyName}`}
+                            className="absolute inset-0 w-full h-full object-cover"
+                          />
+                        )}
+                      </>
+                    )}
+
+                    <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className="px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-[10px] font-black uppercase tracking-wider text-white flex items-center gap-2">
+                          <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          <span>{mode === 'camera' ? 'Camera Broadcasting' : 'Live Viewer'}</span>
+                        </div>
+                        {latestInsight && (
+                          <div
+                            className={`px-3 py-1.5 rounded-full backdrop-blur-md border text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 ${
+                              latestInsight.severity === 'urgent'
+                                ? 'bg-rose-600/90 text-white border-rose-300'
+                                : latestInsight.severity === 'attention'
+                                ? 'bg-sky-600/90 text-white border-sky-200'
+                                : 'bg-emerald-600/90 text-white border-emerald-200'
+                            }`}
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>{latestInsight.title}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {isRecording && (
+                        <div className="px-3 py-1.5 rounded-full bg-[#FFD6E8] border border-white text-[10px] font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                          <Circle className="w-2 h-2 fill-current text-rose-600 animate-pulse" />
+                          <span>
+                            {recordingTag === 'ai_alert' ? 'Alert Clip' : 'REC'}{' '}
+                            {String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:
+                            {String(recordingSeconds % 60).padStart(2, '0')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {mode === 'monitor' && !relayFrameUrl && !isRemoteVideoReady && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-xs space-y-3 p-6 text-center">
+                        <Loader2 className="w-10 h-10 text-sky-400 animate-spin" />
+                        <p className="text-white text-xs font-black uppercase tracking-widest">
+                          {broadcasters.length > 0
+                            ? `Connecting to ${broadcasters[0].displayName}'s camera...`
+                            : 'Waiting for a Parent or Caregiver to start Nursery Camera...'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                    {/* Stream Action Controls */}
+                    <div className="bg-card p-4 rounded-[28px] border border-white shadow-sm flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {mode === 'camera' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleToggleMic}
+                              className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 border cursor-pointer transition-colors ${
+                                isMicMuted
+                                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                                  : 'bg-white border-sky-100 text-gray-800'
+                              }`}
+                            >
+                              {isMicMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-sky-600" />}
+                              <span>{isMicMuted ? 'Mic Muted' : 'Mic Live'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleCameraFacing()}
+                              className="px-3.5 py-2.5 rounded-2xl text-xs font-bold bg-white border border-sky-100 text-gray-800 flex items-center gap-2 cursor-pointer"
+                            >
+                              <RefreshCw className="w-4 h-4 text-sky-600" />
+                              <span>Flip Camera</span>
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleToggleViewerAudio}
+                              className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 border cursor-pointer ${
+                                isViewerMuted
+                                  ? 'bg-slate-100 border-slate-200 text-slate-700'
+                                  : 'bg-white border-sky-100 text-gray-800'
+                              }`}
+                            >
+                              {isViewerMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-sky-600" />}
+                              <span>{isViewerMuted ? 'Unmute Audio' : 'Audio On'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setForceRelayMode((prev) => !prev)}
+                              className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 border cursor-pointer ${
+                                forceRelayMode
+                                  ? 'bg-sky-100 border-sky-300 text-sky-900'
+                                  : 'bg-white border-sky-100 text-gray-800'
+                              }`}
+                            >
+                              <Wifi className="w-4 h-4 text-sky-600" />
+                              <span>{forceRelayMode ? 'Relay Preferred' : 'Auto P2P / Relay'}</span>
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isRecording
+                              ? stopRecordingInternal()
+                              : startLocalRecording({ triggerType: 'manual' })
+                          }
+                          className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 border cursor-pointer ${
+                            isRecording
+                              ? 'bg-[#FFD6E8] border-rose-200 text-slate-900'
+                              : 'bg-white border-sky-100 text-gray-800'
+                          }`}
+                        >
+                          {isRecording ? <Square className="w-4 h-4 fill-current" /> : <Circle className="w-4 h-4 text-rose-500" />}
+                          <span>{isRecording ? 'Stop & Save' : 'Record Locally'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isAnalyzingFrame}
+                          onClick={() => {
+                            if (mode === 'monitor' && !remoteVideoRef.current?.videoWidth && !relayFrameUrl) {
+                              sendWs({ type: 'request-ai-check', question: '' });
+                              showToast('Requested room check from nursery camera.');
+                            } else {
+                              void runRoomCheck('');
+                            }
+                          }}
+                          className="px-3.5 py-2.5 rounded-2xl text-xs font-bold bg-primary text-white border-none flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                          {isAnalyzingFrame ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
+                          <span>{isAnalyzingFrame ? 'Checking...' : 'Check Room'}</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void stopSession(true).then(() => setMode('selection'))}
+                        className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 border-none cursor-pointer"
+                      >
+                        <VideoOff className="w-4 h-4" />
+                        <span>End Stream</span>
+                      </button>
+                    </div>
+
+                    {/* Live Sensors + Toggles */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="bg-white rounded-3xl p-4 border border-white shadow-xs space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-gray-600">
+                          <span className="flex items-center gap-1.5">
+                            <Activity className="w-3.5 h-3.5 text-sky-600" />
+                            Motion Level
+                          </span>
+                          <span className="text-gray-900 font-black">{motionScore}%</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full bg-sky-500 transition-all duration-300"
+                            style={{ width: `${motionScore}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-3xl p-4 border border-white shadow-xs space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-gray-600">
+                          <span className="flex items-center gap-1.5">
+                            <Volume2 className="w-3.5 h-3.5 text-primary" />
+                            Sound Level
+                          </span>
+                          <span className="text-gray-900 font-black">{audioDb} dB</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full bg-primary transition-all duration-300"
+                            style={{ width: `${audioDb}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-3xl p-4 border border-white shadow-xs flex flex-col justify-center gap-2">
+                        <label className="flex items-center justify-between text-[11px] font-bold text-gray-700 cursor-pointer">
+                          <span>Auto Room Check</span>
+                          <input
+                            type="checkbox"
+                            checked={autoRoomCheckEnabled}
+                            onChange={(e) => setAutoRoomCheckEnabled(e.target.checked)}
+                            className="accent-primary w-4 h-4"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between text-[11px] font-bold text-gray-700 cursor-pointer">
+                          <span>Auto-Save Alert Clips</span>
+                          <input
+                            type="checkbox"
+                            checked={autoSaveAlertClips}
+                            onChange={(e) => setAutoSaveAlertClips(e.target.checked)}
+                            className="accent-primary w-4 h-4"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Sidebar: Room Status & Care Village Room */}
+                  <div className="space-y-4">
+                    <div className="bg-card rounded-[32px] p-5 border border-white shadow-sm space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Eye className="w-4 h-4 text-primary" />
+                          <h3 className="text-sm font-serif font-black text-gray-900">Room Status</h3>
+                        </div>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">
+                          Shared Live
+                        </span>
+                      </div>
+
+                      {roomCheckErrorMsg && (
+                        <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold">
+                          {roomCheckErrorMsg}
+                        </div>
+                      )}
+
+                      {latestInsight ? (
+                        <div className={`p-4 rounded-2xl border space-y-2 ${severityStyles[latestInsight.severity]}`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black">{latestInsight.title}</span>
+                            <span className="text-[10px] font-bold opacity-75">
+                              {new Date(latestInsight.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <p className="text-xs leading-relaxed font-medium">{latestInsight.summary}</p>
+                          {latestInsight.safetyCheck && (
+                            <p className="text-[11px] opacity-90">
+                              <strong>Airway &amp; Visibility:</strong> {latestInsight.safetyCheck}
+                            </p>
+                          )}
+                          {latestInsight.soothingTip && (
+                            <p className="text-[11px] opacity-90">
+                              <strong>Care Tip:</strong> {latestInsight.soothingTip}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-gray-600 leading-relaxed">
+                          Checks movement, sound, and crib visibility when a stream starts, when activity spikes, or when you tap <strong>Check Room</strong>. Updates appear live for everyone in your Care Village.
+                        </p>
+                      )}
+
+                      <form onSubmit={handleRoomCheckSubmit} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={roomQuestion}
+                          onChange={(e) => setRoomQuestion(e.target.value)}
+                          placeholder="Ask a question about the room..."
+                          className="flex-1 px-3 py-2 rounded-2xl bg-white border border-sky-100 text-xs text-gray-800 focus:outline-none focus:border-primary"
+                        />
+                        <button
+                          type="submit"
+                          disabled={isAnalyzingFrame}
+                          className="p-2.5 rounded-2xl bg-primary text-white border-none cursor-pointer disabled:opacity-60"
+                          title="Check Room"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
+
+                      {insights.length > 1 && (
+                        <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                          {insights.slice(1, 6).map((item) => (
+                            <div key={item.id} className="p-2.5 rounded-2xl bg-white/80 border border-white text-[11px]">
+                              <div className="flex items-center justify-between font-bold text-gray-800">
+                                <span>{item.title}</span>
+                                <span className="text-[10px] text-gray-400">
+                                  {new Date(item.timestamp).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                              <p className="text-gray-600 mt-0.5 line-clamp-2">{item.summary}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Connected Village Members + Quick Notes */}
+                    <div className="bg-card rounded-[32px] p-5 border border-white shadow-sm space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-serif font-black text-gray-900">Care Village Connected</h3>
+                        <span className="text-[10px] font-black text-primary uppercase tracking-wider">
+                          {broadcasters.length + viewers.length} Live
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {broadcasters.map((b) => (
+                          <span
+                            key={b.peerId}
+                            className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold"
+                          >
+                            📷 {b.displayName} ({ROLE_DISPLAY[b.userRole] || 'Family'})
+                          </span>
+                        ))}
+                        {viewers.map((v) => (
+                          <span
+                            key={v.peerId}
+                            className="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-[10px] font-bold"
+                          >
+                            👀 {v.displayName} ({ROLE_DISPLAY[v.userRole] || 'Family'})
+                          </span>
+                        ))}
+                      </div>
+
+                      <form onSubmit={handleSendVillageNote} className="flex items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={noteInput}
+                          onChange={(e) => setNoteInput(e.target.value)}
+                          placeholder="Send quick Village check-in..."
+                          className="flex-1 px-3 py-2 rounded-2xl bg-white border border-sky-100 text-xs text-gray-800 focus:outline-none focus:border-primary"
+                        />
+                        <button
+                          type="submit"
+                          className="px-3 py-2 rounded-2xl bg-sky-600 text-white text-[10px] font-black uppercase tracking-wider border-none cursor-pointer"
+                        >
+                          Send
+                        </button>
+                      </form>
+
+                      {villageNotes.length > 0 && (
+                        <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                          {villageNotes.map((n) => (
+                            <div key={n.id} className="px-3 py-2 rounded-2xl bg-white/90 text-[11px] text-gray-700">
+                              <span className="font-bold text-gray-900">{n.fromName}: </span>
+                              <span>{n.note}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              )}
+              </div>
+          )}
+
+          {/* Local Device Video Vault (IndexedDB) */}
+          <section className="bg-card rounded-[36px] p-6 sm:p-8 border border-white shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-white text-primary flex items-center justify-center shadow-xs">
+                  <HardDrive className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-serif font-black text-gray-900">
+                    Saved Locally on This Device ({localClips.length})
+                  </h3>
+                  <p className="text-[11px] text-gray-500 font-medium">
+                    Stored privately in this device&apos;s browser storage ({formatBytesCompact(totalLocalBytes)} used) &mdash; never uploaded to cloud servers.
+                  </p>
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-card p-6 rounded-[32px] border border-white shadow-sm flex flex-col justify-between gap-4">
-                <div className="space-y-1">
-                  <p className="text-[9px] font-black uppercase tracking-widest text-primary">Village Network</p>
-                  <h4 className="text-sm font-bold text-gray-900 truncate">
-                    {userRole === 'admin' ? normalizedToken : `${babyName} Care Monitor`}
-                  </h4>
-                </div>
-                <div className="flex items-center gap-2 text-[10px] text-gray-500 font-medium">
-                  <ShieldCheck className="w-3.5 h-3.5 text-sky-600" />
-                  <span>Direct P2P Stream</span>
-                </div>
+            {localClips.length === 0 ? (
+              <div className="p-6 rounded-3xl bg-white/70 border border-white text-center text-xs text-gray-500 font-medium">
+                No clips saved on this device yet. Tap <strong>Record Locally</strong> during a stream or leave <strong>Auto-Save Alert Clips</strong> on to capture moments locally.
               </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {localClips.map((clip) => (
+                  <div
+                    key={clip.id}
+                    className="bg-white rounded-3xl p-4 border border-sky-100 shadow-xs flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2">
+                      {clip.thumbnailDataUrl ? (
+                        <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900">
+                          <img
+                            src={clip.thumbnailDataUrl}
+                            alt={clip.aiTitle || `${clip.babyName} clip`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handlePlayLocalClip(clip)}
+                            className="absolute inset-0 flex items-center justify-center bg-black/25 hover:bg-black/40 transition-colors border-none cursor-pointer"
+                            title="Play clip"
+                          >
+                            <div className="w-11 h-11 rounded-full bg-white text-primary flex items-center justify-center shadow-md">
+                              <Play className="w-5 h-5 fill-current ml-0.5" />
+                            </div>
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handlePlayLocalClip(clip)}
+                          className="w-full py-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center gap-2 text-xs font-bold border-none cursor-pointer"
+                        >
+                          <Play className="w-4 h-4 fill-current" />
+                          <span>Play Local Clip</span>
+                        </button>
+                      )}
 
-              <div className="bg-card p-4 rounded-[32px] border border-white shadow-sm flex items-center justify-around gap-2">
-                <button
-                  type="button"
-                  onClick={toggleRecording}
-                  className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all cursor-pointer border-none shadow-md ${
-                    isRecording ? 'bg-[#FFD6E8] text-slate-800' : 'bg-white text-gray-600 hover:bg-sky-50'
-                  }`}
-                  title={isRecording ? 'Stop Recording' : 'Record & Save Locally'}
-                >
-                  {isRecording ? <Square className="w-6 h-6 fill-current" /> : <Circle className="w-6 h-6" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stopSession().then(() => setMode('selection'))}
-                  className="w-14 h-14 rounded-2xl bg-white text-gray-600 hover:bg-sky-50 flex items-center justify-center transition-all cursor-pointer border-none shadow-md"
-                  title="Stop Session"
-                >
-                  <VideoOff className="w-6 h-6" />
-                </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                            clip.triggerType === 'ai_alert'
+                              ? 'bg-sky-100 text-sky-800'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {clip.triggerType === 'ai_alert' ? clip.aiTitle || 'Alert Clip' : 'Manual Recording'}
+                        </span>
+                        <span className="text-[10px] font-bold text-gray-500">
+                          {clip.durationSec}s &bull; {formatBytesCompact(clip.sizeBytes)}
+                        </span>
+                      </div>
+
+                      {clip.aiSummary && (
+                        <p className="text-[11px] text-gray-600 line-clamp-2">{clip.aiSummary}</p>
+                      )}
+
+                      <p className="text-[10px] text-gray-400">
+                        {new Date(clip.createdAt).toLocaleString()} &bull;{' '}
+                        {clip.capturedByMode === 'camera' ? 'Camera Device' : 'Viewer Device'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadLocalClip(clip)}
+                        className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-bold flex items-center gap-1 border-none cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteLocalClip(clip.id)}
+                        className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold flex items-center gap-1 border-none cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
+            )}
+          </section>
 
-              <div className="bg-card p-6 rounded-[32px] border border-white shadow-sm space-y-2 col-span-1 sm:col-span-2">
-                <div className="flex items-center gap-2">
-                  <Info className="w-4 h-4 text-sky-600" />
-                  <p className="text-[10px] font-black uppercase tracking-widest text-gray-900">Privacy Notice</p>
-                </div>
-                <p className="text-[11px] text-gray-500 font-medium leading-relaxed">
-                  Ama Baby Monitor establishes a direct peer-to-peer WebRTC (STUN) connection between devices inside your Care Village. Video and audio stay device-to-device and recordings save locally. On restrictive mobile networks or firewalls without relay servers, connect both devices to Wi-Fi.
+          {/* Privacy & Connection Guide */}
+          <section className="bg-sky-50/50 border border-sky-100 rounded-[36px] p-6 sm:p-8 space-y-4 text-left">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-sky-200 text-sky-700 flex items-center justify-center">
+                <Info className="w-5 h-5" />
+              </div>
+              <h3 className="text-lg font-serif font-black text-gray-900">How Live Streaming &amp; Local Saving Work</h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-xs text-gray-600 leading-relaxed">
+              <div>
+                <p className="font-bold text-gray-900 mb-1">1. Multi-Device Care Village Sync</p>
+                <p>
+                  Parents, Family Circle, and Caregivers signed into the same Care Village connect into one private live room—supporting peer-to-peer HD video on Wi-Fi plus automatic live frame relay across separate networks.
+                </p>
+              </div>
+              <div>
+                <p className="font-bold text-gray-900 mb-1">2. Motion, Sound &amp; Room Checks</p>
+                <p>
+                  Motion and sound levels are measured directly on the camera device. Optional room checks summarize crib visibility and baby&apos;s posture for everyone watching.
+                </p>
+              </div>
+              <div>
+                <p className="font-bold text-gray-900 mb-1">3. Saved on This Device</p>
+                <p>
+                  Video recordings from both the camera and any connected viewer save privately in this browser&apos;s local storage and are never uploaded to cloud servers.
                 </p>
               </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      </>
+          </section>
+        </>
       )}
 
-      {!isSuperAdmin && (
-      <section className="bg-sky-50/50 border border-sky-100 rounded-[40px] p-8 space-y-6 text-left">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-sky-200 text-sky-700 flex items-center justify-center">
-            <Wifi className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-lg font-serif font-black text-gray-900">How to use Village Monitor</h3>
+      {/* Local Video Playback Modal */}
+      {playingClip && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[32px] max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-serif font-black text-gray-900">
+                  {playingClip.meta.aiTitle || `${playingClip.meta.babyName} Local Recording`}
+                </h3>
+                <p className="text-[11px] text-gray-500">
+                  {new Date(playingClip.meta.createdAt).toLocaleString()} &bull; {playingClip.meta.durationSec}s
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseClipPlayer}
+                className="w-9 h-9 rounded-full bg-slate-100 text-gray-700 flex items-center justify-center border-none cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <video src={playingClip.url} controls autoPlay playsInline className="w-full rounded-2xl bg-black max-h-[60vh]" />
+            {playingClip.meta.aiSummary && (
+              <p className="text-xs text-gray-700 bg-sky-50 border border-sky-100 rounded-2xl p-3">
+                {playingClip.meta.aiSummary}
+              </p>
+            )}
           </div>
         </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="space-y-2">
-            <div className="w-7 h-7 rounded-lg bg-sky-200 text-sky-800 flex items-center justify-center text-xs font-black">1</div>
-            <p className="text-xs font-bold text-gray-800">Set Up Camera</p>
-            <p className="text-[11px] text-gray-500 leading-relaxed">Open Ama on the device you want to use as a camera and select "Set Up as Camera". Keep the screen on.</p>
-          </div>
-          <div className="space-y-2">
-            <div className="w-7 h-7 rounded-lg bg-sky-200 text-sky-800 flex items-center justify-center text-xs font-black">2</div>
-            <p className="text-xs font-bold text-gray-800">Connect Monitor</p>
-            <p className="text-[11px] text-gray-500 leading-relaxed">On your second device (phone/tablet), open this screen and select "Watch as Monitor".</p>
-          </div>
-          <div className="space-y-2">
-            <div className="w-7 h-7 rounded-lg bg-sky-200 text-sky-800 flex items-center justify-center text-xs font-black">3</div>
-            <p className="text-xs font-bold text-gray-800">Stay Synced</p>
-            <p className="text-[11px] text-gray-500 leading-relaxed">Both devices pair directly inside your baby&apos;s connected Care Village (works best when both devices share home Wi-Fi; strict carrier firewalls may block direct P2P streams).</p>
-          </div>
-        </div>
-      </section>
       )}
     </div>
   );

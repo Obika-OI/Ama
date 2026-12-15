@@ -262,6 +262,149 @@ export const compressImageFileToDataUrl = (
   });
 };
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Compresses an uploaded File or existing data URL into a compact JPEG base64 link
+ * sized safely for storage inside an individual Firestore database record (<< 1 MB limit).
+ */
+export const compressImageForDatabase = async (
+  fileOrDataUrl: File | string,
+  maxBase64Chars = 360_000
+): Promise<string> => {
+  const rawUrl =
+    typeof fileOrDataUrl === 'string'
+      ? fileOrDataUrl
+      : await readFileAsDataUrl(fileOrDataUrl);
+
+  if (typeof document === 'undefined' || !rawUrl.startsWith('data:image/')) {
+    return rawUrl;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const widths = [960, 760, 600, 460];
+        const qualities = [0.76, 0.64, 0.52];
+        let best = rawUrl;
+
+        for (const maxWidth of widths) {
+          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+          const targetW = Math.max(1, Math.round(img.width * scale));
+          const targetH = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) continue;
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+
+          for (const q of qualities) {
+            const candidate = canvas.toDataURL('image/jpeg', q);
+            if (candidate.length < best.length || !best.startsWith('data:image/jpeg')) {
+              best = candidate;
+            }
+            if (candidate.length <= maxBase64Chars) {
+              resolve(candidate);
+              return;
+            }
+          }
+        }
+        resolve(best);
+      } catch {
+        resolve(rawUrl);
+      }
+    };
+    img.onerror = () => resolve(rawUrl);
+    img.src = rawUrl;
+  });
+};
+
+/**
+ * Strips heavy data:image base64 strings from monolithic summary documents
+ * (/users/{uid}, /villages/{token}, shared_logs/latest) while preserving lightweight metadata
+ * because full base64 links are stored in dedicated /villages/{token}/logs/{logId} docs.
+ */
+export const stripHeavyMemoryImagesForSummary = (items: any[]): any[] => {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, 50).map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    const rawUrl = typeof item.url === 'string' ? item.url : '';
+    const rawImage = typeof item.image === 'string' ? item.image : '';
+    const hasDataUrl = rawUrl.startsWith('data:image/') || rawImage.startsWith('data:image/');
+    if (!hasDataUrl) {
+      return {
+        ...item,
+        ...(rawUrl || rawImage ? { hasImage: true } : {}),
+      };
+    }
+    const { image: _ignoredImage, ...rest } = item;
+    return {
+      ...rest,
+      url: '',
+      hasImage: true,
+    };
+  });
+};
+
+/**
+ * Merges memory arrays without allowing stripped summary metadata (url: '')
+ * to overwrite an existing valid base64 or https image link.
+ */
+export const mergeMemoryRecords = (baseList: any[], incomingList: any[]): any[] => {
+  const map = new Map<string, any>();
+  const keyOf = (item: any, idx: number) =>
+    String(item?.id || `${item?.date || ''}_${item?.note || idx}`);
+
+  const mergeEntry = (existing: any, incoming: any, fallbackKey: string) => {
+    if (!existing) return incoming;
+    const existingUrl = typeof existing.url === 'string' && existing.url.trim()
+      ? existing.url
+      : typeof existing.image === 'string' && existing.image.trim()
+        ? existing.image
+        : '';
+    const incomingUrl = typeof incoming.url === 'string' && incoming.url.trim()
+      ? incoming.url
+      : typeof incoming.image === 'string' && incoming.image.trim()
+        ? incoming.image
+        : '';
+    const existingTs = new Date(existing.updatedAt || existing.date || 0).getTime() || 0;
+    const incomingTs = new Date(incoming.updatedAt || incoming.date || 0).getTime() || 0;
+    const newer = incomingTs >= existingTs ? { ...existing, ...incoming } : { ...incoming, ...existing };
+    const resolvedUrl = incomingUrl || existingUrl;
+    return {
+      ...newer,
+      id: newer.id || fallbackKey,
+      url: resolvedUrl,
+      hasImage: Boolean(resolvedUrl || newer.hasImage),
+    };
+  };
+
+  (Array.isArray(baseList) ? baseList : []).forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    const key = keyOf(item, idx);
+    map.set(key, mergeEntry(map.get(key), item, key));
+  });
+
+  (Array.isArray(incomingList) ? incomingList : []).forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    const key = keyOf(item, idx);
+    map.set(key, mergeEntry(map.get(key), item, key));
+  });
+
+  return Array.from(map.values()).sort(
+    (a, b) => (new Date(b?.date || 0).getTime() || 0) - (new Date(a?.date || 0).getTime() || 0)
+  );
+};
+
 export const drawThreeRandomQuests = (): Activity[] => {
   const shuffled = secureShuffle(QUEST_POOL);
   return shuffled.slice(0, 3).map((q) => ({
@@ -269,3 +412,4 @@ export const drawThreeRandomQuests = (): Activity[] => {
     isCompleted: false,
   }));
 };
+

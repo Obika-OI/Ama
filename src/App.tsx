@@ -7,7 +7,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { MOCK_MEALS } from './constants';
 import { Meal, Activity, Reminder, PRNDoseLog, PRNSchedule } from './types';
 import { DEFAULT_VACCINE_SCHEDULE, sanitizeVaccineSchedule } from './constants/babyData';
-import { calculateBabyAge, drawThreeRandomQuests, encryptString, decryptString, processCloudData, encodeBase64Utf8, decodeBase64Utf8 } from './utils/helpers';
+import { calculateBabyAge, drawThreeRandomQuests, encryptString, decryptString, processCloudData, encodeBase64Utf8, decodeBase64Utf8, stripHeavyMemoryImagesForSummary, mergeMemoryRecords } from './utils/helpers';
+import { saveMemoriesToIdb, loadMemoriesFromIdb, clearMemoriesFromIdb } from './utils/memoryCacheStore';
 import { apiFetch, setInMemoryAdminToken } from './utils/apiClient';
 import { getDueRemindersNow, parseToMinutes, playSynthesizedChime } from './utils/scheduleEngine';
 import { ActiveAlarmModal } from './components/ActiveAlarmModal';
@@ -73,6 +74,7 @@ import {
   updateVillageMemberAccess,
   propagateVillagePermissions,
   upsertVillageBabyLog,
+  deleteVillageBabyLog,
   upsertVillageFamilyDiaryEntry,
   pushSharedLogsSnapshot,
   pushFamilyDiarySnapshot,
@@ -2027,9 +2029,20 @@ export default function App() {
   });
 
   const [memories, setMemories] = useState<any[]>(() => {
-    const saved = localStorage.getItem('memories');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('memories');
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
   });
+
+  useEffect(() => {
+    let active = true;
+    loadMemoriesFromIdb().then((cached) => {
+      if (!active || !cached.length) return;
+      setMemories((prev) => mergeMemoryRecords(prev, cached));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // Lifted Baby Care Logs so all tabs & Village members share live Firestore state
   const [feedingLogs, setFeedingLogs] = useState<any[]>(() => {
@@ -2092,7 +2105,18 @@ export default function App() {
   const [verifiedVillageKey, setVerifiedVillageKey] = useState<string>('');
 
   useEffect(() => { localStorage.setItem('userRole', userRole); }, [userRole]);
-  useEffect(() => { localStorage.setItem('memories', JSON.stringify(memories)); }, [memories]);
+  useEffect(() => {
+    void saveMemoriesToIdb(memories);
+    try {
+      localStorage.setItem('memories', JSON.stringify(memories));
+    } catch {
+      try {
+        localStorage.setItem('memories', JSON.stringify(stripHeavyMemoryImagesForSummary(memories)));
+      } catch {
+        // IndexedDB holds full base64 memory links when localStorage is full
+      }
+    }
+  }, [memories]);
   useEffect(() => { localStorage.setItem('local_feeding_logs', JSON.stringify(feedingLogs)); }, [feedingLogs]);
   useEffect(() => { localStorage.setItem('sleep_logs', JSON.stringify(sleepLogs)); }, [sleepLogs]);
   useEffect(() => { localStorage.setItem('hygiene_log', JSON.stringify(hygieneLog)); }, [hygieneLog]);
@@ -2556,6 +2580,7 @@ export default function App() {
     localStorage.removeItem('observationLogs');
     localStorage.removeItem('loggedMoods');
     localStorage.removeItem('memories');
+    void clearMemoriesFromIdb();
     localStorage.removeItem('allergenMatrix');
     localStorage.removeItem('vaccineSchedule');
     localStorage.removeItem('activities');
@@ -2921,7 +2946,9 @@ export default function App() {
                 if (cloudData.reminders !== undefined) setReminders(cloudData.reminders);
                 if (cloudData.vaccineSchedule !== undefined) setVaccineSchedule(sanitizeVaccineSchedule(cloudData.vaccineSchedule));
                 if (cloudData.userRole === 'admin' && !activeVillageToken) setUserRole('admin');
-                if (cloudData.memories !== undefined) setMemories(cloudData.memories);
+                if (Array.isArray(cloudData.memories)) {
+                  setMemories((prev) => mergeMemoryRecords(prev, cloudData.memories));
+                }
               }
               
               localStorage.setItem('lastLocalUpdate', cloudTime.toString());
@@ -3559,7 +3586,7 @@ export default function App() {
         }
         if (Array.isArray(bundle.memories)) {
           const incoming = bundle.memories;
-          setMemories((prev) => mergeLogArraysByIdentity(prev, incoming.map((p, i) => ({ docId: p.id || `smem_${i}`, payload: p }))));
+          setMemories((prev) => mergeMemoryRecords(prev, incoming));
         }
         if (Array.isArray(bundle.personalRecipes)) {
           const incoming = bundle.personalRecipes;
@@ -3613,7 +3640,9 @@ export default function App() {
         if (rems.length) setReminders((prev) => mergeLogArraysByIdentity(prev, rems));
 
         const mems = byType('memory');
-        if (mems.length) setMemories((prev) => mergeLogArraysByIdentity(prev, mems));
+        if (mems.length) {
+          setMemories((prev) => mergeMemoryRecords(prev, mems.map((m) => ({ ...m.payload, id: m.payload?.id || m.docId }))));
+        }
 
         const recs = byType('recipe');
         if (recs.length) setPersonalRecipes((prev) => mergeLogArraysByIdentity(prev, recs));
@@ -3764,7 +3793,7 @@ export default function App() {
         pushChangedArrayItems('quest', questLogs),
         pushChangedArrayItems('reading', readingLogs),
         pushChangedArrayItems('reminder', reminders),
-        pushChangedArrayItems('memory', memories.slice(0, 15)),
+        pushChangedArrayItems('memory', memories.slice(0, 50)),
         pushChangedArrayItems('recipe', personalRecipes.slice(0, 20)),
         pushChangedArrayItems('schedule', scheduledMeals, { _schedKind: 'meal' }),
         pushChangedArrayItems('schedule', scheduledActivities, { _schedKind: 'activity' }),
@@ -4394,18 +4423,20 @@ export default function App() {
   };
 
   const sanitizeMemoriesForCloud = (items: any[]): any[] => {
-    if (!Array.isArray(items)) return [];
-    let totalImageChars = 0;
-    return items.slice(0, 20).map((item) => {
-      if (!item || typeof item !== 'object') return item;
-      const url = typeof item.url === 'string' ? item.url : '';
-      if (!url.startsWith('data:image/')) return item;
-      if (url.length > 250_000 || totalImageChars + url.length > 420_000) {
-        return { ...item, url: '' };
-      }
-      totalImageChars += url.length;
-      return item;
-    });
+    return stripHeavyMemoryImagesForSummary(items);
+  };
+
+  const handleDeleteMemory = async (mem: any) => {
+    if (!mem?.id) return;
+    setMemories((prev) => prev.filter((item) => item?.id !== mem.id));
+    if (isSuperAdmin || !currentUser || !activeVillageToken || userRole !== 'admin') return;
+    const docId = getStableLogId('memory', mem);
+    pushedLogSignaturesRef.current.delete(docId);
+    try {
+      await deleteVillageBabyLog(activeVillageToken, docId, villageOwnerId);
+    } catch (err) {
+      console.warn('Unable to delete memory record from Firestore:', err);
+    }
   };
 
   const buildCloudStatePayload = () => {
@@ -4517,7 +4548,9 @@ export default function App() {
     if (Array.isArray(payload.questLogs)) setQuestLogs(payload.questLogs);
     if (Array.isArray(payload.readingLogs)) setReadingLogs(payload.readingLogs);
     if (payload.userRole === 'admin' && !activeTokenForRole) setUserRole('admin');
-    if (payload.memories !== undefined) setMemories(payload.memories);
+    if (Array.isArray(payload.memories)) {
+      setMemories((prev) => mergeMemoryRecords(prev, payload.memories));
+    }
   };
 
   const mergeSyncArray = <T extends Record<string, any>>(
@@ -5008,6 +5041,7 @@ export default function App() {
               setLoggedMoods={setLoggedMoods}
               memories={memories}
               setMemories={setMemories}
+              onDeleteMemory={userRole === 'admin' ? handleDeleteMemory : undefined}
               setAllTimePoints={setAllTimePoints}
               setDailyStreak={setDailyStreak}
               setLastQuestDate={setLastQuestDate}
@@ -5038,6 +5072,8 @@ export default function App() {
               onBack={() => setActiveScreen('home')} 
               villageToken={isSuperAdmin ? undefined : (activeVillageToken || localStorage.getItem('ama_village_sync_token') || undefined)}
               babyName={babyName}
+              babyAge={babyAge}
+              parentName={parentName}
               userRole={userRole}
               isSuperAdmin={isSuperAdmin}
             />

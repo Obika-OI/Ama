@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { stripHeavyMemoryImagesForSummary } from './helpers';
 import { secureRandomToken } from './ids';
 
 export type VillageRole = 'admin' | 'family' | 'nanny';
@@ -822,15 +823,24 @@ export async function propagateVillagePermissions(params: {
  * Strips heavy/oversized fields and undefined values from a Firestore map payload
  * so it stays cleanly within firebase-blueprint.json bounds (<= 40 keys).
  */
-function sanitizePayloadMap(raw: Record<string, any>): Record<string, any> {
+function sanitizePayloadMap(raw: Record<string, any>, logType?: VillageLogType): Record<string, any> {
   const clean: Record<string, any> = {};
   const keys = Object.keys(raw || {}).slice(0, 40);
   for (const k of keys) {
     const v = raw[k];
     if (v === undefined) continue;
     if (typeof v === 'string') {
-      // Avoid writing giant raw base64 blobs into log docs
-      clean[k] = v.length > 40000 ? v.slice(0, 40000) : v;
+      if (
+        logType === 'memory' &&
+        (k === 'url' || k === 'image') &&
+        (v.startsWith('data:image/') || v.startsWith('https://') || v.startsWith('http://'))
+      ) {
+        // Store the complete base64 image link in its own memory document (<< 1 MB limit) without corrupting truncation
+        clean[k] = v.length <= 650_000 ? v : '';
+      } else {
+        // Avoid writing giant raw base64 blobs into general log docs
+        clean[k] = v.length > 40000 ? v.slice(0, 40000) : v;
+      }
     } else if (v === null || typeof v === 'number' || typeof v === 'boolean' || Array.isArray(v) || typeof v === 'object') {
       clean[k] = v;
     }
@@ -908,7 +918,7 @@ export async function upsertVillageBabyLog(params: {
     ...(date ? { date: String(date).slice(0, 64) } : {}),
     timestamp: String(timestamp || nowIso).slice(0, 64),
     viewerUids: boundedViewers,
-    payload: sanitizePayloadMap(payload),
+    payload: sanitizePayloadMap(payload, logType),
     createdAt: preservedCreatedAt,
     updatedAt: nowIso
   };
@@ -999,13 +1009,8 @@ export async function pushSharedLogsSnapshot(params: {
   if (!isValidFirestoreId(villageToken) || !isValidFirestoreId(villageOwnerId) || !isValidFirestoreId(userId)) return;
 
   const nowIso = new Date().toISOString();
-  // Keep memories compact in shared snapshot (avoid exceeding 1MB doc limit)
-  const compactMemories = Array.isArray(payload.memories)
-    ? payload.memories.slice(0, 30).map((m: any) => ({
-        ...m,
-        image: typeof m?.image === 'string' && m.image.length > 35000 ? '' : m?.image
-      }))
-    : [];
+  // Keep memories compact in shared snapshot (full base64 links live in /villages/{token}/logs/{logId})
+  const compactMemories = stripHeavyMemoryImagesForSummary(payload.memories || []);
 
   const sanitizedPayload: Record<string, any> = {
     loggedMeals: (payload.loggedMeals || []).slice(0, 150),
@@ -1147,11 +1152,17 @@ export function mergeLogArraysByIdentity<T extends Record<string, any>>(
     if (!existing) {
       map.set(key, { ...payload, id: itemId });
     } else {
-      const existingTs = new Date(existing.updatedAt || existing.timestamp || 0).getTime() || 0;
-      const incomingTs = new Date(payload.updatedAt || payload.timestamp || 0).getTime() || 0;
-      if (incomingTs >= existingTs) {
-        map.set(key, { ...existing, ...payload, id: itemId });
+      const existingTs = new Date(existing.updatedAt || existing.timestamp || existing.date || 0).getTime() || 0;
+      const incomingTs = new Date(payload.updatedAt || payload.timestamp || payload.date || 0).getTime() || 0;
+      const merged: Record<string, any> =
+        incomingTs >= existingTs ? { ...existing, ...payload, id: itemId } : { ...payload, ...existing, id: itemId };
+      const existingUrl = typeof existing.url === 'string' && existing.url.trim() ? existing.url : '';
+      const incomingUrl = typeof payload.url === 'string' && payload.url.trim() ? payload.url : '';
+      if (existingUrl || incomingUrl) {
+        merged.url = incomingUrl || existingUrl;
+        merged.hasImage = true;
       }
+      map.set(key, merged as T);
     }
   });
 
