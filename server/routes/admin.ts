@@ -29,9 +29,11 @@ import {
 } from "../store";
 
 const adminAiRateLimiter = createRateLimiter({ maxRequests: 12, windowMs: 60_000, scope: "admin_ai" });
-const adminAuthRateLimiter = createRateLimiter({ maxRequests: 6, windowMs: 60_000, scope: "admin_auth" });
+const adminAuthRateLimiter = createRateLimiter({ maxRequests: 12, windowMs: 60_000, scope: "admin_auth" });
 const router = Router();
 
+const MAX_ADMIN_LOGIN_ATTEMPTS = 3;
+const DEVICE_ID_PATTERN = /^[a-zA-Z0-9_-]{8,128}$/;
 const VALID_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const ALLOWED_CMS_PAGE_IDS = new Set<CmsPageId>([
   "landing",
@@ -134,6 +136,148 @@ router.get("/api/cms/content", (_req: Request, res: Response) => {
   });
 });
 
+function resolveAdminDeviceKeys(req: Request): string[] {
+  const headerId = String(req.headers["x-admin-device-id"] || "").trim();
+  const bodyId = req.body && typeof req.body === "object" ? String(req.body.deviceId || "").trim() : "";
+  const rawDeviceId = DEVICE_ID_PATTERN.test(headerId)
+    ? headerId
+    : DEVICE_ID_PATTERN.test(bodyId)
+      ? bodyId
+      : "";
+
+  const forwarded = req.headers["x-forwarded-for"];
+  const rawIp = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.ip || "unknown";
+  const ua = String(req.headers["user-agent"] || "").trim();
+
+  const keys: string[] = [];
+  if (rawDeviceId) {
+    keys.push(`dev:${rawDeviceId}`);
+    if (ua.includes("Mozilla/")) {
+      const fpHash = crypto.createHash("sha256").update(`${rawIp}|${ua}`).digest("hex").slice(0, 24);
+      keys.push(`fp:${fpHash}`);
+    }
+  } else {
+    const ipHash = crypto.createHash("sha256").update(rawIp).digest("hex").slice(0, 24);
+    keys.push(`ip:${ipHash}`);
+  }
+  return keys;
+}
+
+function getLockoutStore() {
+  if (!liveStore.adminLockouts || typeof liveStore.adminLockouts !== "object") {
+    liveStore.adminLockouts = {};
+  }
+  return liveStore.adminLockouts;
+}
+
+function pruneLockoutStore(storeMap: Record<string, { lastAttemptAt?: string; lastUnlockedAt?: string; locked?: boolean }>) {
+  const entries = Object.entries(storeMap);
+  if (entries.length <= 500) return;
+  entries.sort((a, b) => {
+    const lockedDiff = Number(Boolean(a[1].locked)) - Number(Boolean(b[1].locked));
+    if (lockedDiff !== 0) return lockedDiff;
+    const aTime = new Date(a[1].lastAttemptAt || a[1].lastUnlockedAt || 0).getTime();
+    const bTime = new Date(b[1].lastAttemptAt || b[1].lastUnlockedAt || 0).getTime();
+    return aTime - bTime;
+  });
+  for (let i = 0; i < entries.length - 400; i += 1) {
+    delete storeMap[entries[i][0]];
+  }
+}
+
+export function getDeviceLockoutStatus(req: Request): {
+  locked: boolean;
+  failedAttempts: number;
+  remainingAttempts: number;
+  maxAttempts: number;
+  lockedAt: string | null;
+} {
+  const storeMap = getLockoutStore();
+  const keys = resolveAdminDeviceKeys(req);
+  let maxFailed = 0;
+  let isLocked = false;
+  let lockedAt: string | null = null;
+
+  for (const key of keys) {
+    const rec = storeMap[key];
+    if (!rec) continue;
+    if (rec.failedAttempts > maxFailed) {
+      maxFailed = rec.failedAttempts;
+    }
+    if (rec.locked || rec.failedAttempts >= MAX_ADMIN_LOGIN_ATTEMPTS) {
+      isLocked = true;
+      lockedAt = rec.lockedAt || lockedAt;
+    }
+  }
+
+  return {
+    locked: isLocked,
+    failedAttempts: maxFailed,
+    remainingAttempts: isLocked ? 0 : Math.max(0, MAX_ADMIN_LOGIN_ATTEMPTS - maxFailed),
+    maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+    lockedAt,
+  };
+}
+
+function recordFailedAdminLoginAttempt(req: Request) {
+  const storeMap = getLockoutStore();
+  const keys = resolveAdminDeviceKeys(req);
+  const now = new Date().toISOString();
+  let maxFailed = 0;
+  let isLocked = false;
+  let lockedAt: string | null = null;
+
+  for (const key of keys) {
+    const existing = storeMap[key] || {
+      deviceKey: key,
+      failedAttempts: 0,
+      locked: false,
+    };
+    const nextAttempts = Math.min(MAX_ADMIN_LOGIN_ATTEMPTS, (existing.failedAttempts || 0) + 1);
+    const shouldLock = nextAttempts >= MAX_ADMIN_LOGIN_ATTEMPTS;
+    storeMap[key] = {
+      ...existing,
+      deviceKey: key,
+      failedAttempts: nextAttempts,
+      locked: shouldLock,
+      lockedAt: shouldLock ? existing.lockedAt || now : undefined,
+      lastAttemptAt: now,
+    };
+    if (nextAttempts > maxFailed) maxFailed = nextAttempts;
+    if (shouldLock) {
+      isLocked = true;
+      lockedAt = storeMap[key].lockedAt || now;
+    }
+  }
+
+  pruneLockoutStore(storeMap);
+  savePersistentStore(liveStore);
+
+  return {
+    locked: isLocked,
+    failedAttempts: maxFailed,
+    remainingAttempts: isLocked ? 0 : Math.max(0, MAX_ADMIN_LOGIN_ATTEMPTS - maxFailed),
+    maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+    lockedAt,
+  };
+}
+
+function clearDeviceLockout(req: Request) {
+  const storeMap = getLockoutStore();
+  const keys = resolveAdminDeviceKeys(req);
+  const now = new Date().toISOString();
+
+  for (const key of keys) {
+    storeMap[key] = {
+      deviceKey: key,
+      failedAttempts: 0,
+      locked: false,
+      lastUnlockedAt: now,
+    };
+  }
+  savePersistentStore(liveStore);
+}
+
 router.get("/api/admin/status", async (req: AuthenticatedRequest, res: Response) => {
   const hasClaimedPassword = Boolean(liveStore.adminCredential?.hash);
   let sessionValid = false;
@@ -164,12 +308,19 @@ router.get("/api/admin/status", async (req: AuthenticatedRequest, res: Response)
     }
   }
 
+  const lockout = getDeviceLockoutStatus(req);
+
   res.json({
     needsFirstRunSetup: !hasClaimedPassword && isVerifiedFirebaseSuperAdminSession,
     sessionValid,
     isSuperAdmin,
     isVerifiedFirebaseSuperAdmin: isVerifiedFirebaseSuperAdminSession,
     needsEmailVerification,
+    deviceLocked: lockout.locked,
+    failedAttempts: lockout.failedAttempts,
+    remainingAttempts: lockout.remainingAttempts,
+    maxAttempts: lockout.maxAttempts,
+    lockedAt: lockout.lockedAt,
   });
 });
 
@@ -250,7 +401,73 @@ async function verifyFirebaseSuperAdminPassword(password: string): Promise<strin
   return null;
 }
 
+router.post("/api/admin/firebase-session", adminAuthRateLimiter, async (req: Request, res: Response) => {
+  const token = extractBearerToken(req);
+  if (!token || token.startsWith("adm.")) {
+    return res.status(401).json({ error: "Firebase ID token required." });
+  }
+  try {
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified || !isVerifiedFirebaseSuperAdmin(verified.email, verified.emailVerified)) {
+      return res.status(403).json({ error: "Verified Super Admin account required." });
+    }
+    clearDeviceLockout(req);
+    const session = issueAdminSessionToken(verified.email);
+    return res.json({
+      token: session.token,
+      expiresAt: session.expiresAt,
+      firebaseEmail: verified.email,
+    });
+  } catch {
+    return res.status(401).json({ error: "Unable to verify Firebase session." });
+  }
+});
+
+router.post("/api/admin/unlock-device", adminAuthRateLimiter, async (req: Request, res: Response) => {
+  const token = extractBearerToken(req);
+  if (!token || token.startsWith("adm.")) {
+    return res.status(401).json({
+      error: "Please verify with your Super Admin account to unlock this device.",
+    });
+  }
+
+  try {
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified || !isVerifiedFirebaseSuperAdmin(verified.email, verified.emailVerified)) {
+      return res.status(403).json({
+        error: "Verification requires an authorized, email-verified Super Admin account.",
+      });
+    }
+
+    clearDeviceLockout(req);
+    return res.json({
+      unlocked: true,
+      deviceLocked: false,
+      failedAttempts: 0,
+      remainingAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+      maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+      email: verified.email,
+      message: "Device verified and unlocked. You may now try signing in with your Admin password again.",
+    });
+  } catch {
+    return res.status(401).json({ error: "Unable to verify Super Admin identity." });
+  }
+});
+
 router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: Response) => {
+  const lockoutBefore = getDeviceLockoutStatus(req);
+  if (lockoutBefore.locked) {
+    return res.status(423).json({
+      error: `This device is locked after ${MAX_ADMIN_LOGIN_ATTEMPTS} failed admin password attempts. Verify your Super Admin identity before trying again.`,
+      locked: true,
+      requiresVerification: true,
+      failedAttempts: lockoutBefore.failedAttempts,
+      remainingAttempts: 0,
+      maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+      lockedAt: lockoutBefore.lockedAt,
+    });
+  }
+
   const password = String(req.body?.password || "");
   if (!password) {
     return res.status(400).json({ error: "Password is required." });
@@ -259,8 +476,8 @@ router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: 
   if (liveStore.adminCredential?.hash && liveStore.adminCredential?.salt) {
     const valid = verifyPasswordScrypt(password, liveStore.adminCredential.salt, liveStore.adminCredential.hash);
     if (valid) {
-      const verifiedFirebaseEmail = await verifyFirebaseSuperAdminPassword(password);
-      const sessionEmail = verifiedFirebaseEmail || SUPER_ADMIN_EMAILS[0];
+      clearDeviceLockout(req);
+      const sessionEmail = SUPER_ADMIN_EMAILS[0];
       const session = issueAdminSessionToken(sessionEmail);
       return res.json({
         token: session.token,
@@ -272,6 +489,7 @@ router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: 
 
   const verifiedFirebaseEmail = await verifyFirebaseSuperAdminPassword(password);
   if (verifiedFirebaseEmail) {
+    clearDeviceLockout(req);
     const session = issueAdminSessionToken(verifiedFirebaseEmail);
     return res.json({
       token: session.token,
@@ -280,8 +498,26 @@ router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: 
     });
   }
 
+  const nextLockout = recordFailedAdminLoginAttempt(req);
+  if (nextLockout.locked) {
+    return res.status(423).json({
+      error: `Device locked after ${MAX_ADMIN_LOGIN_ATTEMPTS} failed admin password attempts. Verify your Super Admin identity before trying again.`,
+      locked: true,
+      requiresVerification: true,
+      failedAttempts: nextLockout.failedAttempts,
+      remainingAttempts: 0,
+      maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+      lockedAt: nextLockout.lockedAt,
+    });
+  }
+
   return res.status(401).json({
-    error: "Invalid password, or sign in with your verified Super Admin Google account.",
+    error: `Invalid Super Admin password. ${nextLockout.remainingAttempts} ${nextLockout.remainingAttempts === 1 ? "attempt" : "attempts"} remaining before this device is locked.`,
+    locked: false,
+    requiresVerification: false,
+    failedAttempts: nextLockout.failedAttempts,
+    remainingAttempts: nextLockout.remainingAttempts,
+    maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
   });
 });
 
@@ -321,6 +557,20 @@ router.post("/api/auth/super-admin-verify", adminAuthRateLimiter, async (req: Re
     return res.status(401).json({ matched: false, error: "Invalid credentials." });
   }
 
+  const lockoutBefore = getDeviceLockoutStatus(req);
+  if (lockoutBefore.locked) {
+    return res.status(423).json({
+      matched: false,
+      locked: true,
+      requiresVerification: true,
+      failedAttempts: lockoutBefore.failedAttempts,
+      remainingAttempts: 0,
+      maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+      lockedAt: lockoutBefore.lockedAt,
+      error: `This device is locked after ${MAX_ADMIN_LOGIN_ATTEMPTS} failed admin password attempts. Open Admin Studio to verify your Super Admin identity before trying again.`,
+    });
+  }
+
   let verified = false;
   if (liveStore.adminCredential?.hash && liveStore.adminCredential?.salt) {
     verified = verifyPasswordScrypt(password, liveStore.adminCredential.salt, liveStore.adminCredential.hash);
@@ -334,9 +584,30 @@ router.post("/api/auth/super-admin-verify", adminAuthRateLimiter, async (req: Re
   }
 
   if (!verified) {
-    return res.status(401).json({ matched: false, error: "Invalid credentials." });
+    const nextLockout = recordFailedAdminLoginAttempt(req);
+    if (nextLockout.locked) {
+      return res.status(423).json({
+        matched: false,
+        locked: true,
+        requiresVerification: true,
+        failedAttempts: nextLockout.failedAttempts,
+        remainingAttempts: 0,
+        maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+        lockedAt: nextLockout.lockedAt,
+        error: `Device locked after ${MAX_ADMIN_LOGIN_ATTEMPTS} failed admin password attempts. Open Admin Studio to verify your Super Admin identity before trying again.`,
+      });
+    }
+    return res.status(401).json({
+      matched: false,
+      locked: false,
+      failedAttempts: nextLockout.failedAttempts,
+      remainingAttempts: nextLockout.remainingAttempts,
+      maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
+      error: `Invalid credentials. ${nextLockout.remainingAttempts} ${nextLockout.remainingAttempts === 1 ? "attempt" : "attempts"} remaining before this device is locked.`,
+    });
   }
 
+  clearDeviceLockout(req);
   const session = issueAdminSessionToken(email);
   return res.json({
     matched: true,

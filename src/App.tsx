@@ -9,7 +9,7 @@ import { Meal, Activity, Reminder, PRNDoseLog, PRNSchedule } from './types';
 import { DEFAULT_VACCINE_SCHEDULE, sanitizeVaccineSchedule } from './constants/babyData';
 import { calculateBabyAge, drawThreeRandomQuests, encryptString, decryptString, processCloudData, encodeBase64Utf8, decodeBase64Utf8, stripHeavyMemoryImagesForSummary, mergeMemoryRecords } from './utils/helpers';
 import { saveMemoriesToIdb, loadMemoriesFromIdb, clearMemoriesFromIdb } from './utils/memoryCacheStore';
-import { apiFetch, setInMemoryAdminToken } from './utils/apiClient';
+import { apiFetch, getAdminDeviceId, getInMemoryAdminToken, setInMemoryAdminToken } from './utils/apiClient';
 import { getDueRemindersNow, parseToMinutes, playSynthesizedChime } from './utils/scheduleEngine';
 import { ActiveAlarmModal } from './components/ActiveAlarmModal';
 import { VoiceAssistant } from './components/VoiceAssistant';
@@ -174,7 +174,7 @@ export default function App() {
 
   const refreshAdminStatus = useCallback(async () => {
     try {
-      let tokenToVerify: string | null = superAdminToken;
+      let tokenToVerify: string | null = superAdminToken || getInMemoryAdminToken();
       if (auth.currentUser && !auth.currentUser.isAnonymous) {
         try {
           await auth.currentUser.reload();
@@ -466,11 +466,14 @@ export default function App() {
     ) {
       return 'feeding';
     }
-    if (hash === '#about' || screenParam === 'about' || pathname === '/about') {
+    if (hash === '#about' || hash === '#about-us' || screenParam === 'about' || screenParam === 'about-us' || pathname === '/about' || pathname === '/about-us') {
       return 'about';
     }
     if (hash === '#contact' || screenParam === 'contact' || pathname === '/contact') {
       return 'contact';
+    }
+    if (hash === '#dashboard' || screenParam === 'dashboard' || pathname === '/dashboard') {
+      return 'home';
     }
     if (hash === '#community' || hash.startsWith('#community?') || hash.startsWith('#community&') || screenParam === 'community' || pathname === '/community') {
       return 'community';
@@ -508,6 +511,17 @@ export default function App() {
     const isAuthed = Boolean(auth.currentUser && !auth.currentUser.isAnonymous);
     const onboarded = localStorage.getItem('ama_onboarded') === 'true';
     return (isAuthed && onboarded) ? 'home' : 'landing';
+  });
+
+  const [legalTermsTab, setLegalTermsTab] = useState<'terms' | 'privacy' | 'disclaimer' | 'compliance'>(() => {
+    const hash = window.location.hash.toLowerCase();
+    const pathname = window.location.pathname.toLowerCase();
+    const searchParams = new URLSearchParams(window.location.search);
+    const screenParam = (searchParams.get('screen') || searchParams.get('tab') || '').toLowerCase();
+    if (pathname === '/terms' || hash === '#terms' || screenParam === 'terms') {
+      return 'terms';
+    }
+    return 'privacy';
   });
 
   const [feedingTrackerTab, setFeedingTrackerTab] = useState<'today' | 'allergen' | 'guide'>(() => {
@@ -611,7 +625,28 @@ export default function App() {
         searchParams.get('screen') === 'legal' || searchParams.get('screen') === 'privacy' || searchParams.get('screen') === 'terms' || 
         pathname === '/privacy' || pathname === '/terms' || pathname === '/legal'
       ) {
+        setLegalTermsTab(
+          pathname === '/terms' || hash === '#terms' || searchParams.get('screen') === 'terms'
+            ? 'terms'
+            : 'privacy'
+        );
         setActiveScreen('legal-terms');
+        return;
+      }
+      if (
+        hash === '#about' || hash === '#about-us' ||
+        searchParams.get('screen') === 'about' || searchParams.get('screen') === 'about-us' ||
+        pathname === '/about' || pathname === '/about-us'
+      ) {
+        setActiveScreen('about');
+        return;
+      }
+      if (hash === '#contact' || searchParams.get('screen') === 'contact' || pathname === '/contact') {
+        setActiveScreen('contact');
+        return;
+      }
+      if (hash === '#dashboard' || searchParams.get('screen') === 'dashboard' || pathname === '/dashboard') {
+        setActiveScreen('home');
         return;
       }
       if (
@@ -1392,7 +1427,8 @@ export default function App() {
       return `Email/Password sign-in is disabled on Firebase project "${firebaseProjectId}". Enable and save Email/Password under Authentication -> Sign-in method for "${firebaseProjectId}", or use Google Sign-In.`;
     }
     if (code === 'auth/unauthorized-domain') {
-      return 'This domain is not authorized in Firebase Console. Add it under Authentication -> Settings -> Authorized domains.';
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Domain "${host}" is not authorized in Firebase Console for project "${firebaseProjectId}". Add it under Authentication -> Settings -> Authorized domains.`;
     }
     if (code === 'auth/popup-closed-by-user') {
       return 'Sign-in popup was closed before completing.';
@@ -1423,38 +1459,50 @@ export default function App() {
     setIsOnboardingAuthLoading(true);
     try {
       if (onboardingAuthMode === 'signin') {
+        let shouldHaltForAdminLockout = false;
         try {
           const res = await fetch('/api/auth/super-admin-verify', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Admin-Device-Id': getAdminDeviceId(),
+            },
             body: JSON.stringify({ email: trimmedEmail, password: onboardingPassword }),
           });
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.matched && data?.token) {
-              updateSuperAdminToken(data.token);
-              const fbSync = await authenticateSuperAdminWithFirebase(trimmedEmail, onboardingPassword, data.user);
-              setServerAdminStatus({
-                isSuperAdmin: true,
-                isVerifiedFirebaseSuperAdmin: Boolean(fbSync.firebaseUser?.emailVerified),
-              });
-              setCurrentUser((fbSync.firebaseUser || data.user) as any);
-              clearVillageInviteFromUrl();
-              clearStoredVillageConnection();
-              localStorage.setItem('ama_onboarded', 'true');
-              setShowOnboarding(false);
-              setActiveScreen('admin-studio');
-              showAppToast(
-                fbSync.verificationSent
-                  ? 'Welcome back, Super Admin! Verification email sent for Firebase writes (or use Google Sign-In).'
-                  : 'Welcome back, Super Admin! Monitoring & Admin Studio unlocked.',
-                'success'
-              );
-              return;
-            }
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data?.matched && data?.token) {
+            updateSuperAdminToken(data.token);
+            const fbSync = await authenticateSuperAdminWithFirebase(trimmedEmail, onboardingPassword, data.user);
+            setServerAdminStatus({
+              isSuperAdmin: true,
+              isVerifiedFirebaseSuperAdmin: Boolean(fbSync.firebaseUser?.emailVerified),
+            });
+            setCurrentUser((fbSync.firebaseUser || data.user) as any);
+            clearVillageInviteFromUrl();
+            clearStoredVillageConnection();
+            localStorage.setItem('ama_onboarded', 'true');
+            setShowOnboarding(false);
+            setActiveScreen('admin-studio');
+            showAppToast(
+              fbSync.verificationSent
+                ? 'Welcome back, Super Admin! Verification email sent for Firebase writes (or use Google Sign-In).'
+                : 'Welcome back, Super Admin! Monitoring & Admin Studio unlocked.',
+              'success'
+            );
+            return;
+          }
+          if (res.status === 423 || data?.locked || typeof data?.remainingAttempts === 'number') {
+            setAgeGateError(
+              data?.error ||
+                'Invalid Super Admin credentials. Too many failed attempts will lock this device.'
+            );
+            shouldHaltForAdminLockout = true;
           }
         } catch {
           // Proceed with standard Firebase Auth
+        }
+        if (shouldHaltForAdminLockout) {
+          return;
         }
       }
 
@@ -1475,8 +1523,23 @@ export default function App() {
         signedUser = res.user;
         setCurrentUser(signedUser);
 
-        const adminStatus = await fetchSuperAdminStatus(await signedUser.getIdToken(true)).catch(() => null);
+        const idToken = await signedUser.getIdToken(true);
+        const adminStatus = await fetchSuperAdminStatus(idToken).catch(() => null);
         if (adminStatus?.isSuperAdmin) {
+          if (adminStatus.isVerifiedFirebaseSuperAdmin) {
+            try {
+              const sessionRes = await apiFetch('/api/admin/firebase-session', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${idToken}` },
+              });
+              const sessionData = await sessionRes.json().catch(() => ({}));
+              if (sessionRes.ok && typeof sessionData.token === 'string') {
+                updateSuperAdminToken(sessionData.token);
+              }
+            } catch {
+              // Offline fallback preserves Firebase ID token verification
+            }
+          }
           setServerAdminStatus({
             isSuperAdmin: true,
             isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
@@ -1528,8 +1591,23 @@ export default function App() {
       const signedUser = res.user;
       setCurrentUser(signedUser);
 
-      const adminStatus = await fetchSuperAdminStatus(await signedUser.getIdToken(true)).catch(() => null);
+      const idToken = await signedUser.getIdToken(true);
+      const adminStatus = await fetchSuperAdminStatus(idToken).catch(() => null);
       if (adminStatus?.isSuperAdmin) {
+        if (adminStatus.isVerifiedFirebaseSuperAdmin) {
+          try {
+            const sessionRes = await apiFetch('/api/admin/firebase-session', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${idToken}` },
+            });
+            const sessionData = await sessionRes.json().catch(() => ({}));
+            if (sessionRes.ok && typeof sessionData.token === 'string') {
+              updateSuperAdminToken(sessionData.token);
+            }
+          } catch {
+            // Offline fallback preserves Firebase ID token verification
+          }
+        }
         setServerAdminStatus({
           isSuperAdmin: true,
           isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
@@ -4650,7 +4728,7 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [lastLocalUpdate]);
 
-  const syncBrowserUrlForScreen = (screen: string, slug?: string) => {
+  const syncBrowserUrlForScreen = (screen: string, slug?: string, data?: any) => {
     try {
       const publicPathMap: Record<string, string> = {
         landing: '/',
@@ -4660,7 +4738,7 @@ export default function App() {
         'user-guide': '/user-manual',
         'safety-guide': '/safety-guide',
         'safety-guide-meal': '/safety-guides',
-        'legal-terms': '/privacy',
+        'legal-terms': data?.tab === 'terms' ? '/terms' : '/privacy',
         'admin-studio': '/admin-studio',
       };
       if (screen === 'blog-article' && slug) {
@@ -4678,6 +4756,73 @@ export default function App() {
       // Ignore history API restrictions in embedded frames
     }
   };
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const isPublicContentView =
+      !showOnboarding &&
+      (activeScreen === 'landing' ||
+        activeScreen === 'blog' ||
+        activeScreen === 'blog-article' ||
+        activeScreen === 'about' ||
+        activeScreen === 'contact' ||
+        activeScreen === 'user-guide' ||
+        activeScreen === 'legal-terms' ||
+        activeScreen === 'safety-guide' ||
+        (activeScreen === 'feeding' && feedingTrackerTab === 'guide'));
+
+    const adsenseClient = 'ca-pub-5528750606185925';
+    const existingMeta = document.querySelector('meta[name="google-adsense-account"]');
+    const existingScripts = Array.from(document.querySelectorAll('script[src*="adsbygoogle.js"]'));
+
+    if (!isPublicContentView) {
+      if (existingMeta) existingMeta.remove();
+      existingScripts.forEach((el) => el.remove());
+
+      let metaRobots = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
+      if (!metaRobots) {
+        metaRobots = document.createElement('meta');
+        metaRobots.setAttribute('name', 'robots');
+        document.head.appendChild(metaRobots);
+      }
+      metaRobots.setAttribute('content', 'noindex, nofollow');
+
+      const workspaceTitleMap: Record<string, string> = {
+        home: 'Family Dashboard | Ama Baby',
+        'admin-studio': 'Super Admin Studio | Ama Baby',
+        feeding: 'Feeding & Hydration Tracker | Ama Baby',
+        recipes: 'Weaning Recipes Library | Ama Baby',
+        'recipe-detail': 'Weaning Recipe Details | Ama Baby',
+        'add-recipe': 'Add Family Recipe | Ama Baby',
+        journal: 'Daily Baby Care Journal | Ama Baby',
+        activities: 'Play & Sleep Tracker | Ama Baby',
+        'cry-analyzer': 'Cry Cues Log | Ama Baby',
+        reminders: 'Care Schedule & Reminders | Ama Baby',
+        notifications: 'Family Alerts | Ama Baby',
+        monitor: 'Care Village Baby Monitor | Ama Baby',
+        settings: 'Family & Village Settings | Ama Baby',
+        community: 'Care Village Community | Ama Baby',
+        'local-directories': 'Hospital & Pediatric Directories | Ama Baby',
+        'baby-names': 'African Baby Names Directory | Ama Baby',
+        'mother-care': 'Mother Care & Postpartum Wellness | Ama Baby',
+      };
+      document.title = workspaceTitleMap[activeScreen] || 'Ama Baby App Workspace';
+    } else {
+      if (!existingMeta) {
+        const meta = document.createElement('meta');
+        meta.setAttribute('name', 'google-adsense-account');
+        meta.setAttribute('content', adsenseClient);
+        document.head.appendChild(meta);
+      }
+      if (existingScripts.length === 0) {
+        const script = document.createElement('script');
+        script.async = true;
+        script.crossOrigin = 'anonymous';
+        script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseClient}`;
+        document.head.appendChild(script);
+      }
+    }
+  }, [activeScreen, feedingTrackerTab, showOnboarding]);
 
   const handleNavigate = (screen: string, data?: any, autoOpenLog?: boolean) => {
     const isAuthed = isAuthenticated;
@@ -4715,6 +4860,11 @@ export default function App() {
       return;
     }
 
+    if (screen === 'legal-terms') {
+      const requestedTab = data?.tab === 'terms' ? 'terms' : 'privacy';
+      setLegalTermsTab(requestedTab);
+    }
+
     if (screen === 'recipe-detail') {
       setSelectedMeal(data || MOCK_MEALS[0]);
       setAutoOpenLogModal(!!autoOpenLog);
@@ -4723,7 +4873,7 @@ export default function App() {
     } else if (screen === 'feeding') {
       setFeedingTrackerTab('today');
     }
-    syncBrowserUrlForScreen(screen);
+    syncBrowserUrlForScreen(screen, undefined, data);
     setActiveScreen(screen);
   };
 
@@ -5288,6 +5438,8 @@ export default function App() {
                   handleNavigate('landing');
                 }
               }}
+              onNavigate={handleNavigate}
+              initialTab={legalTermsTab}
               cmsOverride={cmsPages['legal-terms']}
               isSuperAdmin={isSuperAdmin}
               onEditPage={() => setEditingCmsPageId('legal-terms')}

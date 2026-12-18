@@ -1,7 +1,7 @@
 import React from 'react';
 
 interface UniversalFooterProps {
-  onNavigate: (screen: string) => void;
+  onNavigate: (screen: string, data?: any) => void;
   activeScreen?: string;
   className?: string;
 }
@@ -129,11 +129,11 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
                 href="/privacy" 
                 onClick={(e) => { 
                   e.preventDefault(); 
-                  onNavigate('legal-terms'); 
+                  onNavigate('legal-terms', { tab: 'privacy' }); 
                 }} 
                 className="text-slate-400 hover:text-white transition-colors cursor-pointer text-left no-underline font-medium block"
               >
-                Privacy Policy
+                Privacy Policy (Cookies &amp; Ads)
               </a>
             </li>
             <li>
@@ -141,7 +141,7 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
                 href="/terms" 
                 onClick={(e) => { 
                   e.preventDefault(); 
-                  onNavigate('legal-terms'); 
+                  onNavigate('legal-terms', { tab: 'terms' }); 
                 }} 
                 className="text-slate-400 hover:text-white transition-colors cursor-pointer text-left no-underline font-medium block"
               >
@@ -151,6 +151,7 @@ export const UniversalFooter: React.FC<UniversalFooterProps> = ({
             <li>
               <a
                 href="/admin-studio"
+                rel="nofollow"
                 onClick={(e) => {
                   e.preventDefault();
                   onNavigate('admin-studio');

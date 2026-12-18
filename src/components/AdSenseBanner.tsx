@@ -8,6 +8,34 @@ interface AdSenseBannerProps {
   className?: string;
 }
 
+const PUBLIC_AD_PATH_PREFIXES = [
+  '/',
+  '/about',
+  '/about-us',
+  '/contact',
+  '/privacy',
+  '/terms',
+  '/legal',
+  '/blog',
+  '/articles',
+  '/user-manual',
+  '/guide',
+  '/manual',
+  '/safety-guide',
+  '/safety-guides',
+  '/safety',
+  '/food-safety',
+];
+
+function isOnPublicContentPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = (window.location.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  if (pathname === '/') return true;
+  return PUBLIC_AD_PATH_PREFIXES.some(
+    (prefix) => prefix !== '/' && (pathname === prefix || pathname.startsWith(`${prefix}/`))
+  );
+}
+
 export const AdSenseBanner: React.FC<AdSenseBannerProps> = ({
   isPremium = false,
   slotId,
@@ -16,9 +44,10 @@ export const AdSenseBanner: React.FC<AdSenseBannerProps> = ({
   className = ''
 }) => {
   const adRef = useRef<HTMLDivElement>(null);
+  const canRenderPublicAd = !isPremium && Boolean(slotId) && isOnPublicContentPath();
 
   useEffect(() => {
-    if (isPremium || !slotId) return;
+    if (!canRenderPublicAd) return;
     try {
       if (typeof window !== 'undefined' && (window as any).adsbygoogle) {
         ((window as any).adsbygoogle = (window as any).adsbygoogle || []).push({});
@@ -26,10 +55,10 @@ export const AdSenseBanner: React.FC<AdSenseBannerProps> = ({
     } catch {
       // Benign catch when running in development sandbox or with ad blockers
     }
-  }, [isPremium, slotId]);
+  }, [canRenderPublicAd]);
 
-  // Never display ads for premium subscribers
-  if (isPremium || !slotId) {
+  // Never display ads inside gated app views or when disabled
+  if (!canRenderPublicAd) {
     return null;
   }
 

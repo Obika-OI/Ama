@@ -618,23 +618,7 @@ export const Dashboard = ({
             </>
           )}
 
-          {(isSuperAdmin || (currentUser && !currentUser.isAnonymous)) ? (
-            currentUser?.photoURL ? (
-              <button
-                type="button"
-                onClick={() => onNavigate('settings')}
-                title="Account & Settings"
-                className="p-0 bg-transparent border-none rounded-full cursor-pointer shrink-0"
-              >
-                <img
-                  src={currentUser.photoURL}
-                  alt={currentUser.displayName || 'User'}
-                  referrerPolicy="no-referrer"
-                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full border-2 border-white shadow-md object-cover hover:opacity-80 active:scale-95 transition-all"
-                />
-              </button>
-            ) : null
-          ) : (
+          {!(isSuperAdmin || (currentUser && !currentUser.isAnonymous)) && (
             <div className="flex items-center gap-2">
               <button
                 type="button"

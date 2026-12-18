@@ -5,6 +5,7 @@ import {
   Ban,
   BookOpen,
   CheckCircle2,
+  Copy,
   Edit3,
   Gavel,
   Gift,
@@ -36,18 +37,22 @@ import {
   db,
   deleteDoc,
   doc,
+  firebaseProjectId,
   googleProvider,
   limit,
   onSnapshot,
   query,
   sendEmailVerification,
+  sendPasswordResetEmail,
   setDoc,
+  signInWithEmailAndPassword,
   signInWithPopup,
   updateDoc,
   updatePassword,
   type FirebaseUser,
 } from '../firebase';
 import { BLOG_ARTICLES } from '../constants/blogArticles';
+import { getAdminDeviceId } from '../utils/apiClient';
 import {
   authenticateSuperAdminWithFirebase,
   CMS_PAGE_LABELS,
@@ -370,6 +375,13 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
   const [loginPassword, setLoginPassword] = useState('');
   const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
   const [needsFirstRunSetup, setNeedsFirstRunSetup] = useState(false);
+  const [isDeviceLocked, setIsDeviceLocked] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [remainingAttempts, setRemainingAttempts] = useState(3);
+  const [unlockNotice, setUnlockNotice] = useState('');
+  const [verifyEmail, setVerifyEmail] = useState('mrs.okoli.ogoo@gmail.com');
+  const [verifyPassword, setVerifyPassword] = useState('');
+  const [isVerifyingDevice, setIsVerifyingDevice] = useState(false);
 
   const [activeTab, setActiveTab] = useState<StudioTab>('analytics');
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -463,6 +475,11 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
   const [isConnectingFirebase, setIsConnectingFirebase] = useState(false);
   const [localVerifiedFirebase, setLocalVerifiedFirebase] = useState(false);
   const [firebaseAccountMatchesAdmin, setFirebaseAccountMatchesAdmin] = useState<boolean | null>(null);
+  const [unauthorizedDomainHost, setUnauthorizedDomainHost] = useState<string>('');
+  const [copiedDomainHost, setCopiedDomainHost] = useState(false);
+  const [showFirebaseEmailConnect, setShowFirebaseEmailConnect] = useState(false);
+  const [firebaseConnectEmail, setFirebaseConnectEmail] = useState('mrs.okoli.ogoo@gmail.com');
+  const [firebaseConnectPassword, setFirebaseConnectPassword] = useState('');
 
   const firebaseSuperAdmin = isServerSuperAdmin;
   const isVerifiedFirebaseSession = Boolean(
@@ -536,6 +553,7 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     async (url: string, init?: RequestInit): Promise<Response> => {
       const token = await getEffectiveToken();
       const headers = new Headers(init?.headers || {});
+      headers.set('X-Admin-Device-Id', getAdminDeviceId());
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }
@@ -553,8 +571,16 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     adminFetch('/api/admin/status')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && data && typeof data.needsFirstRunSetup === 'boolean') {
+        if (!active || !data) return;
+        if (typeof data.needsFirstRunSetup === 'boolean') {
           setNeedsFirstRunSetup(data.needsFirstRunSetup);
+        }
+        const lockedNow = Boolean(data.deviceLocked);
+        setIsDeviceLocked(lockedNow);
+        setFailedAttempts(typeof data.failedAttempts === 'number' ? data.failedAttempts : 0);
+        setRemainingAttempts(typeof data.remainingAttempts === 'number' ? data.remainingAttempts : 3);
+        if (lockedNow) {
+          setAuthError('This device is locked after 3 failed admin password attempts. Verify your Super Admin identity below before trying again.');
         }
       })
       .catch(() => {});
@@ -847,7 +873,12 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
 
   const handleAdminPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDeviceLocked) {
+      setAuthError('This device is locked after 3 failed password attempts. Verify your Super Admin identity below before trying again.');
+      return;
+    }
     setAuthError('');
+    setUnlockNotice('');
     if (needsFirstRunSetup) {
       if (loginPassword.length < 8) {
         setAuthError('Initial Super Admin password must be at least 8 characters.');
@@ -871,19 +902,42 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
           })
         : await fetch('/api/admin/login', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Admin-Device-Id': getAdminDeviceId(),
+            },
             body: JSON.stringify({ password: loginPassword }),
           });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.token) {
+        if (res.status === 423 || data?.locked) {
+          setIsDeviceLocked(true);
+          setFailedAttempts(typeof data?.failedAttempts === 'number' ? data.failedAttempts : 3);
+          setRemainingAttempts(0);
+          setLoginPassword('');
+          setAuthError(
+            data.error || 'This device is locked after 3 failed password attempts. Verify your Super Admin identity before trying again.'
+          );
+          return;
+        }
+        if (typeof data?.failedAttempts === 'number') {
+          setFailedAttempts(data.failedAttempts);
+        }
+        if (typeof data?.remainingAttempts === 'number') {
+          setRemainingAttempts(data.remainingAttempts);
+        }
         setAuthError(data.error || (needsFirstRunSetup ? 'Failed to set initial password.' : 'Incorrect Super Admin password.'));
         return;
       }
 
+      setIsDeviceLocked(false);
+      setFailedAttempts(0);
+      setRemainingAttempts(3);
+      setUnlockNotice('');
       if (onSetSuperAdminToken) {
         onSetSuperAdminToken(data.token);
       }
-      if (data.firebaseEmail) {
+      if (data.firebaseEmail && !isVerifiedFirebaseSession) {
         const fbSync = await authenticateSuperAdminWithFirebase(data.firebaseEmail, loginPassword, {
           email: data.firebaseEmail,
         });
@@ -907,18 +961,160 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     }
   };
 
+  const submitDeviceVerificationWithToken = async (idToken: string): Promise<boolean> => {
+    const res = await fetch('/api/admin/unlock-device', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'X-Admin-Device-Id': getAdminDeviceId(),
+      },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.unlocked) {
+      setAuthError(data?.error || 'Verification failed. Ensure you use an authorized, verified Super Admin account.');
+      return false;
+    }
+
+    setIsDeviceLocked(false);
+    setFailedAttempts(0);
+    setRemainingAttempts(typeof data?.remainingAttempts === 'number' ? data.remainingAttempts : 3);
+    setAuthError('');
+    setVerifyPassword('');
+    setLoginPassword('');
+    setUnauthorizedDomainHost('');
+    setUnlockNotice(data?.message || 'Device verified and unlocked. You may now try signing in again.');
+    return true;
+  };
+
+  const handleVerifyLockedDeviceWithEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetEmail = verifyEmail.trim();
+    if (!targetEmail || !verifyPassword) {
+      setAuthError('Enter your verified Super Admin email and Firebase password to unlock this device.');
+      return;
+    }
+    setIsVerifyingDevice(true);
+    setAuthError('');
+    try {
+      const cred = await signInWithEmailAndPassword(auth, targetEmail, verifyPassword);
+      await cred.user.reload().catch(() => {});
+      if (!cred.user.emailVerified) {
+        await sendEmailVerification(cred.user).catch(() => {});
+        setAuthError('Verification link sent to your Super Admin inbox. Confirm that email link, then click "Check Verified Session".');
+        return;
+      }
+      const idToken = await cred.user.getIdToken(true);
+      await submitDeviceVerificationWithToken(idToken);
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        setAuthError('Incorrect Super Admin Firebase password. You can click "Send Reset Link" below to set a Firebase password or verify with Google.');
+      } else {
+        setAuthError(err?.message || 'Unable to verify Super Admin email session.');
+      }
+    } finally {
+      setIsVerifyingDevice(false);
+    }
+  };
+
+  const handleVerifyLockedDeviceWithGoogle = async () => {
+    setIsVerifyingDevice(true);
+    setAuthError('');
+    setUnauthorizedDomainHost('');
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      await cred.user.reload().catch(() => {});
+      const idToken = await cred.user.getIdToken(true);
+      await submitDeviceVerificationWithToken(idToken);
+    } catch (err: any) {
+      const code = err?.code || '';
+      const rawMsg = String(err?.message || '');
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        const projectLabel = firebaseProjectId || 'ama-babycare';
+        setUnauthorizedDomainHost(host);
+        setAuthError(
+          `Domain "${host}" is not authorized in Firebase Console (${projectLabel} -> Authentication -> Settings -> Authorized domains). Verify with your Super Admin email & Firebase password above instead.`
+        );
+      } else {
+        setAuthError(rawMsg || 'Google verification failed.');
+      }
+    } finally {
+      setIsVerifyingDevice(false);
+    }
+  };
+
+  const handleVerifyLockedDeviceExistingSession = async () => {
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      setAuthError('No active Super Admin session detected yet. Sign in above to verify this device.');
+      return;
+    }
+    setIsVerifyingDevice(true);
+    setAuthError('');
+    try {
+      await auth.currentUser.reload().catch(() => {});
+      if (!auth.currentUser.emailVerified) {
+        setAuthError('Email is still unverified. Click the verification link sent to your inbox, then check again.');
+        return;
+      }
+      const idToken = await auth.currentUser.getIdToken(true);
+      await submitDeviceVerificationWithToken(idToken);
+    } catch (err: any) {
+      setAuthError(err?.message || 'Unable to verify existing session.');
+    } finally {
+      setIsVerifyingDevice(false);
+    }
+  };
+
+  const handleSendLockedDeviceResetEmail = async () => {
+    const targetEmail = verifyEmail.trim();
+    if (!targetEmail) {
+      setAuthError('Enter your Super Admin email first.');
+      return;
+    }
+    setIsVerifyingDevice(true);
+    try {
+      await sendPasswordResetEmail(auth, targetEmail);
+      setUnlockNotice(`Verification/reset email sent to ${targetEmail}. After updating your Firebase password, enter it above to unlock this device.`);
+      setAuthError('');
+    } catch (err: any) {
+      setAuthError(err?.message || 'Unable to send password reset email.');
+    } finally {
+      setIsVerifyingDevice(false);
+    }
+  };
+
   const handleConnectFirebaseWithGoogle = async () => {
     setIsConnectingFirebase(true);
     setAuthError('');
+    setUnauthorizedDomainHost('');
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const idToken = await cred.user.getIdToken(true);
       const adminStatus = await fetchSuperAdminStatus(idToken);
       setFirebaseAccountMatchesAdmin(adminStatus.isSuperAdmin);
       if (adminStatus.isSuperAdmin) {
+        if (adminStatus.isVerifiedFirebaseSuperAdmin && onSetSuperAdminToken) {
+          try {
+            const sessionRes = await fetch('/api/admin/firebase-session', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${idToken}`,
+                'X-Admin-Device-Id': getAdminDeviceId(),
+              },
+            });
+            const sessionData = await sessionRes.json().catch(() => ({}));
+            if (sessionRes.ok && typeof sessionData?.token === 'string') {
+              onSetSuperAdminToken(sessionData.token);
+            }
+          } catch {
+            // Keep existing session token if offline
+          }
+        }
         setLocalVerifiedFirebase(adminStatus.isVerifiedFirebaseSuperAdmin);
         setNeedsFirstRunSetup(Boolean(adminStatus.needsFirstRunSetup));
         setIsManuallyLocked(false);
+        setShowFirebaseEmailConnect(false);
         if (onRefreshAdminStatus) {
           await onRefreshAdminStatus();
         }
@@ -929,9 +1125,106 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
         notify('error', msg);
       }
     } catch (err: any) {
-      const msg = err?.message || 'Google Sign-In failed.';
-      setAuthError(msg);
-      notify('error', msg);
+      const code = err?.code || '';
+      const rawMsg = String(err?.message || '');
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        const projectLabel = firebaseProjectId || 'ama-babycare';
+        setUnauthorizedDomainHost(host);
+        setShowFirebaseEmailConnect(true);
+        const msg = host
+          ? `Domain "${host}" is not in Authorized Domains for Firebase project "${projectLabel}". Add "${host}" under Firebase Console -> Authentication -> Settings -> Authorized domains, or connect with your Firebase email password below.`
+          : `This domain is not authorized in Firebase Console (${projectLabel} -> Authentication -> Settings -> Authorized domains).`;
+        setAuthError(msg);
+        notify('error', msg);
+      } else {
+        const msg = rawMsg || 'Google Sign-In failed.';
+        setAuthError(msg);
+        notify('error', msg);
+      }
+    } finally {
+      setIsConnectingFirebase(false);
+    }
+  };
+
+  const handleConnectFirebaseWithEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetEmail = firebaseConnectEmail.trim();
+    if (!targetEmail || !firebaseConnectPassword) {
+      notify('error', 'Enter both your verified Super Admin email and Firebase password.');
+      return;
+    }
+    setIsConnectingFirebase(true);
+    setAuthError('');
+    try {
+      const cred = await signInWithEmailAndPassword(auth, targetEmail, firebaseConnectPassword);
+      await cred.user.reload().catch(() => {});
+      const idToken = await cred.user.getIdToken(true);
+      const adminStatus = await fetchSuperAdminStatus(idToken);
+      setFirebaseAccountMatchesAdmin(adminStatus.isSuperAdmin);
+      if (adminStatus.isSuperAdmin) {
+        if (adminStatus.isVerifiedFirebaseSuperAdmin && onSetSuperAdminToken) {
+          try {
+            const sessionRes = await fetch('/api/admin/firebase-session', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${idToken}`,
+                'X-Admin-Device-Id': getAdminDeviceId(),
+              },
+            });
+            const sessionData = await sessionRes.json().catch(() => ({}));
+            if (sessionRes.ok && typeof sessionData?.token === 'string') {
+              onSetSuperAdminToken(sessionData.token);
+            }
+          } catch {
+            // Keep existing session token if offline
+          }
+        }
+        setLocalVerifiedFirebase(adminStatus.isVerifiedFirebaseSuperAdmin);
+        setNeedsFirstRunSetup(Boolean(adminStatus.needsFirstRunSetup));
+        setIsManuallyLocked(false);
+        setFirebaseConnectPassword('');
+        if (adminStatus.isVerifiedFirebaseSuperAdmin) {
+          setUnauthorizedDomainHost('');
+          setShowFirebaseEmailConnect(false);
+          notify('success', 'Verified Super Admin Firebase session active. Live moderation deletes enabled.');
+        } else {
+          notify('error', 'Signed in to Firebase, but this email still needs verification. Click Send Verification Email above.');
+        }
+        if (onRefreshAdminStatus) {
+          await onRefreshAdminStatus();
+        }
+      } else {
+        const msg = `Signed in as ${cred.user.email || targetEmail}, which is not an authorized Super Admin account.`;
+        setAuthError(msg);
+        notify('error', msg);
+      }
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        notify('error', 'Incorrect Firebase email password (this may differ from your Studio password). Click "Reset Firebase Password" or add your domain in Firebase Console for Google Sign-In.');
+      } else if (code === 'auth/operation-not-allowed') {
+        notify('error', `Email/Password sign-in is disabled in Firebase Console (${firebaseProjectId || 'ama-babycare'}). Enable Email/Password or add "${typeof window !== 'undefined' ? window.location.hostname : ''}" to Authorized domains.`);
+      } else {
+        notify('error', err?.message || 'Unable to connect Firebase account.');
+      }
+    } finally {
+      setIsConnectingFirebase(false);
+    }
+  };
+
+  const handleSendFirebasePasswordReset = async () => {
+    const targetEmail = firebaseConnectEmail.trim();
+    if (!targetEmail) {
+      notify('error', 'Enter your Super Admin email first.');
+      return;
+    }
+    setIsConnectingFirebase(true);
+    try {
+      await sendPasswordResetEmail(auth, targetEmail);
+      notify('success', `Password reset link sent to ${targetEmail}. Set a Firebase password there to sign in on any domain.`);
+    } catch (err: any) {
+      notify('error', err?.message || 'Could not send Firebase password reset email.');
     } finally {
       setIsConnectingFirebase(false);
     }
@@ -1704,14 +1997,33 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
 
           <div className="mb-6">
             <h2 className="text-2xl font-serif font-black text-slate-900">
-              {needsFirstRunSetup ? 'Set Initial Admin Password' : 'Super Admin Studio'}
+              {isDeviceLocked
+                ? 'Device Locked Out'
+                : needsFirstRunSetup
+                  ? 'Set Initial Admin Password'
+                  : 'Super Admin Studio'}
             </h2>
-            {needsFirstRunSetup && (
+            {isDeviceLocked ? (
+              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                For security, this device is locked after 3 incorrect Super Admin password attempts. Verify your Super Admin identity before trying again.
+              </p>
+            ) : needsFirstRunSetup ? (
               <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
                 Verified Super Admin session confirmed. Choose a strong password (8+ characters) for optional password unlock.
               </p>
-            )}
+            ) : failedAttempts > 0 ? (
+              <p className="text-xs text-amber-700 font-semibold mt-1.5">
+                {remainingAttempts} {remainingAttempts === 1 ? 'attempt' : 'attempts'} remaining before this device is locked.
+              </p>
+            ) : null}
           </div>
+
+          {unlockNotice && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              <span>{unlockNotice}</span>
+            </div>
+          )}
 
           {authError && (
             <div className="mb-4 p-3.5 rounded-2xl bg-white border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
@@ -1720,66 +2032,117 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
             </div>
           )}
 
-          <form onSubmit={handleAdminPasswordSubmit} className="space-y-4">
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                required
-                autoFocus
-                minLength={needsFirstRunSetup ? 8 : 4}
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder={needsFirstRunSetup ? 'Create Initial Password (min. 8 chars)' : 'Enter Super Admin Password'}
-                className="w-full border border-white rounded-2xl pl-10 pr-4 py-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-primary shadow-xs"
-              />
-            </div>
+          {isDeviceLocked ? (
+            <div className="space-y-4">
+              <form onSubmit={handleVerifyLockedDeviceWithEmail} className="space-y-3">
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={verifyEmail}
+                    onChange={(e) => setVerifyEmail(e.target.value)}
+                    placeholder="Verified Super Admin Email"
+                    className="w-full border border-white rounded-2xl pl-10 pr-4 py-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-primary shadow-xs"
+                  />
+                </div>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    value={verifyPassword}
+                    onChange={(e) => setVerifyPassword(e.target.value)}
+                    placeholder="Super Admin Account Password"
+                    className="w-full border border-white rounded-2xl pl-10 pr-4 py-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-primary shadow-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isVerifyingDevice}
+                  className="w-full py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest text-white bg-primary hover:bg-primary/90 shadow-md border-none cursor-pointer transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isVerifyingDevice ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                  <span>{isVerifyingDevice ? 'Verifying...' : 'Verify & Unlock Device'}</span>
+                </button>
+              </form>
 
-            {needsFirstRunSetup && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                <button
+                  type="button"
+                  disabled={isVerifyingDevice}
+                  onClick={handleVerifyLockedDeviceWithGoogle}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-white hover:border-primary cursor-pointer disabled:opacity-50 shadow-2xs"
+                >
+                  Verify with Google
+                </button>
+                <button
+                  type="button"
+                  disabled={isVerifyingDevice}
+                  onClick={handleVerifyLockedDeviceExistingSession}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-white hover:border-primary cursor-pointer disabled:opacity-50 shadow-2xs inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-primary" />
+                  <span>Check Session</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isVerifyingDevice}
+                  onClick={handleSendLockedDeviceResetEmail}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold bg-transparent text-slate-600 hover:text-slate-900 border-none cursor-pointer disabled:opacity-50"
+                >
+                  Send Reset Link
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleAdminPasswordSubmit} className="space-y-4">
               <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
                   required
-                  minLength={8}
-                  value={setupConfirmPassword}
-                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
-                  placeholder="Confirm Initial Password"
+                  autoFocus
+                  minLength={needsFirstRunSetup ? 8 : 4}
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder={needsFirstRunSetup ? 'Create Initial Password (min. 8 chars)' : 'Enter Super Admin Password'}
                   className="w-full border border-white rounded-2xl pl-10 pr-4 py-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-primary shadow-xs"
                 />
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={isAuthBusy}
-              className="w-full py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest text-white bg-primary hover:bg-primary/90 shadow-md border-none cursor-pointer transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {isAuthBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Unlock className="w-4 h-4" />}
-              <span>
-                {isAuthBusy
-                  ? needsFirstRunSetup
-                    ? 'Saving...'
-                    : 'Verifying...'
-                  : needsFirstRunSetup
-                  ? 'Initialize & Unlock'
-                  : 'Unlock Studio'}
-              </span>
-            </button>
-          </form>
+              {needsFirstRunSetup && (
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={setupConfirmPassword}
+                    onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                    placeholder="Confirm Initial Password"
+                    className="w-full border border-white rounded-2xl pl-10 pr-4 py-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-primary shadow-xs"
+                  />
+                </div>
+              )}
 
-          {!needsFirstRunSetup && (
-            <div className="mt-5 pt-5 border-t border-slate-200/80">
               <button
-                type="button"
-                onClick={handleConnectFirebaseWithGoogle}
-                disabled={isConnectingFirebase}
-                className="w-full py-3 rounded-2xl font-bold text-xs text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 shadow-xs cursor-pointer transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                type="submit"
+                disabled={isAuthBusy}
+                className="w-full py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest text-white bg-primary hover:bg-primary/90 shadow-md border-none cursor-pointer transition-all flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                {isConnectingFirebase ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4 text-primary" />}
-                <span>{isConnectingFirebase ? 'Signing in...' : 'Sign in with Super Admin Google Account'}</span>
+                {isAuthBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Unlock className="w-4 h-4" />}
+                <span>
+                  {isAuthBusy
+                    ? needsFirstRunSetup
+                      ? 'Saving...'
+                      : 'Verifying...'
+                    : needsFirstRunSetup
+                    ? 'Initialize & Unlock'
+                    : 'Unlock Studio'}
+                </span>
               </button>
-            </div>
+            </form>
           )}
         </div>
       </div>
@@ -1964,45 +2327,120 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
       {/* Main Content Area */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
         {!isVerifiedFirebaseSession && (
-          <div className="px-4 py-3 rounded-2xl bg-card border border-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-            <p className="text-xs font-bold text-slate-900">
-              {!auth.currentUser
-                ? 'Connect verified Super Admin account for live deletes'
-                : firebaseAccountMatchesAdmin === false
-                  ? `Signed in as ${auth.currentUser.email || 'another user'} — switch to Super Admin`
-                  : 'Verify Super Admin email or sign in with Google'}
-            </p>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {auth.currentUser && firebaseAccountMatchesAdmin !== false && !auth.currentUser.emailVerified && (
+          <div className="px-4 py-3 rounded-2xl bg-card border border-white space-y-3 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs font-bold text-slate-900">
+                {!auth.currentUser
+                  ? 'Connect verified Super Admin account for live deletes'
+                  : firebaseAccountMatchesAdmin === false
+                    ? `Signed in as ${auth.currentUser.email || 'another user'} — switch to Super Admin`
+                    : 'Verify Super Admin email or sign in with Google'}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {auth.currentUser && firebaseAccountMatchesAdmin !== false && !auth.currentUser.emailVerified && (
+                  <button
+                    type="button"
+                    disabled={isConnectingFirebase}
+                    onClick={handleSendAdminVerificationEmail}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-white hover:border-primary cursor-pointer disabled:opacity-50 shadow-2xs"
+                  >
+                    Send Verification Email
+                  </button>
+                )}
+                {auth.currentUser && firebaseAccountMatchesAdmin !== false && (
+                  <button
+                    type="button"
+                    disabled={isConnectingFirebase}
+                    onClick={() => void verifyCurrentFirebaseSession(false)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-white hover:border-primary cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-primary" />
+                    <span>I&apos;ve Verified — Refresh</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={isConnectingFirebase}
-                  onClick={handleSendAdminVerificationEmail}
+                  onClick={() => setShowFirebaseEmailConnect((prev) => !prev)}
                   className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-white hover:border-primary cursor-pointer disabled:opacity-50 shadow-2xs"
                 >
-                  Send Verification Email
+                  {showFirebaseEmailConnect ? 'Hide Email Login' : 'Use Email Password'}
                 </button>
-              )}
-              {auth.currentUser && firebaseAccountMatchesAdmin !== false && (
                 <button
                   type="button"
                   disabled={isConnectingFirebase}
-                  onClick={() => void verifyCurrentFirebaseSession(false)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-white hover:border-primary cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-2xs"
+                  onClick={handleConnectFirebaseWithGoogle}
+                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-white border-none cursor-pointer disabled:opacity-50 shadow-xs"
                 >
-                  <RefreshCw className="w-3.5 h-3.5 text-primary" />
-                  <span>I&apos;ve Verified — Refresh</span>
+                  {isConnectingFirebase ? 'Connecting...' : 'Sign in with Google'}
                 </button>
-              )}
-              <button
-                type="button"
-                disabled={isConnectingFirebase}
-                onClick={handleConnectFirebaseWithGoogle}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-white border-none cursor-pointer disabled:opacity-50 shadow-xs"
-              >
-                {isConnectingFirebase ? 'Connecting...' : 'Sign in with Google'}
-              </button>
+              </div>
             </div>
+
+            {(unauthorizedDomainHost || showFirebaseEmailConnect) && (
+              <div className="pt-2.5 border-t border-slate-200/70 space-y-2.5">
+                {unauthorizedDomainHost && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-bold">
+                        Google Sign-In blocked by Firebase Authorized Domains for <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-amber-200">{unauthorizedDomainHost}</code>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(unauthorizedDomainHost);
+                          setCopiedDomainHost(true);
+                          setTimeout(() => setCopiedDomainHost(false), 2500);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>{copiedDomainHost ? 'Copied Domain' : 'Copy Domain'}</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-amber-900">
+                      To enable Google Sign-In on this URL, open Firebase Console → Project <strong>{firebaseProjectId || 'ama-babycare'}</strong> → <strong>Authentication</strong> → <strong>Settings</strong> → <strong>Authorized domains</strong> and add <code className="font-mono">{unauthorizedDomainHost}</code>. Or sign in directly with your Firebase email password below:
+                    </p>
+                  </div>
+                )}
+
+                {showFirebaseEmailConnect && (
+                  <form onSubmit={handleConnectFirebaseWithEmail} className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={firebaseConnectEmail}
+                      onChange={(e) => setFirebaseConnectEmail(e.target.value)}
+                      placeholder="Super Admin Email"
+                      className="flex-1 min-w-[180px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:border-primary"
+                    />
+                    <input
+                      type="password"
+                      required
+                      value={firebaseConnectPassword}
+                      onChange={(e) => setFirebaseConnectPassword(e.target.value)}
+                      placeholder="Firebase Account Password"
+                      className="flex-1 min-w-[180px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isConnectingFirebase}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white border-none cursor-pointer disabled:opacity-50"
+                    >
+                      {isConnectingFirebase ? 'Connecting...' : 'Connect Firebase'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isConnectingFirebase}
+                      onClick={handleSendFirebasePasswordReset}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:border-primary cursor-pointer disabled:opacity-50"
+                    >
+                      Reset Firebase Password
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
           </div>
         )}
 

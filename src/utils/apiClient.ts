@@ -2,6 +2,45 @@ import { auth } from '../firebase';
 
 let inMemoryAdminToken: string | null = null;
 
+const ADMIN_DEVICE_STORAGE_KEY = 'ama_admin_device_id';
+let fallbackInMemoryDeviceId: string | null = null;
+
+export function getAdminDeviceId(): string {
+  const validPattern = /^[a-zA-Z0-9_-]{8,128}$/;
+  try {
+    const existing = localStorage.getItem(ADMIN_DEVICE_STORAGE_KEY);
+    if (existing && validPattern.test(existing)) {
+      return existing;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
+  if (fallbackInMemoryDeviceId && validPattern.test(fallbackInMemoryDeviceId)) {
+    return fallbackInMemoryDeviceId;
+  }
+
+  let generated = '';
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      generated = crypto.randomUUID();
+    }
+  } catch {
+    // fallback below
+  }
+  if (!generated) {
+    generated = `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  fallbackInMemoryDeviceId = generated;
+  try {
+    localStorage.setItem(ADMIN_DEVICE_STORAGE_KEY, generated);
+  } catch {
+    // Ignore storage write errors
+  }
+  return generated;
+}
+
 export function setInMemoryAdminToken(token: string | null): void {
   inMemoryAdminToken = token && token.startsWith('adm.') ? token : null;
 }
@@ -18,6 +57,10 @@ export async function getAuthHeaders(
   const isAdminRoute = Boolean(
     requestUrl && (requestUrl.startsWith('/api/admin') || requestUrl.startsWith('/api/auth/super-admin'))
   );
+
+  if (isAdminRoute) {
+    headers['X-Admin-Device-Id'] = getAdminDeviceId();
+  }
 
   if (inMemoryAdminToken && isAdminRoute) {
     headers.Authorization = `Bearer ${inMemoryAdminToken}`;

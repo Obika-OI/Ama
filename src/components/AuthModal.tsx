@@ -14,7 +14,7 @@ import {
   FirebaseUser
 } from '../firebase';
 import { authenticateSuperAdminWithFirebase, fetchSuperAdminStatus } from '../utils/cms';
-import { setInMemoryAdminToken } from '../utils/apiClient';
+import { getAdminDeviceId, setInMemoryAdminToken } from '../utils/apiClient';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -62,7 +62,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return `Email/Password sign-in is disabled on Firebase project "${firebaseProjectId}". Enable and save Email/Password under Authentication -> Sign-in method for "${firebaseProjectId}", or use Google Sign-In.`;
     }
     if (code === 'auth/unauthorized-domain') {
-      return 'This domain is not authorized in Firebase Console. Add it under Authentication -> Settings -> Authorized domains.';
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Domain "${host}" is not authorized in Firebase Console for project "${firebaseProjectId}". Add it under Authentication -> Settings -> Authorized domains.`;
     }
     if (code === 'auth/popup-closed-by-user') {
       return 'Sign-in popup was closed before completing. Please try again.';
@@ -82,6 +83,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const idToken = await user.getIdToken(true);
         const adminStatus = await fetchSuperAdminStatus(idToken);
         isAdminUser = adminStatus.isSuperAdmin;
+        if (adminStatus.isVerifiedFirebaseSuperAdmin) {
+          const sessionRes = await fetch('/api/admin/firebase-session', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              'X-Admin-Device-Id': getAdminDeviceId(),
+            },
+          });
+          if (sessionRes.ok) {
+            const sessionData = await sessionRes.json();
+            if (sessionData?.token) {
+              setInMemoryAdminToken(sessionData.token);
+              if (onAdminTokenIssued) onAdminTokenIssued(sessionData.token);
+            }
+          }
+        }
       } catch {
         isAdminUser = false;
       }
@@ -145,36 +162,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setIsLoading(true);
     try {
       if (mode === 'signin') {
+        let shouldHaltForAdminLockout = false;
         try {
           const res = await fetch('/api/auth/super-admin-verify', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Admin-Device-Id': getAdminDeviceId(),
+            },
             body: JSON.stringify({ email: trimmedEmail, password }),
           });
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.matched && data?.token) {
-              setInMemoryAdminToken(data.token);
-              if (onAdminTokenIssued) onAdminTokenIssued(data.token);
-              localStorage.setItem('ama_onboarded', 'true');
-              const fbSync = await authenticateSuperAdminWithFirebase(trimmedEmail, password, data.user);
-              const resolvedUser = fbSync.firebaseUser || data.user;
-              setSuccessMsg(
-                fbSync.verificationSent
-                  ? 'Welcome back, Super Admin! Check your email to verify Firebase access, or use Google Sign-In.'
-                  : 'Welcome back, Super Admin! Full admin studio access unlocked.'
-              );
-              if (onAuthSuccess) {
-                onAuthSuccess(resolvedUser, 'Signed in as Super Admin.');
-              }
-              setTimeout(() => {
-                onClose();
-              }, 800);
-              return;
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data?.matched && data?.token) {
+            setInMemoryAdminToken(data.token);
+            if (onAdminTokenIssued) onAdminTokenIssued(data.token);
+            localStorage.setItem('ama_onboarded', 'true');
+            const fbSync = await authenticateSuperAdminWithFirebase(trimmedEmail, password, data.user);
+            const resolvedUser = fbSync.firebaseUser || data.user;
+            setSuccessMsg(
+              fbSync.verificationSent
+                ? 'Welcome back, Super Admin! Check your email to verify Firebase access, or use Google Sign-In.'
+                : 'Welcome back, Super Admin! Full admin studio access unlocked.'
+            );
+            if (onAuthSuccess) {
+              onAuthSuccess(resolvedUser, 'Signed in as Super Admin.');
             }
+            setTimeout(() => {
+              onClose();
+            }, 800);
+            return;
+          }
+          if (res.status === 423 || data?.locked || typeof data?.remainingAttempts === 'number') {
+            setErrorMsg(
+              data?.error ||
+                'Invalid Super Admin credentials. Too many failed attempts will lock this device.'
+            );
+            shouldHaltForAdminLockout = true;
           }
         } catch {
-          // Proceed with standard Firebase Auth
+          // Proceed with standard Firebase Auth if server endpoint is unreachable
+        }
+        if (shouldHaltForAdminLockout) {
+          return;
         }
       }
 
@@ -201,8 +230,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         const result = await signInWithEmailAndPassword(auth, trimmedEmail, password);
         user = result.user;
-        const adminStatus = await fetchSuperAdminStatus(await user.getIdToken(true)).catch(() => null);
+        const idToken = await user.getIdToken(true);
+        const adminStatus = await fetchSuperAdminStatus(idToken).catch(() => null);
         if (adminStatus?.isSuperAdmin) {
+          if (adminStatus.isVerifiedFirebaseSuperAdmin) {
+            try {
+              const sessionRes = await fetch('/api/admin/firebase-session', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${idToken}` },
+              });
+              if (sessionRes.ok) {
+                const sessionData = await sessionRes.json();
+                if (sessionData?.token) {
+                  setInMemoryAdminToken(sessionData.token);
+                  if (onAdminTokenIssued) onAdminTokenIssued(sessionData.token);
+                }
+              }
+            } catch {
+              // Non-fatal: verified Firebase token still authenticates admin endpoints
+            }
+          }
           localStorage.setItem('ama_onboarded', 'true');
           setSuccessMsg('Welcome back, Super Admin! Full admin studio access unlocked.');
           if (onAuthSuccess) {

@@ -362,6 +362,15 @@ export interface ContactMessageRecord {
   updatedAt: string;
 }
 
+export interface AdminDeviceLockoutRecord {
+  deviceKey: string;
+  failedAttempts: number;
+  locked: boolean;
+  lockedAt?: string;
+  lastAttemptAt?: string;
+  lastUnlockedAt?: string;
+}
+
 export interface PersistentAppStore {
   communityPosts: CommunityPost[];
   communityMembers: CommunityMember[];
@@ -380,6 +389,7 @@ export interface PersistentAppStore {
   cmsPages: Partial<Record<CmsPageId, CmsPageOverride>>;
   contactMessages: ContactMessageRecord[];
   adminCredential?: AdminCredentialRecord;
+  adminLockouts?: Record<string, AdminDeviceLockoutRecord>;
 }
 
 const DATA_DIR = path.join(process.cwd(), "server_data");
@@ -460,6 +470,10 @@ function loadPersistentStore(): PersistentAppStore {
           parsed.adminCredential.isCustomPassword === true
             ? parsed.adminCredential
             : undefined),
+        adminLockouts:
+          parsed.adminLockouts && typeof parsed.adminLockouts === "object"
+            ? parsed.adminLockouts
+            : {},
       };
 
       savePersistentStore(store);
@@ -487,6 +501,7 @@ function loadPersistentStore(): PersistentAppStore {
     cmsPages: {},
     contactMessages: [],
     adminCredential: getEnvSeededAdminCredential(),
+    adminLockouts: {},
   };
   savePersistentStore(initialStore);
   return initialStore;

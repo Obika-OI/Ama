@@ -69,13 +69,21 @@
           "@id": "https://amababycare.com/#organization",
           "name": "Ama Baby",
           "url": "https://amababycare.com",
+          "email": "support@amababy.care",
+          "address": {
+            "@type": "PostalAddress",
+            "streetAddress": "c/o St Paul's Catholic Hospital Road Corridor, Oyigbo",
+            "addressLocality": "Oyigbo",
+            "addressRegion": "Rivers State",
+            "addressCountry": "NG"
+          },
           "logo": {
             "@type": "ImageObject",
             "url": "/assets/aistudio/Untitled_design_20261103_062723_0000_e46b1476.png",
             "width": 512,
             "height": 512
           },
-          "description": "Creators of Ama Baby, a guilt-free, privacy-first infant nutrition, sleep comfort, and family care web application designed for real parents worldwide."
+          "description": "Creators of Ama Baby, a guilt-free, privacy-first infant nutrition, sleep comfort, and family care web application operating in collaboration with St Paul's Catholic Hospital, Oyigbo, Rivers State, Nigeria."
         },
         {
           "@type": "WebSite",
@@ -137,9 +145,8 @@
     }
     </script>
 
-    <!-- Google AdSense Verification & Integration -->
-    <meta name="google-adsense-account" content="ca-pub-5528750606185925" />
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5528750606185925" crossorigin="anonymous"></script>
+    <!-- Public-Content-Only AdSense Head Slot (Injected by SSR on public routes; never inside gated/logged-in app routes) -->
+    <!-- __ADSENSE_HEAD__ -->
   </head>
   <body>
     <div id="root"></div>

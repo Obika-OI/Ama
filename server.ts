@@ -1,4 +1,4 @@
-import express, { type Request, type Response } from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import fs from "fs";
 import http from "http";
 import path from "path";
@@ -11,6 +11,7 @@ import communityRoutes from "./server/routes/community";
 import marketplaceRoutes from "./server/routes/marketplace";
 import omugwoRoutes from "./server/routes/omugwo";
 import syncRoutes from "./server/routes/sync";
+import { matchPublicContentRoute, renderPublicOrGatedHtml } from "./server/ssrPublicPages";
 import { liveStore } from "./server/store";
 
 const app = express();
@@ -47,6 +48,22 @@ function escapeXml(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
+const STATIC_EXT_RE = /\.[a-z0-9]{1,8}$/i;
+
+function isHtmlPageRequest(req: Request): boolean {
+  if (req.method !== "GET") return false;
+  if (
+    req.path.startsWith("/api/") ||
+    req.path.startsWith("/@") ||
+    req.path.startsWith("/src/") ||
+    req.path.startsWith("/node_modules/") ||
+    req.path.startsWith("/assets/")
+  ) {
+    return false;
+  }
+  return !STATIC_EXT_RE.test(req.path);
+}
+
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -76,8 +93,9 @@ app.use((req, res, next) => {
         return res.status(403).json({ error: "Invalid request origin." });
       }
     }
-  } else {
-    res.setHeader("X-Robots-Tag", "index, follow");
+  } else if (isHtmlPageRequest(req)) {
+    const isPublic = Boolean(matchPublicContentRoute(req.path));
+    res.setHeader("X-Robots-Tag", isPublic ? "index, follow" : "noindex, nofollow");
   }
 
   next();
@@ -99,20 +117,56 @@ app.get("/robots.txt", (req: Request, res: Response) => {
   res.send(
     [
       "# Robots.txt for Ama Baby",
-      "# Allow full search engine, AdSense, and crawler indexing on all public pages and assets",
+      "# Allow indexing on public content pages only; exclude gated/logged-in workspace and admin routes",
       "",
       "User-agent: Mediapartners-Google",
       "Allow: /",
+      "Disallow: /api/",
+      "Disallow: /admin",
+      "Disallow: /admin-studio",
+      "Disallow: /dashboard",
+      "Disallow: /home",
+      "Disallow: /monitor",
+      "Disallow: /settings",
       "",
       "User-agent: AdsBot-Google",
       "Allow: /",
+      "Disallow: /api/",
+      "Disallow: /admin",
+      "Disallow: /admin-studio",
+      "Disallow: /dashboard",
+      "Disallow: /home",
+      "Disallow: /monitor",
+      "Disallow: /settings",
       "",
       "User-agent: AdsBot-Google-Mobile",
       "Allow: /",
+      "Disallow: /api/",
+      "Disallow: /admin",
+      "Disallow: /admin-studio",
+      "Disallow: /dashboard",
+      "Disallow: /home",
+      "Disallow: /monitor",
+      "Disallow: /settings",
       "",
       "User-agent: Googlebot",
       "Allow: /",
       "Disallow: /api/",
+      "Disallow: /admin",
+      "Disallow: /admin-studio",
+      "Disallow: /dashboard",
+      "Disallow: /home",
+      "Disallow: /monitor",
+      "Disallow: /settings",
+      "Disallow: /journal",
+      "Disallow: /feeding",
+      "Disallow: /sleep",
+      "Disallow: /community",
+      "Disallow: /mother-care",
+      "Disallow: /notifications",
+      "Disallow: /reminders",
+      "Disallow: /ai-meal-planner",
+      "Disallow: /activities",
       "",
       "User-agent: Googlebot-Image",
       "Allow: /",
@@ -120,10 +174,31 @@ app.get("/robots.txt", (req: Request, res: Response) => {
       "User-agent: Bingbot",
       "Allow: /",
       "Disallow: /api/",
+      "Disallow: /admin",
+      "Disallow: /admin-studio",
+      "Disallow: /dashboard",
+      "Disallow: /home",
+      "Disallow: /monitor",
+      "Disallow: /settings",
       "",
       "User-agent: *",
       "Allow: /",
       "Disallow: /api/",
+      "Disallow: /admin",
+      "Disallow: /admin-studio",
+      "Disallow: /dashboard",
+      "Disallow: /home",
+      "Disallow: /monitor",
+      "Disallow: /settings",
+      "Disallow: /journal",
+      "Disallow: /feeding",
+      "Disallow: /sleep",
+      "Disallow: /community",
+      "Disallow: /mother-care",
+      "Disallow: /notifications",
+      "Disallow: /reminders",
+      "Disallow: /ai-meal-planner",
+      "Disallow: /activities",
       "",
       `Sitemap: ${origin}/sitemap.xml`,
       "",
@@ -196,12 +271,51 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: "spa",
     });
+
+    app.use(async (req: Request, res: Response, next: NextFunction) => {
+      if (!isHtmlPageRequest(req)) {
+        next();
+        return;
+      }
+      const accept = String(req.headers.accept || "");
+      if (accept && !accept.includes("text/html") && !accept.includes("*/*")) {
+        next();
+        return;
+      }
+      try {
+        const indexPath = path.join(process.cwd(), "index.html");
+        const rawTemplate = fs.readFileSync(indexPath, "utf-8");
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const origin = resolveCanonicalOrigin(req);
+        const rendered = renderPublicOrGatedHtml({
+          templateHtml: transformed,
+          reqPath: req.path,
+          origin,
+          cmsPages: liveStore.cmsPages,
+          cmsArticles: liveStore.cmsArticles,
+        });
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").end(rendered.html);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*all", (_req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+    const distTemplate = fs.readFileSync(path.join(distPath, "index.html"), "utf-8");
+    app.use(express.static(distPath, { index: false }));
+    app.get("*all", (req: Request, res: Response) => {
+      const origin = resolveCanonicalOrigin(req);
+      const rendered = renderPublicOrGatedHtml({
+        templateHtml: distTemplate,
+        reqPath: req.path,
+        origin,
+        cmsPages: liveStore.cmsPages,
+        cmsArticles: liveStore.cmsArticles,
+      });
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(rendered.html);
     });
   }
 

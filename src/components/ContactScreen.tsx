@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Mail, MessageSquare, CheckCircle, ChevronDown, ChevronUp, Clock, Edit3 } from 'lucide-react';
+import { ArrowLeft, Mail, MessageSquare, CheckCircle, ChevronDown, ChevronUp, Clock, Edit3, MapPin } from 'lucide-react';
 import { buildCanonicalUrl, useSEO } from '../utils/seo';
 import {
   getCmsSection,
@@ -52,6 +52,7 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({
   const channelsOverview = getCmsSection(resolved, 'channels-overview');
   const channelEmail = getCmsSection(resolved, 'channel-email');
   const channelResponse = getCmsSection(resolved, 'channel-response');
+  const channelAddress = getCmsSection(resolved, 'channel-address');
   const privacyPromise = getCmsSection(resolved, 'privacy-promise');
   const formHeader = getCmsSection(resolved, 'form-header');
   const formConsent = getCmsSection(resolved, 'form-consent');
@@ -267,6 +268,17 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({
                 <div>
                   <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">{channelResponse.tag}</span>
                   <span className="font-bold text-slate-800 text-xs sm:text-sm block">{channelResponse.heading}</span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 p-4 bg-slate-50 rounded-2xl border border-gray-200">
+                <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                  <MapPin className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">{channelAddress.tag}</span>
+                  <span className="font-bold text-slate-800 text-xs sm:text-sm block">{channelAddress.heading}</span>
+                  <span className="text-[11px] text-slate-600 block">{channelAddress.body}</span>
                 </div>
               </div>
             </div>

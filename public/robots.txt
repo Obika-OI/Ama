@@ -1,18 +1,55 @@
 # Robots.txt for Ama Baby (https://amababycare.com)
-# Allow full search engine, AdSense, and crawler indexing on all public pages and assets
+# Allow full search engine, AdSense, and crawler indexing on public content pages only
+# Exclude logged-in workspace, gated family dashboards, and admin routes
 
 User-agent: Mediapartners-Google
 Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /admin-studio
+Disallow: /dashboard
+Disallow: /home
+Disallow: /monitor
+Disallow: /settings
 
 User-agent: AdsBot-Google
 Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /admin-studio
+Disallow: /dashboard
+Disallow: /home
+Disallow: /monitor
+Disallow: /settings
 
 User-agent: AdsBot-Google-Mobile
 Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /admin-studio
+Disallow: /dashboard
+Disallow: /home
+Disallow: /monitor
+Disallow: /settings
 
 User-agent: Googlebot
 Allow: /
 Disallow: /api/
+Disallow: /admin
+Disallow: /admin-studio
+Disallow: /dashboard
+Disallow: /home
+Disallow: /monitor
+Disallow: /settings
+Disallow: /journal
+Disallow: /feeding
+Disallow: /sleep
+Disallow: /community
+Disallow: /mother-care
+Disallow: /notifications
+Disallow: /reminders
+Disallow: /ai-meal-planner
+Disallow: /activities
 
 User-agent: Googlebot-Image
 Allow: /
@@ -20,9 +57,30 @@ Allow: /
 User-agent: Bingbot
 Allow: /
 Disallow: /api/
+Disallow: /admin
+Disallow: /admin-studio
+Disallow: /dashboard
+Disallow: /home
+Disallow: /monitor
+Disallow: /settings
 
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /admin
+Disallow: /admin-studio
+Disallow: /dashboard
+Disallow: /home
+Disallow: /monitor
+Disallow: /settings
+Disallow: /journal
+Disallow: /feeding
+Disallow: /sleep
+Disallow: /community
+Disallow: /mother-care
+Disallow: /notifications
+Disallow: /reminders
+Disallow: /ai-meal-planner
+Disallow: /activities
 
 Sitemap: https://amababycare.com/sitemap.xml

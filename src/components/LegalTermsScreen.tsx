@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Shield, ArrowLeft, Lock, CheckCircle2, ShieldCheck, Scale, Globe, Edit3 } from 'lucide-react';
 import { buildCanonicalUrl, useSEO } from '../utils/seo';
 import {
@@ -15,27 +15,53 @@ export const LegalTermsScreen = ({
   cmsOverride,
   isSuperAdmin = false,
   onEditPage,
+  initialTab,
 }: {
   onBack?: () => void;
-  onNavigate?: (screen: string) => void;
+  onNavigate?: (screen: string, data?: any) => void;
   isPremium?: boolean;
   onOpenSubscriptionModal?: () => void;
   cmsOverride?: CmsPageOverride;
   isSuperAdmin?: boolean;
   onEditPage?: () => void;
+  initialTab?: 'terms' | 'privacy' | 'disclaimer' | 'compliance';
 }) => {
-  const [activeTab, setActiveTab] = useState<'terms' | 'privacy' | 'disclaimer' | 'compliance'>('privacy');
+  const [activeTab, setActiveTab] = useState<'terms' | 'privacy' | 'disclaimer' | 'compliance'>(() => {
+    if (initialTab) return initialTab;
+    if (typeof window !== 'undefined') {
+      const p = window.location.pathname.toLowerCase();
+      const h = window.location.hash.toLowerCase();
+      if (p === '/terms' || h === '#terms') return 'terms';
+    }
+    return 'privacy';
+  });
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
 
   useSEO({
-    title: 'Privacy Policy & Terms of Service - Ama Baby',
-    description: 'Read the privacy policy, user agreements, and legal compliance standards of Ama Baby, an all-in-one baby care app. We prioritize family safety and child data privacy.',
+    title:
+      activeTab === 'terms'
+        ? 'Terms of Service | Ama Baby'
+        : 'Privacy Policy, Cookies & Advertising Disclosures | Ama Baby',
+    description:
+      activeTab === 'terms'
+        ? 'Read the Ama Baby Terms of Service, caregiver role access standards, and operator correspondence details for Oyigbo, Rivers State, Nigeria.'
+        : 'Read the Ama Baby Privacy Policy covering local-first baby care logs, cookies, Google AdSense advertising on public pages only, and opt-out controls.',
     robots: 'index, follow',
     ogType: 'article',
-    ogTitle: 'Privacy Policy & Terms of Service - Ama Baby',
-    ogDescription: 'Privacy policies, child privacy practices, and informational disclaimers for Ama Baby app. Built to protect baby tracking logs.',
+    ogTitle:
+      activeTab === 'terms'
+        ? 'Terms of Service | Ama Baby'
+        : 'Privacy Policy, Cookies & Advertising Disclosures | Ama Baby',
+    ogDescription:
+      'Privacy policies, Google AdSense cookie disclosures, opt-out links, and Terms of Service for Ama Baby.',
     publishedTime: '2026-09-19T12:00:00Z',
     author: 'Ama Legal Department',
-    canonicalUrl: buildCanonicalUrl('/privacy'),
+    canonicalUrl: buildCanonicalUrl(activeTab === 'terms' ? '/terms' : '/privacy'),
   });
 
   const resolved = resolveCmsPage('legal-terms', cmsOverride);
@@ -163,6 +189,30 @@ export const LegalTermsScreen = ({
               <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">
                 {privacy3.body}
               </p>
+              <div className="pt-2 border-t border-gray-100 text-xs text-gray-700 space-y-1">
+                <p className="font-semibold text-gray-900">Advertising Cookie Controls:</p>
+                <p>
+                  Opt out of personalized Google ads via{' '}
+                  <a
+                    href="https://www.google.com/settings/ads"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary font-bold underline"
+                  >
+                    Google Ads Settings
+                  </a>{' '}
+                  or manage third-party vendor cookies at{' '}
+                  <a
+                    href="https://www.aboutads.info/choices/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary font-bold underline"
+                  >
+                    AboutAds.info Choices
+                  </a>
+                  .
+                </p>
+              </div>
             </div>
           </div>
         )}

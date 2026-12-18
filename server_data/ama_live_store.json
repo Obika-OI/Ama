@@ -926,5 +926,12 @@
   },
   "cmsArticles": [],
   "cmsPages": {},
-  "contactMessages": []
+  "contactMessages": [],
+  "adminCredential": {
+    "salt": "fdd0e024af48f4374aef9771e43dd7a4",
+    "hash": "4a1b7c1bc17e56696bf77b678c2ce920a7f3b9465ec01805eeba899403ef4ff54d2102a4675357be95962c87ab0f7c101a5bca6c49afd295afd120e6c1d77da6",
+    "isCustomPassword": true,
+    "updatedAt": "2026-12-18T10:34:21.467Z"
+  },
+  "adminLockouts": {}
 }

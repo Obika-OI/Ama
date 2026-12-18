@@ -25,12 +25,12 @@ export const AboutScreen: React.FC<AboutScreenProps> = ({
   onEditPage,
 }) => {
   useSEO({
-    title: 'About Ama Baby | All-in-One Baby Care & Nutrition Platform',
-    description: 'Learn about Ama Baby: an offline-first all-in-one baby care app helping parents everywhere raise thriving babies using accessible local nutrition, gentle sleep rhythms, and private family journals.',
+    title: 'About Ama Baby | Engineering Team, Clinical Collaborator & Mission',
+    description: 'Meet the Ama Baby software engineering and clinical advisory team, operating from Oyigbo, Rivers State, Nigeria with St Paul\'s Catholic Hospital, Oyigbo.',
     robots: 'index, follow',
     ogType: 'website',
-    ogTitle: 'About Ama Baby | Built for Real Families Everywhere',
-    ogDescription: 'Lightweight, offline-capable all-in-one baby care tracking with a calm, non-intrusive design, practical weaning guidance, and private family village sync.',
+    ogTitle: 'About Ama Baby | Engineering Team, Clinical Collaborator & Mission',
+    ogDescription: 'Lightweight, offline-capable baby care tracking with our software engineering team, maternal-pediatric advisors, and collaborator St Paul\'s Catholic Hospital, Oyigbo.',
     canonicalUrl: buildCanonicalUrl('/about')
   });
 
@@ -41,6 +41,9 @@ export const AboutScreen: React.FC<AboutScreenProps> = ({
   const pillar2 = getCmsSection(resolved, 'pillar-2');
   const pillar3 = getCmsSection(resolved, 'pillar-3');
   const pillar4 = getCmsSection(resolved, 'pillar-4');
+  const teamSoftware = getCmsSection(resolved, 'team-software');
+  const teamClinical = getCmsSection(resolved, 'team-clinical');
+  const collaboratorDetails = getCmsSection(resolved, 'collaborator-details');
   const commitmentHeader = getCmsSection(resolved, 'commitment-header');
   const commitmentPoints = [
     getCmsSection(resolved, 'commitment-1'),
@@ -161,6 +164,47 @@ export const AboutScreen: React.FC<AboutScreenProps> = ({
                 </div>
               );
             })}
+          </div>
+        </section>
+
+        {/* Engineering & Clinical Team + Collaborator Verification */}
+        <section className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-100 shadow-xs space-y-3">
+              <span className="text-[10px] font-black uppercase tracking-widest text-primary block">
+                {teamSoftware.tag}
+              </span>
+              <h2 className="text-lg font-serif font-black text-slate-900">{teamSoftware.heading}</h2>
+              <div className="space-y-3 text-slate-600 text-xs sm:text-sm leading-relaxed">
+                {parseCmsParagraphs(teamSoftware.body).map((para) => (
+                  <p key={para.slice(0, 32)}>{para}</p>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-100 shadow-xs space-y-3">
+              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700 block">
+                {teamClinical.tag}
+              </span>
+              <h2 className="text-lg font-serif font-black text-slate-900">{teamClinical.heading}</h2>
+              <div className="space-y-3 text-slate-600 text-xs sm:text-sm leading-relaxed">
+                {parseCmsParagraphs(teamClinical.body).map((para) => (
+                  <p key={para.slice(0, 32)}>{para}</p>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-[2.5rem] p-6 sm:p-8 border border-gray-100 shadow-xs space-y-3">
+            <span className="text-[10px] font-black uppercase tracking-widest text-primary block">
+              {collaboratorDetails.tag}
+            </span>
+            <h2 className="text-xl font-serif font-black text-slate-900">{collaboratorDetails.heading}</h2>
+            <div className="space-y-3 text-slate-600 text-xs sm:text-sm leading-relaxed">
+              {parseCmsParagraphs(collaboratorDetails.body).map((para) => (
+                <p key={para.slice(0, 32)}>{para}</p>
+              ))}
+            </div>
           </div>
         </section>
 
