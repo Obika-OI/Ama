@@ -379,7 +379,7 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [remainingAttempts, setRemainingAttempts] = useState(3);
   const [unlockNotice, setUnlockNotice] = useState('');
-  const [verifyEmail, setVerifyEmail] = useState('mrs.okoli.ogoo@gmail.com');
+  const [verifyEmail, setVerifyEmail] = useState('');
   const [verifyPassword, setVerifyPassword] = useState('');
   const [isVerifyingDevice, setIsVerifyingDevice] = useState(false);
 
@@ -457,7 +457,7 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
   const [unauthorizedDomainHost, setUnauthorizedDomainHost] = useState<string>('');
   const [copiedDomainHost, setCopiedDomainHost] = useState(false);
   const [showFirebaseEmailConnect, setShowFirebaseEmailConnect] = useState(false);
-  const [firebaseConnectEmail, setFirebaseConnectEmail] = useState('mrs.okoli.ogoo@gmail.com');
+  const [firebaseConnectEmail, setFirebaseConnectEmail] = useState('');
   const [firebaseConnectPassword, setFirebaseConnectPassword] = useState('');
 
   const firebaseSuperAdmin = isServerSuperAdmin;

@@ -7,9 +7,9 @@ import type {
   VettedCaregiver,
   WisdomJournalEntry,
 } from "../../src/constants/omugwoData";
-import { type AuthenticatedRequest, createRateLimiter, optionalAuth, requireAuth } from "../auth";
+import { type AuthenticatedRequest, createRateLimiter, extractBearerToken, optionalAuth, requireAuth } from "../auth";
 import { extractAndParseJson, generateContentWithFallback, getGenAI } from "../ai";
-import { liveStore, sanitizeExternalUrl, savePersistentStore } from "../store";
+import { liveStore, mirrorDocToFirestore, sanitizeExternalUrl, savePersistentStore } from "../store";
 
 const omugwoRateLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000, scope: "omugwo" });
 const router = Router();
@@ -245,6 +245,22 @@ router.post("/api/omugwo/nourishment", requireAuth, omugwoRateLimiter, async (re
 
     liveStore.omugwo.nourishmentLogs.unshift(entry);
     savePersistentStore(liveStore);
+    if (req.authUid) {
+      mirrorDocToFirestore(
+        `users/${encodeURIComponent(req.authUid)}/omugwo_logs`,
+        entry.id,
+        {
+          id: entry.id,
+          userId: req.authUid,
+          title: entry.title,
+          category: entry.category,
+          benefits: entry.benefits,
+          loggedAt: entry.loggedAt,
+          notes: entry.notes,
+        },
+        extractBearerToken(req)
+      );
+    }
     return res.json({
       entry,
       nourishmentLogs: filterOwnedItems(liveStore.omugwo.nourishmentLogs, req.authUid),

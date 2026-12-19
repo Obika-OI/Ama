@@ -2337,17 +2337,19 @@ export const SettingsScreen = ({
 
           <div className="p-3.5 rounded-2xl bg-gray-50/70 border border-gray-100 space-y-1">
             <p className="font-bold text-gray-800 flex items-center justify-between">
-              <span>Non-Extractable Web Crypto</span>
+              <span>Built-In Web Crypto (All Devices)</span>
               <span className="text-[10px] font-black uppercase text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                {nonExtractableInfo.verified ? `${nonExtractableInfo.storageBackend}` : 'Checking'}
+                {nonExtractableInfo.verified ? `Primary • ${nonExtractableInfo.storageBackend}` : 'Primary • Checking'}
               </span>
             </p>
-            <p className="text-[10px] text-gray-500">AES-256-GCM CryptoKey created with extractable=false so raw key bytes cannot be exported.</p>
+            <p className="text-[10px] text-gray-500">
+              Primary protection on iOS, Android, and desktop with zero installation required. AES-256-GCM CryptoKey created with extractable=false so raw key bytes cannot be exported.
+            </p>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-gray-50/70 border border-gray-100 space-y-1">
             <p className="font-bold text-gray-800 flex items-center justify-between">
-              <span>ZK Companion Extension</span>
+              <span>Optional Desktop Extension</span>
               <span
                 className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
                   zkExtStatus.installed && zkExtStatus.unlocked
@@ -2361,10 +2363,12 @@ export const SettingsScreen = ({
                   ? zkExtStatus.unlocked
                     ? `Active (${zkExtStatus.keyFingerprint || 'ZK'})`
                     : 'Locked'
-                  : 'Optional Install'}
+                  : 'Desktop Extra Only'}
               </span>
             </p>
-            <p className="text-[10px] text-gray-500">Holds master keys in an isolated extension origin completely invisible to web servers.</p>
+            <p className="text-[10px] text-gray-500">
+              Not required for zero-knowledge protection. Optional isolated key vault for desktop Chromium browsers only (not on Chrome/Edge/Firefox stores or mobile Safari/Chrome).
+            </p>
           </div>
         </div>
 
@@ -2373,10 +2377,10 @@ export const SettingsScreen = ({
             <div>
               <p className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-primary" />
-                <span>Free Companion Browser Extension (Chrome, Edge, Brave)</span>
+                <span>Optional Desktop Extension (Chromium Developer Mode Only)</span>
               </p>
               <p className="text-[10px] text-gray-500 mt-0.5">
-                Unzip and load via <code className="bg-white px-1 py-0.5 rounded">chrome://extensions</code> &rarr; Developer Mode &rarr; Load Unpacked.
+                Most users do not need this — the built-in Web Crypto + Passphrase-Wrapped Vault already protects all phones, tablets, and computers. This zip is not published on Chrome, Edge, or Firefox stores and does not run on mobile Safari or mobile Chrome. On desktop Chrome, Edge, or Brave, unzip and load via <code className="bg-white px-1 py-0.5 rounded">chrome://extensions</code> &rarr; Developer Mode &rarr; Load Unpacked.
               </p>
             </div>
             <a

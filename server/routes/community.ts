@@ -1,9 +1,12 @@
 import crypto from "crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { type AuthenticatedRequest, createRateLimiter, optionalAuth, requireAuth } from "../auth";
+import { type AuthenticatedRequest, createRateLimiter, extractBearerToken, optionalAuth, requireAuth } from "../auth";
 import { moderateCommunityContent } from "../moderation";
 import {
+  deleteDocFromFirestore,
+  ensurePublicStoreHydrated,
   liveStore,
+  mirrorDocToFirestore,
   redactBanForPublic,
   redactMemberForPublic,
   sanitizeExternalUrl,
@@ -40,6 +43,80 @@ function sanitizePaymentMethods(methods: unknown): SellerPaymentMethod[] {
   }));
 }
 
+function toFirestorePost(post: CommunityPost): Record<string, any> {
+  return {
+    id: post.id,
+    authorId: post.authorId,
+    authorName: post.authorName,
+    authorRole: post.authorRole,
+    ...(post.authorLocation ? { authorLocation: post.authorLocation } : {}),
+    ...(post.babyAgeContext ? { babyAgeContext: post.babyAgeContext } : {}),
+    ...(post.postIntent ? { postIntent: post.postIntent } : {}),
+    category: post.category,
+    title: post.title,
+    content: post.content,
+    tags: Array.isArray(post.tags) ? post.tags.slice(0, 10) : [],
+    upvotes: Array.isArray(post.upvotes) ? post.upvotes.slice(0, 500) : [],
+    replies: Array.isArray(post.replies) ? post.replies.slice(-100) : [],
+    isPublic: true,
+    createdAt: post.createdAt,
+    updatedAt: post.updatedAt,
+  };
+}
+
+function toFirestorePublicMember(member: CommunityMember): Record<string, any> {
+  return {
+    id: member.id,
+    userId: member.id,
+    name: member.name,
+    role: member.role,
+    specialty: member.specialty,
+    location: member.location,
+    bio: member.bio,
+    topics: Array.isArray(member.topics) ? member.topics.slice(0, 10) : [],
+    isKycVerified: Boolean(member.isKycVerified),
+    sellerPaymentMethods: Array.isArray(member.sellerPaymentMethods) ? member.sellerPaymentMethods.slice(0, 5) : [],
+    completedInPersonDealsCount: Number(member.completedInPersonDealsCount || 0),
+    providerLevel: Number(member.providerLevel || 1),
+    disputeStrikes: Number(member.disputeStrikes || 0),
+    hasProviderProtectionBadge: Boolean(member.hasProviderProtectionBadge),
+    isAccountFrozen: Boolean(member.isAccountFrozen),
+    isPublic: true,
+    joinedAt: member.joinedAt,
+    lastActiveAt: member.lastActiveAt,
+  };
+}
+
+function toFirestoreRoom(room: CommunityRoom): Record<string, any> {
+  return {
+    id: room.id,
+    name: room.name,
+    topic: room.topic,
+    description: room.description,
+    creatorId: room.creatorId,
+    creatorName: room.creatorName,
+    creatorRole: room.creatorRole,
+    memberIds: Array.isArray(room.memberIds) ? room.memberIds.slice(0, 200) : [room.creatorId],
+    isPublic: true,
+    createdAt: room.createdAt,
+    updatedAt: room.updatedAt,
+  };
+}
+
+function toFirestoreMessage(msg: CommunityChatMessage): Record<string, any> {
+  return {
+    id: msg.id,
+    roomId: msg.roomId,
+    senderId: msg.senderId,
+    senderName: msg.senderName,
+    senderRole: msg.senderRole,
+    ...(msg.senderLocation ? { senderLocation: msg.senderLocation } : {}),
+    text: msg.text,
+    isPublic: true,
+    createdAt: msg.createdAt,
+  };
+}
+
 router.post(
   "/api/community/moderate",
   requireAuth,
@@ -71,7 +148,8 @@ router.post(
   }
 );
 
-router.get("/api/community/state", optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+router.get("/api/community/state", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  await ensurePublicStoreHydrated(extractBearerToken(req));
   const viewerUid = req.authUid;
   const visibleOrders = req.isSuperAdmin
     ? liveStore.marketplaceOrders
@@ -151,6 +229,7 @@ router.post("/api/community/posts", requireAuth, postRateLimiter, async (req: Au
 
     liveStore.communityPosts.unshift(newPost);
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("community_posts", newPost.id, toFirestorePost(newPost), extractBearerToken(req));
     return res.json({ post: newPost });
   } catch {
     return res.status(500).json({ error: "Failed to create community post." });
@@ -203,6 +282,13 @@ router.post("/api/community/posts/:postId/reply", requireAuth, postRateLimiter, 
     post.replies.push(reply);
     post.updatedAt = reply.createdAt;
     savePersistentStore(liveStore);
+    mirrorDocToFirestore(
+      "community_posts",
+      post.id,
+      { replies: post.replies.slice(-100), updatedAt: post.updatedAt },
+      extractBearerToken(req),
+      ["replies", "updatedAt"]
+    );
     return res.json({ post, reply });
   } catch {
     return res.status(500).json({ error: "Failed to post reply." });
@@ -228,7 +314,15 @@ router.post("/api/community/posts/:postId/upvote", requireAuth, (req: Authentica
       post.upvotes = post.upvotes.includes(uid) ? post.upvotes.filter((id) => id !== uid) : [...post.upvotes, uid];
     }
 
+    post.updatedAt = new Date().toISOString();
     savePersistentStore(liveStore);
+    mirrorDocToFirestore(
+      "community_posts",
+      post.id,
+      { upvotes: post.upvotes.slice(0, 500), updatedAt: post.updatedAt },
+      extractBearerToken(req),
+      ["upvotes", "updatedAt"]
+    );
     return res.json({ post });
   } catch {
     return res.status(500).json({ error: "Failed to update vote." });
@@ -277,6 +371,19 @@ router.put("/api/community/posts/:postId", requireAuth, postRateLimiter, async (
 
     liveStore.communityPosts[idx] = updatedPost;
     savePersistentStore(liveStore);
+    mirrorDocToFirestore(
+      "community_posts",
+      updatedPost.id,
+      {
+        title: updatedPost.title,
+        content: updatedPost.content,
+        category: updatedPost.category,
+        tags: updatedPost.tags.slice(0, 10),
+        updatedAt: updatedPost.updatedAt,
+      },
+      extractBearerToken(req),
+      ["title", "content", "category", "tags", "updatedAt"]
+    );
     return res.json({ post: updatedPost });
   } catch {
     return res.status(500).json({ error: "Failed to update post." });
@@ -293,8 +400,10 @@ router.delete("/api/community/posts/:postId", requireAuth, (req: AuthenticatedRe
       return res.status(403).json({ error: "Only the post author or Super Admin can delete this post." });
     }
 
+    const deletedPostId = liveStore.communityPosts[idx].id;
     liveStore.communityPosts.splice(idx, 1);
     savePersistentStore(liveStore);
+    deleteDocFromFirestore("community_posts", deletedPostId, extractBearerToken(req));
     return res.json({ success: true });
   } catch {
     return res.status(500).json({ error: "Failed to delete post." });
@@ -366,6 +475,15 @@ router.post("/api/community/members", requireAuth, (req: AuthenticatedRequest, r
     }
 
     savePersistentStore(liveStore);
+    mirrorDocToFirestore(
+      "community_members",
+      memberRecord.id,
+      toFirestorePublicMember(memberRecord),
+      extractBearerToken(req),
+      existingMember
+        ? ["name", "role", "specialty", "location", "bio", "topics", "sellerPaymentMethods", "lastActiveAt"]
+        : undefined
+    );
     return res.json({
       member: memberRecord,
       members: liveStore.communityMembers.map((m) => redactMemberForPublic(m, memberId)),
@@ -445,6 +563,7 @@ router.post("/api/community/chat", requireAuth, chatRateLimiter, async (req: Aut
       liveStore.communityMessages = liveStore.communityMessages.slice(-500);
     }
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("community_messages", msg.id, toFirestoreMessage(msg), extractBearerToken(req));
 
     const roomMessages = liveStore.communityMessages.filter((m) => m.roomId === msg.roomId);
     return res.json({ message: msg, messages: roomMessages });
@@ -498,6 +617,7 @@ router.post("/api/community/rooms", requireAuth, postRateLimiter, async (req: Au
 
     liveStore.communityRooms.unshift(newRoom);
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("community_rooms", newRoom.id, toFirestoreRoom(newRoom), extractBearerToken(req));
     return res.json({ room: newRoom, rooms: liveStore.communityRooms });
   } catch {
     return res.status(500).json({ error: "Failed to create room." });
@@ -515,6 +635,13 @@ router.post("/api/community/rooms/:roomId/join", requireAuth, (req: Authenticate
       room.memberIds.push(memberId);
       room.updatedAt = new Date().toISOString();
       savePersistentStore(liveStore);
+      mirrorDocToFirestore(
+        "community_rooms",
+        room.id,
+        { memberIds: room.memberIds.slice(0, 200), updatedAt: room.updatedAt },
+        extractBearerToken(req),
+        ["memberIds", "updatedAt"]
+      );
     }
     return res.json({ room, rooms: liveStore.communityRooms });
   } catch {
@@ -535,6 +662,13 @@ router.post("/api/community/rooms/:roomId/leave", requireAuth, (req: Authenticat
     room.memberIds = room.memberIds.filter((id) => id !== memberId);
     room.updatedAt = new Date().toISOString();
     savePersistentStore(liveStore);
+    mirrorDocToFirestore(
+      "community_rooms",
+      room.id,
+      { memberIds: room.memberIds.slice(0, 200), updatedAt: room.updatedAt },
+      extractBearerToken(req),
+      ["memberIds", "updatedAt"]
+    );
     return res.json({ room, rooms: liveStore.communityRooms });
   } catch {
     return res.status(500).json({ error: "Failed to leave room." });
@@ -572,6 +706,18 @@ router.put("/api/community/rooms/:roomId", requireAuth, postRateLimiter, async (
     };
     liveStore.communityRooms[idx] = updatedRoom;
     savePersistentStore(liveStore);
+    mirrorDocToFirestore(
+      "community_rooms",
+      updatedRoom.id,
+      {
+        name: updatedRoom.name,
+        topic: updatedRoom.topic,
+        description: updatedRoom.description,
+        updatedAt: updatedRoom.updatedAt,
+      },
+      extractBearerToken(req),
+      ["name", "topic", "description", "updatedAt"]
+    );
     return res.json({ room: updatedRoom, rooms: liveStore.communityRooms });
   } catch {
     return res.status(500).json({ error: "Failed to update room." });
@@ -587,8 +733,10 @@ router.delete("/api/community/rooms/:roomId", requireAuth, (req: AuthenticatedRe
     if (liveStore.communityRooms[idx].creatorId !== req.authUid && !req.isSuperAdmin) {
       return res.status(403).json({ error: "Only the room creator or Super Admin can delete this room." });
     }
+    const roomIdToDelete = liveStore.communityRooms[idx].id;
     liveStore.communityRooms.splice(idx, 1);
     savePersistentStore(liveStore);
+    deleteDocFromFirestore("community_rooms", roomIdToDelete, extractBearerToken(req));
     return res.json({ rooms: liveStore.communityRooms });
   } catch {
     return res.status(500).json({ error: "Failed to delete room." });

@@ -12,7 +12,9 @@ import {
   GenerationalCaptureEntry,
 } from "../src/constants/omugwoData";
 import {
+  firestoreRestDeleteDoc,
   firestoreRestListPublicCollection,
+  firestoreRestPatchDoc,
   firestoreRestQueryPublicCollection,
 } from "./firestoreRest";
 
@@ -431,39 +433,111 @@ const VALID_CMS_PAGE_SET = new Set<CmsPageId>([
   "legal-terms",
 ]);
 
-export async function hydratePublicStoreFromFirestore(): Promise<{
+let lastPublicHydrateAt = 0;
+const PUBLIC_HYDRATE_TTL_MS = 60_000;
+
+function mergeByIdNewest<T extends { id: string }>(
+  existing: T[],
+  incoming: Array<Record<string, any>>,
+  isValid: (raw: Record<string, any>) => boolean,
+  getTime: (item: Record<string, any>) => number
+): { list: T[]; merged: number } {
+  const byId = new Map<string, T>(existing.map((item) => [item.id, item]));
+  let merged = 0;
+  for (const raw of incoming) {
+    if (!raw?.id || !isValid(raw)) continue;
+    const id = String(raw.id);
+    const current = byId.get(id);
+    if (!current || getTime(raw) > getTime(current as Record<string, any>)) {
+      byId.set(id, { ...raw, id } as T);
+      merged += 1;
+    }
+  }
+  return { list: Array.from(byId.values()), merged };
+}
+
+export function mirrorDocToFirestore(
+  collection: string,
+  id: string,
+  data: Record<string, any>,
+  idToken?: string | null,
+  updateMaskFields?: string[]
+): void {
+  if (!idToken || idToken.startsWith("adm.") || !collection || !id) return;
+  void firestoreRestPatchDoc(
+    `${collection}/${encodeURIComponent(id)}`,
+    data,
+    idToken,
+    updateMaskFields
+  ).catch(() => {});
+}
+
+export function deleteDocFromFirestore(
+  collection: string,
+  id: string,
+  idToken?: string | null
+): void {
+  if (!idToken || idToken.startsWith("adm.") || !collection || !id) return;
+  void firestoreRestDeleteDoc(`${collection}/${encodeURIComponent(id)}`, idToken).catch(() => {});
+}
+
+export async function ensurePublicStoreHydrated(idToken?: string | null): Promise<void> {
+  if (Date.now() - lastPublicHydrateAt < PUBLIC_HYDRATE_TTL_MS) return;
+  await hydratePublicStoreFromFirestore(idToken);
+}
+
+export async function hydratePublicStoreFromFirestore(idToken?: string | null): Promise<{
   cmsArticlesMerged: number;
   cmsPagesMerged: number;
   babyNamesMerged: number;
+  communityMerged: number;
+  marketplaceMerged: number;
 }> {
-  const stats = { cmsArticlesMerged: 0, cmsPagesMerged: 0, babyNamesMerged: 0 };
+  lastPublicHydrateAt = Date.now();
+  const stats = {
+    cmsArticlesMerged: 0,
+    cmsPagesMerged: 0,
+    babyNamesMerged: 0,
+    communityMerged: 0,
+    marketplaceMerged: 0,
+  };
   try {
-    const [remoteArticles, remotePages, remoteNames] = await Promise.all([
+    const authToken = idToken && !idToken.startsWith("adm.") ? idToken : undefined;
+    const [
+      remoteArticles,
+      remotePages,
+      remoteNames,
+      remotePosts,
+      remoteRooms,
+      remoteProviders,
+      remoteRequests,
+      remoteGifts,
+    ] = await Promise.all([
       firestoreRestQueryPublicCollection("cms_articles", "status", "published", 100),
       firestoreRestListPublicCollection("cms_pages", 30),
       firestoreRestQueryPublicCollection("baby_names", "isPublic", true, 300),
+      authToken ? firestoreRestQueryPublicCollection("community_posts", "isPublic", true, 150, 4500, authToken) : Promise.resolve([]),
+      authToken ? firestoreRestQueryPublicCollection("community_rooms", "isPublic", true, 100, 4500, authToken) : Promise.resolve([]),
+      authToken ? firestoreRestQueryPublicCollection("marketplace_providers", "isPublic", true, 150, 4500, authToken) : Promise.resolve([]),
+      authToken ? firestoreRestQueryPublicCollection("marketplace_requests", "isPublic", true, 150, 4500, authToken) : Promise.resolve([]),
+      authToken ? firestoreRestQueryPublicCollection("marketplace_gifts", "isPublic", true, 150, 4500, authToken) : Promise.resolve([]),
     ]);
 
     let dirty = false;
+    const tsOf = (rec: Record<string, any>) =>
+      new Date(rec.updatedAt || rec.createdAt || rec.registeredAt || 0).getTime();
 
     if (remoteArticles.length > 0) {
-      const byId = new Map(liveStore.cmsArticles.map((a) => [a.id, a]));
-      for (const raw of remoteArticles) {
-        if (!raw?.id || !raw?.title || !Array.isArray(raw?.content)) continue;
-        const incoming = raw as CmsArticleRecord;
-        const current = byId.get(incoming.id);
-        const currentTs = current ? new Date(current.updatedAt || 0).getTime() : 0;
-        const incomingTs = new Date(incoming.updatedAt || 0).getTime();
-        if (!current || incomingTs > currentTs) {
-          byId.set(incoming.id, incoming);
-          stats.cmsArticlesMerged += 1;
-          dirty = true;
-        }
-      }
-      if (stats.cmsArticlesMerged > 0) {
-        liveStore.cmsArticles = Array.from(byId.values()).sort(
-          (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
-        );
+      const merged = mergeByIdNewest<CmsArticleRecord>(
+        liveStore.cmsArticles,
+        remoteArticles,
+        (raw) => Boolean(raw.title && Array.isArray(raw.content)),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.cmsArticles = merged.list.sort((a, b) => tsOf(b) - tsOf(a));
+        stats.cmsArticlesMerged = merged.merged;
+        dirty = true;
       }
     }
 
@@ -473,9 +547,7 @@ export async function hydratePublicStoreFromFirestore(): Promise<{
         if (!VALID_CMS_PAGE_SET.has(pageId) || !raw?.heroTitle) continue;
         const incoming = { ...raw, pageId } as CmsPageOverride;
         const current = liveStore.cmsPages[pageId];
-        const currentTs = current ? new Date(current.updatedAt || 0).getTime() : 0;
-        const incomingTs = new Date(incoming.updatedAt || 0).getTime();
-        if (!current || incomingTs > currentTs) {
+        if (!current || tsOf(incoming) > tsOf(current)) {
           liveStore.cmsPages[pageId] = incoming;
           stats.cmsPagesMerged += 1;
           dirty = true;
@@ -502,6 +574,76 @@ export async function hydratePublicStoreFromFirestore(): Promise<{
           createdAt: String(raw.createdAt || new Date().toISOString()),
         });
         stats.babyNamesMerged += 1;
+        dirty = true;
+      }
+    }
+
+    if (remotePosts.length > 0) {
+      const merged = mergeByIdNewest<CommunityPost>(
+        liveStore.communityPosts,
+        remotePosts,
+        (raw) => Boolean(raw.title && raw.content && raw.authorId),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.communityPosts = merged.list.sort((a, b) => tsOf(b) - tsOf(a));
+        stats.communityMerged += merged.merged;
+        dirty = true;
+      }
+    }
+
+    if (remoteRooms.length > 0) {
+      const merged = mergeByIdNewest<CommunityRoom>(
+        liveStore.communityRooms,
+        remoteRooms,
+        (raw) => Boolean(raw.name && raw.creatorId),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.communityRooms = merged.list.sort((a, b) => tsOf(b) - tsOf(a));
+        stats.communityMerged += merged.merged;
+        dirty = true;
+      }
+    }
+
+    if (remoteProviders.length > 0) {
+      const merged = mergeByIdNewest<MarketplaceProvider>(
+        liveStore.marketplaceProviders,
+        remoteProviders,
+        (raw) => Boolean(raw.name && raw.title),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.marketplaceProviders = merged.list.sort((a, b) => tsOf(b) - tsOf(a));
+        stats.marketplaceMerged += merged.merged;
+        dirty = true;
+      }
+    }
+
+    if (remoteRequests.length > 0) {
+      const merged = mergeByIdNewest<FamilyCareRequest>(
+        liveStore.marketplaceRequests,
+        remoteRequests,
+        (raw) => Boolean(raw.title && raw.familyName),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.marketplaceRequests = merged.list.sort((a, b) => tsOf(b) - tsOf(a));
+        stats.marketplaceMerged += merged.merged;
+        dirty = true;
+      }
+    }
+
+    if (remoteGifts.length > 0) {
+      const merged = mergeByIdNewest<MarketplaceGift>(
+        liveStore.marketplaceGifts,
+        remoteGifts,
+        (raw) => Boolean(raw.title && raw.giverId),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.marketplaceGifts = merged.list.sort((a, b) => tsOf(b) - tsOf(a));
+        stats.marketplaceMerged += merged.merged;
         dirty = true;
       }
     }

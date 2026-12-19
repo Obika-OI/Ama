@@ -4,8 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type http from 'node:http';
 import express from 'express';
+const TEST_ADMIN_EMAIL = 'admin-lockout-test@example.com';
+process.env.SUPER_ADMIN_EMAILS = TEST_ADMIN_EMAIL;
+
 import adminRouter from '../server/routes/admin';
-import { hashPasswordScrypt, SUPER_ADMIN_EMAIL } from '../server/auth';
+import { hashPasswordScrypt } from '../server/auth';
 import { liveStore, savePersistentStore } from '../server/store';
 
 const TEST_PASS = 'Test-Lockout-Admin-Pass-2026!';
@@ -226,7 +229,7 @@ test('POST /api/auth/super-admin-verify enforces 3-attempt lockout for Super Adm
     const res = await fetch(`${baseUrl}/api/auth/super-admin-verify`, {
       method: 'POST',
       headers: headersC,
-      body: JSON.stringify({ email: SUPER_ADMIN_EMAIL, password: `wrong-pw-${i}` }),
+      body: JSON.stringify({ email: TEST_ADMIN_EMAIL, password: `wrong-pw-${i}` }),
     });
     assert.equal(res.status, 401);
     const body = (await res.json()) as Record<string, unknown>;
@@ -236,7 +239,7 @@ test('POST /api/auth/super-admin-verify enforces 3-attempt lockout for Super Adm
   const lockedRes = await fetch(`${baseUrl}/api/auth/super-admin-verify`, {
     method: 'POST',
     headers: headersC,
-    body: JSON.stringify({ email: SUPER_ADMIN_EMAIL, password: 'wrong-pw-3' }),
+    body: JSON.stringify({ email: TEST_ADMIN_EMAIL, password: 'wrong-pw-3' }),
   });
   assert.equal(lockedRes.status, 423);
   const lockedBody = (await lockedRes.json()) as Record<string, unknown>;
@@ -247,7 +250,7 @@ test('POST /api/auth/super-admin-verify enforces 3-attempt lockout for Super Adm
   const validBlockedRes = await fetch(`${baseUrl}/api/auth/super-admin-verify`, {
     method: 'POST',
     headers: headersC,
-    body: JSON.stringify({ email: SUPER_ADMIN_EMAIL, password: TEST_PASS }),
+    body: JSON.stringify({ email: TEST_ADMIN_EMAIL, password: TEST_PASS }),
   });
   assert.equal(validBlockedRes.status, 423);
 });

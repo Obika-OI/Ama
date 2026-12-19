@@ -4,21 +4,24 @@ import path from "path";
 import type { NextFunction, Request, Response } from "express";
 import { firebaseConfig } from "../src/firebaseConfig";
 
-export const SUPER_ADMIN_EMAIL = "mrs.okoli.ogoo@gmail.com";
+export function getConfiguredSuperAdminEmails(): string[] {
+  return Array.from(
+    new Set<string>(
+      String(process.env.SUPER_ADMIN_EMAILS || "")
+        .split(",")
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean)
+    )
+  );
+}
+
+export const SUPER_ADMIN_EMAILS = getConfiguredSuperAdminEmails();
+export const SUPER_ADMIN_EMAIL = SUPER_ADMIN_EMAILS[0] || "";
 export const SUPER_ADMIN_USERNAME = "Ogoo";
-
-const extraSuperAdminEmails = String(process.env.SUPER_ADMIN_EMAILS || "")
-  .split(",")
-  .map((entry) => entry.trim().toLowerCase())
-  .filter(Boolean);
-
-export const SUPER_ADMIN_EMAILS = Array.from(
-  new Set<string>([SUPER_ADMIN_EMAIL, ...extraSuperAdminEmails])
-);
 
 export function isSuperAdminEmail(email?: string | null): boolean {
   if (!email) return false;
-  return SUPER_ADMIN_EMAILS.includes(email.trim().toLowerCase());
+  return getConfiguredSuperAdminEmails().includes(email.trim().toLowerCase());
 }
 
 function resolveAdminSessionSecret(): string {
@@ -128,10 +131,11 @@ interface AdminSessionPayload {
   exp: number;
 }
 
-export function issueAdminSessionToken(email: string = SUPER_ADMIN_EMAIL): { token: string; expiresAt: number } {
+export function issueAdminSessionToken(email?: string): { token: string; expiresAt: number } {
   const now = Date.now();
   const expiresAt = now + ADMIN_SESSION_TTL_MS;
-  const normalizedEmail = isSuperAdminEmail(email) ? email.trim().toLowerCase() : SUPER_ADMIN_EMAIL;
+  const defaultEmail = getConfiguredSuperAdminEmails()[0] || "";
+  const normalizedEmail = isSuperAdminEmail(email) ? String(email).trim().toLowerCase() : defaultEmail;
   const payload: AdminSessionPayload = {
     jti: crypto.randomUUID(),
     sub: "super-admin-ogoo",

@@ -1,9 +1,11 @@
 import crypto from "crypto";
 import { Router, type Response } from "express";
-import { type AuthenticatedRequest, createRateLimiter, optionalAuth, requireAuth } from "../auth";
+import { type AuthenticatedRequest, createRateLimiter, extractBearerToken, optionalAuth, requireAuth } from "../auth";
 import { moderateCommunityContent } from "../moderation";
 import {
+  deleteDocFromFirestore,
   liveStore,
+  mirrorDocToFirestore,
   redactBanForPublic,
   sanitizeExternalUrl,
   savePersistentStore,
@@ -17,6 +19,108 @@ import {
 const marketplaceRateLimiter = createRateLimiter({ maxRequests: 8, windowMs: 60_000, scope: "marketplace" });
 const VALID_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const router = Router();
+
+function toFirestoreProvider(provider: MarketplaceProvider): Record<string, any> {
+  return {
+    id: provider.id,
+    ownerId: provider.ownerId,
+    name: provider.name,
+    title: provider.title,
+    category: provider.category,
+    ...(provider.listingKind ? { listingKind: provider.listingKind } : {}),
+    ...(provider.offerMode ? { offerMode: provider.offerMode } : {}),
+    ...(provider.condition ? { condition: provider.condition } : {}),
+    ...(provider.itemStatus ? { itemStatus: provider.itemStatus } : {}),
+    ...(provider.claimedById ? { claimedById: provider.claimedById } : {}),
+    ...(provider.claimedByName ? { claimedByName: provider.claimedByName } : {}),
+    ...(provider.claimedAt ? { claimedAt: provider.claimedAt } : {}),
+    experienceYears: Number(provider.experienceYears || 0),
+    rateInfo: provider.rateInfo,
+    location: provider.location,
+    bio: provider.bio,
+    availability: provider.availability,
+    services: Array.isArray(provider.services) ? provider.services.slice(0, 15) : [],
+    isPublic: true,
+    registeredAt: provider.registeredAt,
+  };
+}
+
+function toFirestoreRequest(request: FamilyCareRequest): Record<string, any> {
+  return {
+    id: request.id,
+    ownerId: request.ownerId,
+    familyName: request.familyName,
+    category: request.category,
+    ...(request.needKind ? { needKind: request.needKind } : {}),
+    ...(typeof request.acceptsGift === "boolean" ? { acceptsGift: request.acceptsGift } : {}),
+    ...(request.fulfillmentStatus ? { fulfillmentStatus: request.fulfillmentStatus } : {}),
+    ...(request.giftedById ? { giftedById: request.giftedById } : {}),
+    ...(request.giftedByName ? { giftedByName: request.giftedByName } : {}),
+    ...(request.giftNote ? { giftNote: request.giftNote } : {}),
+    ...(request.giftedAt ? { giftedAt: request.giftedAt } : {}),
+    title: request.title,
+    description: request.description,
+    schedule: request.schedule,
+    location: request.location,
+    budget: request.budget,
+    isPublic: true,
+    createdAt: request.createdAt,
+  };
+}
+
+function toFirestoreOrder(order: MarketplaceOrder): Record<string, any> {
+  return {
+    id: order.id,
+    orderCode: order.orderCode,
+    listingId: order.listingId,
+    itemTitle: order.itemTitle,
+    category: order.category,
+    itemKind: order.itemKind,
+    ...(order.handoverType ? { handoverType: order.handoverType } : {}),
+    agreedAmount: Number(order.agreedAmount || 0),
+    currency: order.currency,
+    isInternational: Boolean(order.isInternational),
+    status: order.status,
+    sellerId: order.sellerId,
+    sellerName: order.sellerName,
+    ...(order.sellerPhone ? { sellerPhone: order.sellerPhone } : {}),
+    ...(order.sellerEmail ? { sellerEmail: order.sellerEmail } : {}),
+    ...(order.sellerDeviceId ? { sellerDeviceId: order.sellerDeviceId } : {}),
+    sellerKycVerified: Boolean(order.sellerKycVerified),
+    ...(typeof order.sellerProviderLevel === "number" ? { sellerProviderLevel: order.sellerProviderLevel } : {}),
+    buyerId: order.buyerId,
+    buyerName: order.buyerName,
+    ...(order.buyerPhone ? { buyerPhone: order.buyerPhone } : {}),
+    ...(order.buyerEmail ? { buyerEmail: order.buyerEmail } : {}),
+    ...(order.buyerDeviceId ? { buyerDeviceId: order.buyerDeviceId } : {}),
+    buyerKycVerified: Boolean(order.buyerKycVerified),
+    lockedPaymentMethod: order.lockedPaymentMethod,
+    ...(order.paymentProof ? { paymentProof: order.paymentProof } : {}),
+    ...(order.reviewDeadline ? { reviewDeadline: order.reviewDeadline } : {}),
+    ...(typeof order.sellerSuspended === "boolean" ? { sellerSuspended: order.sellerSuspended } : {}),
+    ...(order.confirmedAt ? { confirmedAt: order.confirmedAt } : {}),
+    ...(order.deniedAt ? { deniedAt: order.deniedAt } : {}),
+    ...(order.denialReason ? { denialReason: order.denialReason } : {}),
+    ...(order.denialStatementUrl ? { denialStatementUrl: order.denialStatementUrl } : {}),
+    ...(order.shippingProof ? { shippingProof: order.shippingProof } : {}),
+    ...(order.dispatchDeadline ? { dispatchDeadline: order.dispatchDeadline } : {}),
+    ...(order.shippedAt ? { shippedAt: order.shippedAt } : {}),
+    ...(order.deliveryEta ? { deliveryEta: order.deliveryEta } : {}),
+    ...(order.deliveryDisputedAt ? { deliveryDisputedAt: order.deliveryDisputedAt } : {}),
+    ...(order.deliveryDisputeEvidence ? { deliveryDisputeEvidence: order.deliveryDisputeEvidence } : {}),
+    ...(order.providerGraceDeadline ? { providerGraceDeadline: order.providerGraceDeadline } : {}),
+    ...(order.providerDeliveryResponse ? { providerDeliveryResponse: order.providerDeliveryResponse } : {}),
+    ...(order.courierDeliveredAt ? { courierDeliveredAt: order.courierDeliveredAt } : {}),
+    ...(order.autoCompleteDeadline ? { autoCompleteDeadline: order.autoCompleteDeadline } : {}),
+    ...(order.completedAt ? { completedAt: order.completedAt } : {}),
+    ...(typeof order.isProviderFrozen === "boolean" ? { isProviderFrozen: order.isProviderFrozen } : {}),
+    ...(typeof order.isConsumerStrikeApplied === "boolean" ? { isConsumerStrikeApplied: order.isConsumerStrikeApplied } : {}),
+    ...(typeof order.providerProtectionAwarded === "boolean" ? { providerProtectionAwarded: order.providerProtectionAwarded } : {}),
+    ...(order.disputeNotes ? { disputeNotes: order.disputeNotes } : {}),
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+  };
+}
 
 router.post("/api/community/marketplace/providers", requireAuth, marketplaceRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -83,6 +187,7 @@ router.post("/api/community/marketplace/providers", requireAuth, marketplaceRate
 
     liveStore.marketplaceProviders.unshift(newProvider);
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("marketplace_providers", newProvider.id, toFirestoreProvider(newProvider), extractBearerToken(req));
     return res.json({ provider: newProvider, providers: liveStore.marketplaceProviders });
   } catch {
     return res.status(500).json({ error: "Failed to create listing." });
@@ -136,6 +241,13 @@ router.put("/api/community/marketplace/providers/:id", requireAuth, marketplaceR
 
     liveStore.marketplaceProviders[idx] = updated;
     savePersistentStore(liveStore);
+    mirrorDocToFirestore(
+      "marketplace_providers",
+      updated.id,
+      toFirestoreProvider(updated),
+      extractBearerToken(req),
+      ["name", "title", "category", "listingKind", "offerMode", "condition", "itemStatus", "experienceYears", "rateInfo", "location", "bio", "availability", "services"]
+    );
     return res.json({ provider: updated, providers: liveStore.marketplaceProviders });
   } catch {
     return res.status(500).json({ error: "Failed to update listing." });
@@ -151,6 +263,7 @@ router.delete("/api/community/marketplace/providers/:id", requireAuth, (req: Aut
   }
   liveStore.marketplaceProviders.splice(idx, 1);
   savePersistentStore(liveStore);
+  deleteDocFromFirestore("marketplace_providers", id, extractBearerToken(req));
   return res.json({ success: true, providers: liveStore.marketplaceProviders });
 });
 
@@ -207,6 +320,7 @@ router.post("/api/community/marketplace/requests", requireAuth, marketplaceRateL
 
     liveStore.marketplaceRequests.unshift(newRequest);
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("marketplace_requests", newRequest.id, toFirestoreRequest(newRequest), extractBearerToken(req));
     return res.json({ request: newRequest, requests: liveStore.marketplaceRequests });
   } catch {
     return res.status(500).json({ error: "Failed to create care request." });
@@ -246,6 +360,13 @@ router.put("/api/community/marketplace/requests/:id", requireAuth, marketplaceRa
 
     liveStore.marketplaceRequests[idx] = updated;
     savePersistentStore(liveStore);
+    mirrorDocToFirestore(
+      "marketplace_requests",
+      updated.id,
+      toFirestoreRequest(updated),
+      extractBearerToken(req),
+      ["familyName", "category", "needKind", "acceptsGift", "fulfillmentStatus", "title", "description", "schedule", "location", "budget"]
+    );
     return res.json({ request: updated, requests: liveStore.marketplaceRequests });
   } catch {
     return res.status(500).json({ error: "Failed to update care request." });
@@ -261,6 +382,7 @@ router.delete("/api/community/marketplace/requests/:id", requireAuth, (req: Auth
   }
   liveStore.marketplaceRequests.splice(idx, 1);
   savePersistentStore(liveStore);
+  deleteDocFromFirestore("marketplace_requests", id, extractBearerToken(req));
   return res.json({ success: true, requests: liveStore.marketplaceRequests });
 });
 
@@ -318,6 +440,7 @@ router.post("/api/community/marketplace/gifts", requireAuth, marketplaceRateLimi
 
     liveStore.marketplaceGifts.unshift(newGift);
 
+    const token = extractBearerToken(req);
     if (newGift.giftSourceType === "need_fulfillment" && newGift.targetListingId) {
       const targetReq = liveStore.marketplaceRequests.find((r) => r.id === newGift.targetListingId);
       if (targetReq) {
@@ -326,6 +449,19 @@ router.post("/api/community/marketplace/gifts", requireAuth, marketplaceRateLimi
         targetReq.giftedByName = newGift.giverName;
         targetReq.giftNote = newGift.description;
         targetReq.giftedAt = now;
+        mirrorDocToFirestore(
+          "marketplace_requests",
+          targetReq.id,
+          {
+            fulfillmentStatus: targetReq.fulfillmentStatus,
+            giftedById: targetReq.giftedById,
+            giftedByName: targetReq.giftedByName,
+            giftNote: targetReq.giftNote,
+            giftedAt: targetReq.giftedAt,
+          },
+          token,
+          ["fulfillmentStatus", "giftedById", "giftedByName", "giftNote", "giftedAt"]
+        );
       }
     } else if (newGift.giftSourceType === "gift_provision" && newGift.targetListingId) {
       const targetProv = liveStore.marketplaceProviders.find((p) => p.id === newGift.targetListingId);
@@ -334,10 +470,23 @@ router.post("/api/community/marketplace/gifts", requireAuth, marketplaceRateLimi
         targetProv.claimedById = newGift.recipientId;
         targetProv.claimedByName = newGift.recipientName;
         targetProv.claimedAt = now;
+        mirrorDocToFirestore(
+          "marketplace_providers",
+          targetProv.id,
+          {
+            itemStatus: targetProv.itemStatus,
+            claimedById: targetProv.claimedById,
+            claimedByName: targetProv.claimedByName,
+            claimedAt: targetProv.claimedAt,
+          },
+          token,
+          ["itemStatus", "claimedById", "claimedByName", "claimedAt"]
+        );
       }
     }
 
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("marketplace_gifts", newGift.id, newGift, token);
     return res.json({ gift: newGift, gifts: liveStore.marketplaceGifts });
   } catch {
     return res.status(500).json({ error: "Failed to record marketplace gift." });
@@ -493,6 +642,7 @@ router.post("/api/community/marketplace/orders", requireAuth, marketplaceRateLim
 
     liveStore.marketplaceOrders.unshift(newOrder);
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("marketplace_orders", newOrder.id, toFirestoreOrder(newOrder), extractBearerToken(req));
 
     const callerOrders = liveStore.marketplaceOrders.filter((o) => o.buyerId === buyerId || o.sellerId === buyerId);
     return res.json({ order: newOrder, orders: callerOrders });
@@ -681,6 +831,7 @@ router.patch("/api/community/marketplace/orders/:orderId", requireAuth, async (r
 
     order.updatedAt = now;
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("marketplace_orders", order.id, toFirestoreOrder(order), extractBearerToken(req));
 
     const callerOrders = req.isSuperAdmin
       ? liveStore.marketplaceOrders
@@ -724,6 +875,7 @@ router.post("/api/community/marketplace/bans", requireAuth, marketplaceRateLimit
 
     liveStore.marketplaceBans.unshift(newBan);
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("marketplace_bans", newBan.id, newBan, extractBearerToken(req));
 
     return res.json({
       ban: redactBanForPublic(newBan, req.authUid),

@@ -4,7 +4,7 @@ import { firebaseConfig } from "../../src/firebaseConfig";
 import { extractAndParseJson, generateContentWithFallback, getGenAI } from "../ai";
 import {
   type AuthenticatedRequest,
-  SUPER_ADMIN_EMAILS,
+  getConfiguredSuperAdminEmails,
   createRateLimiter,
   extractBearerToken,
   hashPasswordScrypt,
@@ -378,7 +378,7 @@ async function verifyFirebaseSuperAdminPassword(password: string): Promise<strin
   const apiKey = String(firebaseConfig.apiKey || "").trim();
   if (!apiKey || !password) return null;
 
-  for (const email of SUPER_ADMIN_EMAILS) {
+  for (const email of getConfiguredSuperAdminEmails()) {
     try {
       const response = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`,
@@ -478,7 +478,7 @@ router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: 
     const valid = verifyPasswordScrypt(password, liveStore.adminCredential.salt, liveStore.adminCredential.hash);
     if (valid) {
       clearDeviceLockout(req);
-      const sessionEmail = SUPER_ADMIN_EMAILS[0];
+      const sessionEmail = getConfiguredSuperAdminEmails()[0] || "";
       const session = issueAdminSessionToken(sessionEmail);
       return res.json({
         token: session.token,

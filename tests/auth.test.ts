@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+const TEST_ADMIN_EMAIL = 'admin-test@example.com';
+process.env.SUPER_ADMIN_EMAILS = TEST_ADMIN_EMAIL;
+
 import {
   hashPasswordScrypt,
   verifyPasswordScrypt,
   issueAdminSessionToken,
   verifyAdminSessionToken,
   revokeAdminSessionToken,
-  SUPER_ADMIN_EMAIL,
   isSuperAdminEmail,
 } from '../server/auth';
 
@@ -19,13 +22,13 @@ test('hashPasswordScrypt and verifyPasswordScrypt validate matching and reject w
 });
 
 test('admin session tokens verify, reject tampering, and respect revocation', () => {
-  const { token, expiresAt } = issueAdminSessionToken(SUPER_ADMIN_EMAIL);
+  const { token, expiresAt } = issueAdminSessionToken(TEST_ADMIN_EMAIL);
   assert.ok(token.startsWith('adm.'));
   assert.ok(expiresAt > Date.now());
 
   const payload = verifyAdminSessionToken(token);
   assert.ok(payload);
-  assert.equal(payload.email, SUPER_ADMIN_EMAIL);
+  assert.equal(payload.email, TEST_ADMIN_EMAIL);
   assert.equal(payload.sub, 'super-admin-ogoo');
 
   const tampered = `${token.slice(0, -2)}xx`;
@@ -36,7 +39,7 @@ test('admin session tokens verify, reject tampering, and respect revocation', ()
 });
 
 test('isSuperAdminEmail matches configured admin email case-insensitively', () => {
-  assert.equal(isSuperAdminEmail(SUPER_ADMIN_EMAIL.toUpperCase()), true);
+  assert.equal(isSuperAdminEmail(TEST_ADMIN_EMAIL.toUpperCase()), true);
   assert.equal(isSuperAdminEmail('parent@example.com'), false);
   assert.equal(isSuperAdminEmail(null), false);
 });

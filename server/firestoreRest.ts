@@ -172,7 +172,8 @@ export async function firestoreRestDeleteDoc(
 export async function firestoreRestListPublicCollection(
   collectionName: string,
   limit = 100,
-  timeoutMs = 4500
+  timeoutMs = 4500,
+  idToken?: string | null
 ): Promise<Record<string, any>[]> {
   const baseUrl = getFirestoreBaseUrl();
   const apiKey = String(firebaseConfig.apiKey || "").trim();
@@ -186,9 +187,13 @@ export async function firestoreRestListPublicCollection(
   const url = `${baseUrl}/${encodeURIComponent(cleanCollection)}?pageSize=${Math.min(Math.max(limit, 1), 300)}&key=${encodeURIComponent(apiKey)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const headers: Record<string, string> = {};
+  if (idToken && !idToken.startsWith("adm.")) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
 
   try {
-    const res = await fetch(url, { method: "GET", signal: controller.signal });
+    const res = await fetch(url, { method: "GET", headers, signal: controller.signal });
     if (!res.ok) return [];
     const json = (await res.json()) as { documents?: Array<{ name?: string; fields?: Record<string, any> }> };
     if (!Array.isArray(json.documents)) return [];
@@ -214,7 +219,8 @@ export async function firestoreRestQueryPublicCollection(
   filterField: string,
   filterValue: string | boolean,
   limit = 200,
-  timeoutMs = 4500
+  timeoutMs = 4500,
+  idToken?: string | null
 ): Promise<Record<string, any>[]> {
   const baseUrl = getFirestoreBaseUrl();
   const apiKey = String(firebaseConfig.apiKey || "").trim();
@@ -223,6 +229,10 @@ export async function firestoreRestQueryPublicCollection(
   const url = `${baseUrl}:runQuery?key=${encodeURIComponent(apiKey)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (idToken && !idToken.startsWith("adm.")) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
 
   const structuredQuery = {
     from: [{ collectionId: collectionName }],
@@ -239,7 +249,7 @@ export async function firestoreRestQueryPublicCollection(
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ structuredQuery }),
       signal: controller.signal,
     });

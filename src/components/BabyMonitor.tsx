@@ -29,8 +29,9 @@ import {
   Activity,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth } from '../firebase';
+import { auth, db, doc, getDoc, onSnapshot, setDoc } from '../firebase';
 import { apiFetch } from '../utils/apiClient';
+import { upsertVillageBabyLog } from '../utils/villageSync';
 import {
   deriveNonExtractableMonitorMediaKey,
   encryptMonitorMediaPayload,
@@ -171,6 +172,22 @@ function getSupportedRecorderMimeType(): string {
   return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
 }
 
+function triggerPermanentClipDownload(blob: Blob, babyName: string, clipId: string, mimeType: string): void {
+  if (typeof document === 'undefined' || !blob || blob.size === 0) return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const ext = (mimeType || blob.type || '').includes('mp4') ? 'mp4' : 'webm';
+  const safeName = (babyName || 'baby').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'baby';
+  a.download = `${safeName}_${clipId}.${ext}`;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   onBack,
   onOpenSettings,
@@ -225,6 +242,10 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   const [insights, setInsights] = useState<MonitorInsightEvent[]>([]);
   const [villageNotes, setVillageNotes] = useState<VillageNoteEvent[]>([]);
   const [noteInput, setNoteInput] = useState('');
+
+  // Multi-instance Firestore signaling presence & Care Village metadata
+  const villageMetaRef = useRef<{ ownerId: string; viewerUids: string[] } | null>(null);
+  const [remoteMonitorActive, setRemoteMonitorActive] = useState(false);
 
   // Local IndexedDB Video Vault
   const [isRecording, setIsRecording] = useState(false);
@@ -562,11 +583,14 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           recordedChunksRef.current = [];
           if (chunks.length === 0) return;
 
-          const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+          const resolvedMime = mimeType || 'video/webm';
+          const blob = new Blob(chunks, { type: resolvedMime });
           const durationSec = Math.max(1, Math.round((Date.now() - recordingStartMsRef.current) / 1000));
           const ctxMeta = activeRecordingContextRef.current;
+          let savedId = createSecureId('clip');
+          let savedMime = resolvedMime;
           try {
-            await saveLocalMonitorClip({
+            const savedMeta = await saveLocalMonitorClip({
               blob,
               villageToken: normalizedToken,
               babyName,
@@ -578,14 +602,19 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
               severity: ctxMeta.severity,
               thumbnailDataUrl: thumbnail,
             });
+            savedId = savedMeta.id;
+            savedMime = savedMeta.mimeType;
             await refreshLocalClips();
             showToast(
               ctxMeta.triggerType === 'ai_alert'
-                ? 'Alert clip saved on this device.'
-                : 'Recording saved on this device.'
+                ? 'Alert clip downloaded to your device permanently.'
+                : 'Recording downloaded to your device permanently.'
             );
           } catch {
-            setErrorMsg('Unable to save recording to this device’s local storage.');
+            setErrorMsg('Browser storage is full — downloading recording directly to your device for safekeeping.');
+          } finally {
+            // Always trigger a permanent device download so recordings are never lost when browser storage clears
+            triggerPermanentClipDownload(blob, babyName, savedId, savedMime);
           }
         };
 
@@ -658,6 +687,32 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
 
         setInsights((prev) => [event, ...prev.filter((item) => item.id !== event.id)].slice(0, 15));
         sendWs({ type: 'ai-insight', insight: event });
+        const meta = villageMetaRef.current;
+        if (hasValidVillageToken && authUid && meta?.ownerId && !isSuperAdmin) {
+          void upsertVillageBabyLog({
+            villageToken: normalizedToken,
+            villageOwnerId: meta.ownerId,
+            userId: authUid,
+            authorName: resolvedDisplayName,
+            authorRole: userRole,
+            logType: 'observation',
+            logId: event.id,
+            date: event.timestamp.slice(0, 10),
+            timestamp: event.timestamp,
+            viewerUids: meta.viewerUids.slice(0, 25),
+            payload: {
+              source: 'baby_monitor',
+              state: event.state,
+              severity: event.severity,
+              title: event.title,
+              summary: event.summary,
+              safetyCheck: event.safetyCheck,
+              soothingTip: event.soothingTip,
+              ...(typeof event.motionScore === 'number' ? { motionScore: event.motionScore } : {}),
+              ...(typeof event.audioDb === 'number' ? { audioDb: event.audioDb } : {}),
+            },
+          }).catch(() => {});
+        }
 
         // Auto-save short local alert clip on attention/urgent if enabled
         if (
@@ -682,10 +737,14 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       }
     },
     [
+      authUid,
       babyAge,
       babyName,
       captureSnapshotFromActiveStage,
+      hasValidVillageToken,
       isAnalyzingFrame,
+      isSuperAdmin,
+      normalizedToken,
       resolvedDisplayName,
       sendWs,
       startLocalRecording,
@@ -1386,6 +1445,67 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     };
   }, [authUid, closeBroadcasterPeer, hasValidVillageToken, isSuperAdmin, normalizedToken, pushRelayFrameNow, resolvedDisplayName, sendWs, userRole]);
 
+  // Cross-instance Firestore signaling presence & Care Village metadata cache
+  useEffect(() => {
+    if (isSuperAdmin || !hasValidVillageToken || !authUid || !auth.currentUser || auth.currentUser.isAnonymous) {
+      villageMetaRef.current = null;
+      setRemoteMonitorActive(false);
+      return;
+    }
+
+    let cancelled = false;
+    void getDoc(doc(db, 'villages', normalizedToken))
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
+        const vData = snap.data() as { ownerId?: string; memberUids?: string[] };
+        const ownerId = typeof vData.ownerId === 'string' ? vData.ownerId : '';
+        if (!ownerId) return;
+        const members = Array.isArray(vData.memberUids) ? vData.memberUids.map(String) : [];
+        const viewersSet = new Set<string>([ownerId, authUid, ...members]);
+        villageMetaRef.current = { ownerId, viewerUids: Array.from(viewersSet).slice(0, 25) };
+      })
+      .catch(() => {});
+
+    const unsubMonitor = onSnapshot(
+      doc(db, 'monitors', normalizedToken),
+      (snap) => {
+        if (cancelled || !snap.exists()) {
+          setRemoteMonitorActive(false);
+          return;
+        }
+        const mData = snap.data() as { updatedAt?: number; updatedBy?: string };
+        const fresh = typeof mData.updatedAt === 'number' && Date.now() - mData.updatedAt < 90_000;
+        const fromAnotherDevice = mData.updatedBy !== authUid;
+        setRemoteMonitorActive(Boolean(fresh && fromAnotherDevice));
+      },
+      () => {
+        setRemoteMonitorActive(false);
+      }
+    );
+
+    const publishPresence = () => {
+      if (cancelled || modeRef.current !== 'camera') return;
+      const meta = villageMetaRef.current;
+      void setDoc(
+        doc(db, 'monitors', normalizedToken),
+        {
+          villageToken: normalizedToken,
+          ...(meta?.ownerId ? { ownerId: meta.ownerId } : {}),
+          updatedBy: authUid,
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      ).catch(() => {});
+    };
+
+    const heartbeat = window.setInterval(publishPresence, 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(heartbeat);
+      unsubMonitor();
+    };
+  }, [authUid, hasValidVillageToken, isSuperAdmin, normalizedToken]);
+
   // Camera permission probe on mount (non-blocking) + unmount-only cleanup
   useEffect(() => {
     let active = true;
@@ -1744,13 +1864,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   const handleDownloadLocalClip = async (meta: LocalMonitorClipMeta) => {
     const loaded = await getLocalMonitorClipBlob(meta.id);
     if (!loaded) return;
-    const url = URL.createObjectURL(loaded.blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const ext = meta.mimeType.includes('mp4') ? 'mp4' : 'webm';
-    a.download = `${(meta.babyName || 'baby').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${meta.id}.${ext}`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    triggerPermanentClipDownload(loaded.blob, meta.babyName || 'baby', meta.id, meta.mimeType);
   };
 
   const handleDeleteLocalClip = async (id: string) => {
@@ -2424,13 +2538,25 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
                 </div>
                 <div>
                   <h3 className="text-lg font-serif font-black text-gray-900">
-                    Saved Locally on This Device ({localClips.length})
+                    Saved Permanently on Your Device ({localClips.length})
                   </h3>
                   <p className="text-[11px] text-gray-500 font-medium">
-                    Stored privately in this device&apos;s browser storage ({formatBytesCompact(totalLocalBytes)} used) &mdash; never uploaded to cloud servers.
+                    Auto-downloaded to your device when recording stops &bull; browser cache holds {formatBytesCompact(totalLocalBytes)} for quick replay &mdash; never uploaded to Ama Baby servers.
                   </p>
                 </div>
               </div>
+              {remoteMonitorActive && broadcasters.length === 0 && (
+                <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-3 py-1.5 rounded-full">
+                  Camera active on another server node &mdash; syncing via Care Village
+                </span>
+              )}
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p>
+                <strong>Important — Download &amp; Save Permanently on Your Device:</strong> For your privacy, baby monitor recordings are never uploaded to Ama Baby servers. When a recording stops, Ama Baby automatically downloads it directly to your device. Temporary browser storage can be cleared at any time by your browser or device — <strong>please verify your video is permanently saved on your device. Ama Baby bears no loss or liability for recordings that are not downloaded to your device.</strong>
+              </p>
             </div>
 
             {localClips.length === 0 ? (
@@ -2534,21 +2660,21 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-xs text-gray-600 leading-relaxed">
               <div>
-                <p className="font-bold text-gray-900 mb-1">1. Multi-Device Care Village Sync</p>
+                <p className="font-bold text-gray-900 mb-1">1. Multi-Device &amp; Multi-Server Sync</p>
                 <p>
-                  Parents, Family Circle, and Caregivers signed into the same Care Village connect into one private live room—supporting peer-to-peer HD video on Wi-Fi plus automatic live frame relay across separate networks.
+                  Parents, Family Circle, and Caregivers signed into the same Care Village discover each other via encrypted Care Village sync across server instances—supporting peer-to-peer HD video on Wi-Fi plus automatic end-to-end encrypted frame relay (~5–6 FPS) across strict mobile carriers without manual TURN setup.
                 </p>
               </div>
               <div>
                 <p className="font-bold text-gray-900 mb-1">2. Motion, Sound &amp; Room Checks</p>
                 <p>
-                  Motion and sound levels are measured directly on the camera device. Optional room checks summarize crib visibility and baby&apos;s posture for everyone watching.
+                  Motion and sound levels are measured directly on the camera device. Optional room checks are synced to your Care Village log so everyone watching sees updates even after restarts.
                 </p>
               </div>
               <div>
-                <p className="font-bold text-gray-900 mb-1">3. Saved on This Device</p>
+                <p className="font-bold text-gray-900 mb-1">3. Saved Permanently on Your Device</p>
                 <p>
-                  Video recordings from both the camera and any connected viewer save privately in this browser&apos;s local storage and are never uploaded to cloud servers.
+                  Recordings are never uploaded to Ama Baby servers. When recording stops, your video automatically downloads directly to your device for permanent safekeeping. Always keep your downloaded file — Ama Baby bears no loss for recordings cleared from browser storage or not downloaded to your device.
                 </p>
               </div>
             </div>

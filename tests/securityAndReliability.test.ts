@@ -73,3 +73,44 @@ test("every <label> in src/**/*.tsx is associated via htmlFor or wraps a form co
   walk("src");
   assert.deepEqual(unassociated, []);
 });
+
+test("no hardcoded personal Super Admin email remains in src/ or server/", () => {
+  const hits: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) {
+        const content = fs.readFileSync(full, "utf8");
+        if (content.includes("mrs.okoli.ogoo@gmail.com")) {
+          hits.push(full);
+        }
+      }
+    }
+  };
+  walk("src");
+  walk("server");
+  assert.deepEqual(hits, []);
+});
+
+test("package-lock.json stays synced with qrcode and @types/qrcode for Render builds", () => {
+  const lock = fs.readFileSync("package-lock.json", "utf8");
+  assert.ok(lock.includes('"node_modules/qrcode"'));
+  assert.ok(lock.includes('"node_modules/@types/qrcode"'));
+});
+
+test("BabyMonitor auto-downloads recordings permanently and displays clear non-liability notice", () => {
+  const src = fs.readFileSync("src/components/BabyMonitor.tsx", "utf8");
+  assert.ok(src.includes("triggerPermanentClipDownload("));
+  assert.ok(src.includes("Ama Baby bears no loss or liability for recordings"));
+  assert.ok(src.includes("doc(db, 'monitors', normalizedToken)"));
+});
+
+test("SettingsScreen clarifies built-in Web Crypto is primary and extension is optional desktop-only", () => {
+  const src = fs.readFileSync("src/components/SettingsScreen.tsx", "utf8");
+  assert.ok(src.includes("Built-In Web Crypto (All Devices)"));
+  assert.ok(src.includes("not published on Chrome, Edge, or Firefox stores"));
+  assert.ok(src.includes("does not run on mobile Safari or mobile Chrome"));
+});
+
