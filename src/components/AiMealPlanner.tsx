@@ -276,7 +276,7 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
       text += '\n';
     });
 
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text).catch(() => {});
     setCopySuccess(true);
     setTimeout(() => setCopySuccess(false), 3000);
   };
@@ -358,11 +358,12 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
 
           {/* Baby Age Milestone */}
           <div>
-            <label className="text-[9px] font-black uppercase tracking-widest text-gray-500 block mb-1.5 flex items-center gap-1">
+            <label htmlFor="ai-meal-stage-select" className="text-[9px] font-black uppercase tracking-widest text-gray-500 block mb-1.5 flex items-center gap-1">
               <Utensils className="w-3.5 h-3.5 text-primary" />
               <span>Developmental Stage</span>
             </label>
             <select
+              id="ai-meal-stage-select"
               value={targetAge}
               onChange={(e) => setTargetAge(e.target.value)}
               className="w-full bg-white border border-gray-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary shadow-2xs"
@@ -376,11 +377,12 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
 
           {/* Dietary Focus */}
           <div>
-            <label className="text-[9px] font-black uppercase tracking-widest text-gray-500 block mb-1.5 flex items-center gap-1">
+            <label htmlFor="ai-meal-diet-select" className="text-[9px] font-black uppercase tracking-widest text-gray-500 block mb-1.5 flex items-center gap-1">
               <Zap className="w-3.5 h-3.5 text-primary" />
               <span>Dietary Filter</span>
             </label>
             <select
+              id="ai-meal-diet-select"
               value={dietaryPreference}
               onChange={(e: any) => setDietaryPreference(e.target.value)}
               className="w-full bg-white border border-gray-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary shadow-2xs"

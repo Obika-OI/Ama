@@ -546,7 +546,7 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
         secs++;
         setRecordingSeconds(secs);
         if (secs >= 6) {
-          handleStopAndAnalyze('live_mic');
+          void handleStopAndAnalyze('live_mic');
         }
       }, 1000);
     } catch (err: any) {
@@ -663,7 +663,7 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
       rhythmPattern: profile.rhythmCadence,
       sampleDurationSec: 6
     };
-    handleStopAndAnalyze('demo', `${profile.categoryLabel}: ${profile.rhythmCadence}`);
+    void handleStopAndAnalyze('demo', `${profile.categoryLabel}: ${profile.rhythmCadence}`);
   };
 
   return (

@@ -38,9 +38,11 @@ function amaSubresourceIntegrityPlugin(): Plugin {
         const integrity = computeSriForHref(srcOrHref);
         if (!integrity) return tagHtml;
         let updated = tagHtml
-          .replace(/\s+integrity="[^"]*"/gi, '')
-          .replace(/\s+crossorigin(?:="[^"]*")?/gi, '');
-        updated = updated.replace(/\s*\/?>$/, (ending) => ` integrity="${integrity}" crossorigin="anonymous"${ending}`);
+          .replace(/ integrity="[^"]*"/gi, '')
+          .replace(/ crossorigin(?:="[^"]*")?/gi, '');
+        updated = updated.endsWith('/>')
+          ? `${updated.slice(0, -2).trimEnd()} integrity="${integrity}" crossorigin="anonymous"/>`
+          : `${updated.slice(0, -1).trimEnd()} integrity="${integrity}" crossorigin="anonymous">`;
         return updated;
       };
 

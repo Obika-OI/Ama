@@ -24,8 +24,14 @@ app.set("trust proxy", 1);
 const PORT = process.env.PORT ? Number.parseInt(process.env.PORT, 10) : 3000;
 const CANONICAL_SITE_URL = "https://amababycare.com";
 
+function trimTrailingSlashes(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 47) end--;
+  return raw.slice(0, end);
+}
+
 function resolveCanonicalOrigin(req: Request): string {
-  const configured = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
+  const configured = trimTrailingSlashes(String(process.env.APP_URL || "").trim());
   if (configured && !configured.includes("ais-pre-") && !configured.includes("ais-dev-") && !configured.includes("localhost")) {
     return configured;
   }
@@ -116,6 +122,33 @@ app.get("/ads.txt", (_req: Request, res: Response) => {
   res.send("google.com, pub-5528750606185925, DIRECT, f08c47fec0942fa0\n");
 });
 
+const ROBOTS_CORE_DISALLOWS = [
+  "Disallow: /api/",
+  "Disallow: /admin",
+  "Disallow: /admin-studio",
+  "Disallow: /dashboard",
+  "Disallow: /home",
+  "Disallow: /monitor",
+  "Disallow: /settings",
+];
+
+const ROBOTS_WORKSPACE_DISALLOWS = [
+  ...ROBOTS_CORE_DISALLOWS,
+  "Disallow: /journal",
+  "Disallow: /feeding",
+  "Disallow: /sleep",
+  "Disallow: /community",
+  "Disallow: /mother-care",
+  "Disallow: /notifications",
+  "Disallow: /reminders",
+  "Disallow: /ai-meal-planner",
+  "Disallow: /activities",
+];
+
+function buildRobotsBlock(userAgent: string, disallows: string[]): string[] {
+  return [`User-agent: ${userAgent}`, "Allow: /", ...disallows, ""];
+}
+
 app.get("/robots.txt", (req: Request, res: Response) => {
   const origin = resolveCanonicalOrigin(req);
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
@@ -125,87 +158,13 @@ app.get("/robots.txt", (req: Request, res: Response) => {
       "# Robots.txt for Ama Baby",
       "# Allow indexing on public content pages only; exclude gated/logged-in workspace and admin routes",
       "",
-      "User-agent: Mediapartners-Google",
-      "Allow: /",
-      "Disallow: /api/",
-      "Disallow: /admin",
-      "Disallow: /admin-studio",
-      "Disallow: /dashboard",
-      "Disallow: /home",
-      "Disallow: /monitor",
-      "Disallow: /settings",
-      "",
-      "User-agent: AdsBot-Google",
-      "Allow: /",
-      "Disallow: /api/",
-      "Disallow: /admin",
-      "Disallow: /admin-studio",
-      "Disallow: /dashboard",
-      "Disallow: /home",
-      "Disallow: /monitor",
-      "Disallow: /settings",
-      "",
-      "User-agent: AdsBot-Google-Mobile",
-      "Allow: /",
-      "Disallow: /api/",
-      "Disallow: /admin",
-      "Disallow: /admin-studio",
-      "Disallow: /dashboard",
-      "Disallow: /home",
-      "Disallow: /monitor",
-      "Disallow: /settings",
-      "",
-      "User-agent: Googlebot",
-      "Allow: /",
-      "Disallow: /api/",
-      "Disallow: /admin",
-      "Disallow: /admin-studio",
-      "Disallow: /dashboard",
-      "Disallow: /home",
-      "Disallow: /monitor",
-      "Disallow: /settings",
-      "Disallow: /journal",
-      "Disallow: /feeding",
-      "Disallow: /sleep",
-      "Disallow: /community",
-      "Disallow: /mother-care",
-      "Disallow: /notifications",
-      "Disallow: /reminders",
-      "Disallow: /ai-meal-planner",
-      "Disallow: /activities",
-      "",
-      "User-agent: Googlebot-Image",
-      "Allow: /",
-      "",
-      "User-agent: Bingbot",
-      "Allow: /",
-      "Disallow: /api/",
-      "Disallow: /admin",
-      "Disallow: /admin-studio",
-      "Disallow: /dashboard",
-      "Disallow: /home",
-      "Disallow: /monitor",
-      "Disallow: /settings",
-      "",
-      "User-agent: *",
-      "Allow: /",
-      "Disallow: /api/",
-      "Disallow: /admin",
-      "Disallow: /admin-studio",
-      "Disallow: /dashboard",
-      "Disallow: /home",
-      "Disallow: /monitor",
-      "Disallow: /settings",
-      "Disallow: /journal",
-      "Disallow: /feeding",
-      "Disallow: /sleep",
-      "Disallow: /community",
-      "Disallow: /mother-care",
-      "Disallow: /notifications",
-      "Disallow: /reminders",
-      "Disallow: /ai-meal-planner",
-      "Disallow: /activities",
-      "",
+      ...buildRobotsBlock("Mediapartners-Google", ROBOTS_CORE_DISALLOWS),
+      ...buildRobotsBlock("AdsBot-Google", ROBOTS_CORE_DISALLOWS),
+      ...buildRobotsBlock("AdsBot-Google-Mobile", ROBOTS_CORE_DISALLOWS),
+      ...buildRobotsBlock("Googlebot", ROBOTS_WORKSPACE_DISALLOWS),
+      ...buildRobotsBlock("Googlebot-Image", []),
+      ...buildRobotsBlock("Bingbot", ROBOTS_CORE_DISALLOWS),
+      ...buildRobotsBlock("*", ROBOTS_WORKSPACE_DISALLOWS),
       `Sitemap: ${origin}/sitemap.xml`,
       "",
     ].join("\n")
@@ -275,6 +234,27 @@ app.use(omugwoRoutes);
 app.use(adminRoutes);
 app.use(securityRoutes);
 
+function sendRenderedHtml(req: Request, res: Response, templateHtml: string): void {
+  const origin = resolveCanonicalOrigin(req);
+  const cspNonce = generateCspNonce();
+  const rendered = renderPublicOrGatedHtml({
+    templateHtml,
+    reqPath: req.path,
+    origin,
+    cmsPages: liveStore.cmsPages,
+    cmsArticles: liveStore.cmsArticles,
+    cspNonce,
+  });
+  res.setHeader(
+    "Content-Security-Policy",
+    buildStrictCspHeader({
+      nonce: cspNonce,
+      isPublicContentPage: rendered.isPublicContentPage,
+    })
+  );
+  res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").end(rendered.html);
+}
+
 async function startServer() {
   void hydratePublicStoreFromFirestore().catch(() => {});
   if (process.env.NODE_ENV !== "production") {
@@ -297,24 +277,7 @@ async function startServer() {
         const indexPath = path.join(process.cwd(), "index.html");
         const rawTemplate = fs.readFileSync(indexPath, "utf-8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
-        const origin = resolveCanonicalOrigin(req);
-        const cspNonce = generateCspNonce();
-        const rendered = renderPublicOrGatedHtml({
-          templateHtml: transformed,
-          reqPath: req.path,
-          origin,
-          cmsPages: liveStore.cmsPages,
-          cmsArticles: liveStore.cmsArticles,
-          cspNonce,
-        });
-        res.setHeader(
-          "Content-Security-Policy",
-          buildStrictCspHeader({
-            nonce: cspNonce,
-            isPublicContentPage: rendered.isPublicContentPage,
-          })
-        );
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").end(rendered.html);
+        sendRenderedHtml(req, res, transformed);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
         next(err);
@@ -327,24 +290,7 @@ async function startServer() {
     const distTemplate = fs.readFileSync(path.join(distPath, "index.html"), "utf-8");
     app.use(express.static(distPath, { index: false }));
     app.get("*all", (req: Request, res: Response) => {
-      const origin = resolveCanonicalOrigin(req);
-      const cspNonce = generateCspNonce();
-      const rendered = renderPublicOrGatedHtml({
-        templateHtml: distTemplate,
-        reqPath: req.path,
-        origin,
-        cmsPages: liveStore.cmsPages,
-        cmsArticles: liveStore.cmsArticles,
-        cspNonce,
-      });
-      res.setHeader(
-        "Content-Security-Policy",
-        buildStrictCspHeader({
-          nonce: cspNonce,
-          isPublicContentPage: rendered.isPublicContentPage,
-        })
-      );
-      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(rendered.html);
+      sendRenderedHtml(req, res, distTemplate);
     });
   }
 
@@ -356,4 +302,7 @@ async function startServer() {
   });
 }
 
-startServer();
+void startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

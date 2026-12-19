@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Save, RotateCcw, Plus, Trash2, CheckCircle2, AlertCircle, Loader2, Edit3, Search, ChevronDown, ChevronUp } from 'lucide-react';
+import { RotateCcw, Plus, Trash2, Edit3, Search, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   CMS_PAGE_LABELS,
   DEFAULT_CMS_PAGE_SEEDS,
@@ -10,6 +10,7 @@ import {
   type CmsPageSection,
 } from '../utils/cms';
 import { createSecureId } from '../utils/ids';
+import { InlineEditorDrawer } from './InlineEditorShared';
 
 interface InlinePageEditorProps {
   pageId: CmsPageId;
@@ -172,57 +173,37 @@ export const InlinePageEditor: React.FC<InlinePageEditorProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200">
-      <div className="w-full max-w-2xl h-full bg-white shadow-2xl flex flex-col border-l border-gray-200 text-left overflow-hidden">
-        {/* Header */}
-        <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-gray-50/80">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
-              <Edit3 className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded-full">
-                Super Admin Full-Page Editor
-              </span>
-              <h3 className="text-base font-black text-gray-900 mt-0.5">
-                Editing {CMS_PAGE_LABELS[pageId] || pageId}
-              </h3>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-gray-200/80 hover:bg-gray-300 flex items-center justify-center text-gray-600 border-none cursor-pointer transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Status banner */}
-        {statusMessage && (
-          <div
-            className={`px-5 py-2.5 text-xs font-bold flex items-center gap-2 border-b ${
-              statusMessage.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-red-50 text-red-800 border-red-200'
-            }`}
-          >
-            {statusMessage.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-            )}
-            <span>{statusMessage.text}</span>
-          </div>
-        )}
-
-        {/* Form Body */}
-        <form id="inline-page-editor-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+    <InlineEditorDrawer
+      icon={<Edit3 className="w-4 h-4" />}
+      badgeText="Super Admin Full-Page Editor"
+      title={`Editing ${CMS_PAGE_LABELS[pageId] || pageId}`}
+      statusMessage={statusMessage}
+      formId="inline-page-editor-form"
+      isSaving={isSaving}
+      savingLabel="Saving..."
+      submitLabel="Publish Live"
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      secondaryAction={
+        onResetPage
+          ? {
+              icon: <RotateCcw className="w-3.5 h-3.5" />,
+              label: 'Reset Default',
+              confirmLabel: 'Confirm Reset',
+              confirmPending: confirmResetPending,
+              confirmClassName: 'bg-red-600 text-white border-red-600 hover:bg-red-700',
+              idleClassName: 'text-gray-600 hover:text-gray-900 bg-white border-gray-200 hover:bg-gray-100',
+              onClick: handleResetToSeed,
+              onCancelConfirm: () => setConfirmResetPending(false),
+            }
+          : undefined
+      }
+    >
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label htmlFor="inlinepageeditor-field-1" className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
               Badge / Category Tag
             </label>
-            <input
+            <input id="inlinepageeditor-field-1"
               type="text"
               value={badge}
               onChange={(e) => setBadge(e.target.value)}
@@ -232,10 +213,10 @@ export const InlinePageEditor: React.FC<InlinePageEditorProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label htmlFor="inlinepageeditor-field-2" className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
               Hero Main Headline *
             </label>
-            <textarea
+            <textarea id="inlinepageeditor-field-2"
               required
               rows={2}
               value={heroTitle}
@@ -246,10 +227,10 @@ export const InlinePageEditor: React.FC<InlinePageEditorProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label htmlFor="inlinepageeditor-field-3" className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
               Hero Subtitle / Intro Copy (Separate paragraphs with a blank line)
             </label>
-            <textarea
+            <textarea id="inlinepageeditor-field-3"
               rows={4}
               value={heroSubtitle}
               onChange={(e) => setHeroSubtitle(e.target.value)}
@@ -259,10 +240,10 @@ export const InlinePageEditor: React.FC<InlinePageEditorProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label htmlFor="inlinepageeditor-field-4" className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
               Primary Action Button Text
             </label>
-            <input
+            <input id="inlinepageeditor-field-4"
               type="text"
               value={primaryCtaText}
               onChange={(e) => setPrimaryCtaText(e.target.value)}
@@ -273,9 +254,9 @@ export const InlinePageEditor: React.FC<InlinePageEditorProps> = ({
 
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+              <p className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider">
                 All Page Copy &amp; Sections ({sections.length}/{MAX_CMS_SECTIONS})
-              </label>
+              </p>
               <div className="flex items-center gap-3">
                 {sections.length > 0 && (
                   <>
@@ -396,10 +377,10 @@ export const InlinePageEditor: React.FC<InlinePageEditorProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label htmlFor="inlinepageeditor-field-5" className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">
               Footer Disclaimer / Notice
             </label>
-            <textarea
+            <textarea id="inlinepageeditor-field-5"
               rows={2}
               value={footerNotice}
               onChange={(e) => setFooterNotice(e.target.value)}
@@ -407,57 +388,6 @@ export const InlinePageEditor: React.FC<InlinePageEditorProps> = ({
               className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-4 py-2.5 text-xs font-medium text-gray-800 focus:outline-none focus:border-primary"
             />
           </div>
-        </form>
-
-        {/* Footer Actions */}
-        <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50/90 flex items-center justify-between gap-3">
-          {onResetPage ? (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={handleResetToSeed}
-                className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-2xl text-xs font-bold border cursor-pointer disabled:opacity-50 transition-colors ${
-                  confirmResetPending
-                    ? 'bg-red-600 text-white border-red-600 hover:bg-red-700'
-                    : 'text-gray-600 hover:text-gray-900 bg-white border-gray-200 hover:bg-gray-100'
-                }`}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{confirmResetPending ? 'Confirm Reset' : 'Reset Default'}</span>
-              </button>
-              {confirmResetPending && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetPending(false)}
-                  className="px-2.5 py-2 rounded-xl text-xs font-semibold text-gray-600 bg-white border border-gray-200 cursor-pointer"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          ) : <div />}
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 rounded-2xl text-xs font-bold text-gray-600 bg-transparent hover:bg-gray-200/50 border-none cursor-pointer transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              form="inline-page-editor-form"
-              disabled={isSaving}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider text-white bg-primary hover:bg-primary/90 shadow-md border-none cursor-pointer disabled:opacity-50 transition-all"
-            >
-              {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              <span>{isSaving ? 'Saving...' : 'Publish Live'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    </InlineEditorDrawer>
   );
 };

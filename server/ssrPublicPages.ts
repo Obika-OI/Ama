@@ -36,10 +36,16 @@ export function escapeHtml(raw: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function trimTrailingSlashes(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 47) end--;
+  return raw.slice(0, end);
+}
+
 function normalizePath(rawPath: string): string {
   const pathOnly = String(rawPath || "/").split("?")[0].split("#")[0].trim();
   if (!pathOnly || pathOnly === "/") return "/";
-  return pathOnly.replace(/\/+$/, "").toLowerCase();
+  return trimTrailingSlashes(pathOnly).toLowerCase() || "/";
 }
 
 export function matchPublicContentRoute(rawPath: string): PublicRouteMatch | null {
@@ -757,7 +763,7 @@ export function renderPublicOrGatedHtml(params: {
 }): { html: string; isPublicContentPage: boolean } {
   const { templateHtml, reqPath, origin, cmsPages = {}, cmsArticles = [], cspNonce } = params;
   const route = matchPublicContentRoute(reqPath);
-  const cleanOrigin = origin.replace(/\/+$/, "");
+  const cleanOrigin = trimTrailingSlashes(origin);
 
   if (!route) {
     const cleanPath = normalizePath(reqPath);

@@ -202,7 +202,7 @@ async function getVaultStatus() {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  (async () => {
+  void (async () => {
     try {
       const action = message?.action;
       if (action === 'PING' || action === 'GET_STATUS') {

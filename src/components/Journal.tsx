@@ -16,7 +16,7 @@ import { apiFetch } from '../utils/apiClient';
 const DIAPER_TYPE_LABEL: Record<string, string> = { Wet: '💧 Wet', Dirty: '💩 Dirty', Both: '🔄 Both' };
 const DIAPER_TYPE_ICON: Record<string, string> = { Wet: '💧', Dirty: '💩', Both: '🔄' };
 const WET_INTENSITY_LABEL: Record<string, string> = { Light: '💧 Light', Medium: '💧💧 Med', Heavy: '💧💧💧 Heavy' };
-const AUTHOR_ROLE_LABEL: Record<string, string> = { family: 'Granny', nanny: 'Caregiver', admin: 'Parent' };
+const AUTHOR_ROLE_LABEL: Record<string, string> = { family: 'Family Member', nanny: 'Caregiver', admin: 'Parent' };
 
 function formatSelectedDateLabel(date: Date, isToday: boolean, isYesterday: boolean, isTomorrow: boolean): string {
   if (isToday) return 'Today';
@@ -52,7 +52,7 @@ function resolveMealIcon(m: any): string {
 }
 
 function resolveDiaryAuthorName(userRole: string, resolvedAccountCaregiver: string, parentName?: string): string {
-  if (userRole === 'family') return resolvedAccountCaregiver || 'Granny';
+  if (userRole === 'family') return resolvedAccountCaregiver || 'Family Member';
   if (userRole === 'nanny') return 'Caregiver / Nanny';
   return parentName || 'Parent';
 }
@@ -390,7 +390,7 @@ export const Journal = ({
   };
 
   const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text).catch(() => {});
     setToastMsg('Copied to clipboard! 📋');
     setTimeout(() => setToastMsg(''), 2500);
   };
@@ -1185,8 +1185,8 @@ export const Journal = ({
           <h2 className="text-lg font-bold text-gray-800">Add Plan for {selectedDate.toLocaleDateString()}</h2>
           <div className="space-y-4">
             <div>
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Type</label>
-              <select className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newPlanType} onChange={e => { setNewPlanType(e.target.value); setNewPlanTitle(''); }}>
+              <label htmlFor="journal-field-1" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Type</label>
+              <select id="journal-field-1" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newPlanType} onChange={e => { setNewPlanType(e.target.value); setNewPlanTitle(''); }}>
                 <option value="meal">Meal</option>
                 <option value="activity">Activity & Play</option>
                 <option value="med">Medication</option>
@@ -1200,8 +1200,8 @@ export const Journal = ({
             {newPlanType === 'meal' && (
               <>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Meal Period</label>
-                  <select className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newMealPeriod} onChange={e => setNewMealPeriod(e.target.value)}>
+                  <label htmlFor="journal-field-2" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Meal Period</label>
+                  <select id="journal-field-2" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newMealPeriod} onChange={e => setNewMealPeriod(e.target.value)}>
                     <option>Breakfast</option>
                     <option>Lunch</option>
                     <option>Dinner</option>
@@ -1210,8 +1210,8 @@ export const Journal = ({
                   
     </div>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Select Meal Recipe</label>
-                  <select className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)}>
+                  <label htmlFor="journal-field-3" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Select Meal Recipe</label>
+                  <select id="journal-field-3" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)}>
                     <option value="" disabled>Select a meal</option>
                     {allMeals.map(m => (
                       <option key={m.id} value={m.id}>{m.title}</option>
@@ -1226,13 +1226,13 @@ export const Journal = ({
             {newPlanType === 'activity' && (
               <>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Activity Name</label>
-                  <input type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. Tummy Time" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)} />
+                  <label htmlFor="journal-field-4" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Activity Name</label>
+                  <input id="journal-field-4" type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. Tummy Time" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)} />
                   
     </div>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Duration</label>
-                  <select className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newActivityDuration} onChange={e => setNewActivityDuration(e.target.value)}>
+                  <label htmlFor="journal-field-5" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Duration</label>
+                  <select id="journal-field-5" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newActivityDuration} onChange={e => setNewActivityDuration(e.target.value)}>
                     <option>5m</option>
                     <option>10m</option>
                     <option>15m</option>
@@ -1249,13 +1249,13 @@ export const Journal = ({
             {newPlanType === 'med' && (
               <>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Medication Name</label>
-                  <input type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. Vitamin D" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)} />
+                  <label htmlFor="journal-field-6" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Medication Name</label>
+                  <input id="journal-field-6" type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. Vitamin D" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)} />
                   
     </div>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Amount / Serving Note</label>
-                  <input type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. 1 drop, 5ml (per doctor label)" value={newMedDosage} onChange={e => setNewMedDosage(e.target.value)} />
+                  <label htmlFor="journal-field-7" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Amount / Serving Note</label>
+                  <input id="journal-field-7" type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. 1 drop, 5ml (per doctor label)" value={newMedDosage} onChange={e => setNewMedDosage(e.target.value)} />
                   
     </div>
               </>
@@ -1265,14 +1265,14 @@ export const Journal = ({
             {newPlanType === 'vaccine' && (
               <>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Vaccine Name</label>
-                  <input type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. DTaP, MMR, Rotavirus" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)} />
+                  <label htmlFor="journal-field-8" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Vaccine Name</label>
+                  <input id="journal-field-8" type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. DTaP, MMR, Rotavirus" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)} />
                   
     </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Target Age</label>
-                    <select className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newVaccineAge} onChange={e => setNewVaccineAge(e.target.value)}>
+                    <label htmlFor="journal-field-9" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Target Age</label>
+                    <select id="journal-field-9" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newVaccineAge} onChange={e => setNewVaccineAge(e.target.value)}>
                       <option>Birth</option>
                       <option>2 Months</option>
                       <option>4 Months</option>
@@ -1285,8 +1285,8 @@ export const Journal = ({
                     
     </div>
                   <div>
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Status</label>
-                    <select className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newVaccineStatus} onChange={e => setNewVaccineStatus(e.target.value)}>
+                    <label htmlFor="journal-field-10" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Status</label>
+                    <select id="journal-field-10" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newVaccineStatus} onChange={e => setNewVaccineStatus(e.target.value)}>
                       <option value="Scheduled">Scheduled</option>
                       <option value="Completed">Completed</option>
                       <option value="Upcoming">Upcoming</option>
@@ -1302,8 +1302,8 @@ export const Journal = ({
             {newPlanType === 'routine' && (
               <>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Routine Type</label>
-                  <select className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newRoutineCategory} onChange={e => setNewRoutineCategory(e.target.value)}>
+                  <label htmlFor="journal-field-11" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Routine Type</label>
+                  <select id="journal-field-11" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium" value={newRoutineCategory} onChange={e => setNewRoutineCategory(e.target.value)}>
                     <option>Nap Time</option>
                     <option>Bath Time</option>
                     <option>Outdoor Walk</option>
@@ -1314,8 +1314,8 @@ export const Journal = ({
                   
     </div>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Custom Title / Notes (Optional)</label>
-                  <input type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. Afternoon restorative nap" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)} />
+                  <label htmlFor="journal-field-12" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Custom Title / Notes (Optional)</label>
+                  <input id="journal-field-12" type="text" className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700" placeholder="e.g. Afternoon restorative nap" value={newPlanTitle} onChange={e => setNewPlanTitle(e.target.value)} />
                   
     </div>
               </>
@@ -1639,8 +1639,8 @@ export const Journal = ({
     </div>
 
                       <div>
-                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Stool Color</label>
-                        <select 
+                        <label htmlFor="journal-field-13" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Stool Color</label>
+                        <select id="journal-field-13" 
                           value={poopColor}
                           onChange={e => setPoopColor(e.target.value)}
                           className="w-full bg-slate-50 border border-solid border-slate-100 rounded-xl p-3 text-xs font-bold outline-none text-slate-700 cursor-pointer"
@@ -1654,8 +1654,8 @@ export const Journal = ({
     </div>
 
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Stool Consistency</label>
-                        <select 
+                        <label htmlFor="journal-field-14" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Stool Consistency</label>
+                        <select id="journal-field-14" 
                           value={diaperConsistency}
                           onChange={e => setDiaperConsistency(e.target.value)}
                           className="w-full bg-gray-50 border border-solid border-gray-100 rounded-xl p-3 text-xs font-bold outline-none text-gray-700 cursor-pointer"
@@ -1671,8 +1671,8 @@ export const Journal = ({
                   )}
 
                   <div>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Symptoms (If Any)</label>
-                    <input 
+                    <label htmlFor="journal-field-15" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Symptoms (If Any)</label>
+                    <input id="journal-field-15" 
                       type="text" 
                       placeholder="Mild rash, gas, fussiness..."
                       value={diaperSymptoms}
@@ -1683,8 +1683,8 @@ export const Journal = ({
     </div>
 
                   <div>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Notes / Logs</label>
-                    <textarea 
+                    <label htmlFor="journal-field-16" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Notes / Logs</label>
+                    <textarea id="journal-field-16" 
                       placeholder="Detail consistency, feeding associations, or caregiver concerns..."
                       value={diaperNotes}
                       onChange={e => setDiaperNotes(e.target.value)}
@@ -1983,8 +1983,8 @@ export const Journal = ({
               {medVacLogType === 'medication' ? (
                 <div className="space-y-4">
                   <div>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Medication / Vitamin Name</label>
-                    <input 
+                    <label htmlFor="journal-field-17" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Medication / Vitamin Name</label>
+                    <input id="journal-field-17" 
                       type="text" 
                       placeholder="e.g. Paracetamol, Ibuprofen, Vitamin D" 
                       value={logMedName} 
@@ -1994,8 +1994,8 @@ export const Journal = ({
                   </div>
 
                   <div>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Amount / Serving Note</label>
-                    <input 
+                    <label htmlFor="journal-field-18" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Amount / Serving Note</label>
+                    <input id="journal-field-18" 
                       type="text" 
                       placeholder="e.g. 2.5 ml, 1 drop (follow doctor label)" 
                       value={logMedDosage} 
@@ -2005,8 +2005,8 @@ export const Journal = ({
                   </div>
 
                   <div>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Notes / Caregiver Instructions</label>
-                    <input 
+                    <label htmlFor="journal-field-19" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Notes / Caregiver Instructions</label>
+                    <input id="journal-field-19" 
                       type="text" 
                       placeholder="Optional notes or reaction" 
                       value={logMedNotes} 
@@ -2018,8 +2018,8 @@ export const Journal = ({
               ) : (
                 <div className="space-y-4">
                   <div>
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Select Vaccine</label>
-                    <select 
+                    <label htmlFor="journal-field-20" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Select Vaccine</label>
+                    <select id="journal-field-20" 
                       value={logVacId} 
                       onChange={e => setLogVacId(e.target.value)} 
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-xs font-bold text-gray-800 outline-none focus:border-primary"

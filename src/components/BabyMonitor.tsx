@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createSecureId } from '../utils/ids';
 import {
   Video,
   VideoOff,
@@ -51,6 +52,7 @@ import {
 
 interface BabyMonitorProps {
   onBack: () => void;
+  onOpenSettings?: () => void;
   villageToken?: string;
   babyName?: string;
   babyAge?: string;
@@ -171,6 +173,7 @@ function getSupportedRecorderMimeType(): string {
 
 export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   onBack,
+  onOpenSettings,
   villageToken = localStorage.getItem('ama_village_sync_token') || '',
   babyName = 'Baby',
   babyAge = '',
@@ -639,7 +642,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         }
 
         const event: MonitorInsightEvent = {
-          id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: createSecureId('chk'),
           timestamp: data.timestamp || new Date().toISOString(),
           authorName: resolvedDisplayName,
           authorRole: userRole,
@@ -1866,24 +1869,39 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-5 py-2.5 rounded-2xl bg-primary text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer"
-          >
-            Back to Dashboard
-          </button>
+          <div className="flex flex-wrap gap-2.5">
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="px-5 py-2.5 rounded-2xl bg-primary text-white text-xs font-black uppercase tracking-wider border-none cursor-pointer hover:bg-primary/90 transition-colors"
+              >
+                Set Up Care Village
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onBack}
+              className={`px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider cursor-pointer transition-colors ${
+                onOpenSettings
+                  ? 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+                  : 'bg-primary text-white border-none'
+              }`}
+            >
+              Back to Dashboard
+            </button>
+          </div>
         </div>
       ) : (
         <>
-          {cameraPermission !== 'granted' && (
+          {mode === 'camera' && cameraPermission !== 'granted' && (
             <div className="p-4 bg-white border border-sky-200 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs">
               <div className="flex items-center gap-3 text-gray-700">
                 <Camera className="w-5 h-5 text-sky-600 shrink-0" />
                 <span className="font-semibold">
                   {cameraPermission === 'denied'
                     ? 'Camera permission is blocked in browser settings.'
-                    : 'Allow camera access if using this device as the nursery stream camera.'}
+                    : 'Allow camera access to start streaming from this nursery device.'}
                 </span>
               </div>
               <button

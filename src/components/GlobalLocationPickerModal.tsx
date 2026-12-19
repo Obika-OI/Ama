@@ -13,8 +13,8 @@ import {
   Search
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { apiFetch } from '../utils/apiClient';
 import { loadGoogleMapsScript, geocodeAddressList, reverseGeocodeCoords } from '../utils/googleMaps';
+import { fetchLocationRealitiesData, resolveCoordsToGlobalLocation } from '../utils/locationGps';
 
 export interface GlobalLocation {
   name: string;
@@ -248,7 +248,7 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
   useEffect(() => {
     if (isOpen) {
       setSelectedLoc(currentLocation);
-      fetchRealities(currentLocation);
+      void fetchRealities(currentLocation);
       // Friendly audio prompt
       speakText(`Location map open. Tap interactive map or use the GPS locator button to select your town.`);
     } else {
@@ -261,18 +261,8 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
   const fetchRealities = async (loc: GlobalLocation) => {
     setIsLoadingRealities(true);
     try {
-      const res = await apiFetch('/api/ai/location-realities', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          locationName: loc.name,
-          lat: loc.lat,
-          lng: loc.lng,
-          country: loc.country
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await fetchLocationRealitiesData(loc);
+      if (data) {
         setRealitiesPreview(data);
       }
     } catch (e) {
@@ -313,7 +303,7 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
         );
         if (matched) {
           setSelectedLoc(matched);
-          fetchRealities(matched);
+          void fetchRealities(matched);
           speakText(`Selected ${matched.name}`);
         } else if (apiKey) {
           geocodeAddressList(spokenText, apiKey)
@@ -321,7 +311,7 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
               if (results[0]) {
                 const newLoc = results[0];
                 setSelectedLoc(newLoc);
-                fetchRealities(newLoc);
+                void fetchRealities(newLoc);
                 speakText(`Found and selected: ${newLoc.name}`);
               }
             })
@@ -359,63 +349,11 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
       async (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(4));
         const lng = Number(pos.coords.longitude.toFixed(4));
-        
-        let foundName = 'My Local Community';
-        let country = 'Global';
-        let currency = '$';
-        let currencyCode = 'USD';
-        let flag = '📍';
-
-        // Check closest popular location or reverse geocode
-        let closest = POPULAR_GLOBAL_LOCATIONS[0];
-        let minDist = Infinity;
-        POPULAR_GLOBAL_LOCATIONS.forEach(p => {
-          const d = Math.pow(p.lat - lat, 2) + Math.pow(p.lng - lng, 2);
-          if (d < minDist) {
-            minDist = d;
-            closest = p;
-          }
-        });
-
-        if (minDist < 0.2) {
-          foundName = closest.name;
-          country = closest.country;
-          currency = closest.currency;
-          currencyCode = closest.currencyCode || 'USD';
-          flag = closest.flag || '📍';
-        } else {
-          try {
-            const resolved = await reverseGeocodeCoords(lat, lng, apiKey);
-            if (resolved) {
-              foundName = resolved.name;
-              country = resolved.country;
-              currency = resolved.currency;
-              currencyCode = resolved.currencyCode || 'USD';
-              flag = resolved.flag || '📍';
-            }
-          } catch (err) {
-            console.warn("Reverse geocode in GPS failed:", err);
-            foundName = closest.name;
-            country = closest.country;
-            currency = closest.currency;
-            currencyCode = closest.currencyCode || 'USD';
-            flag = closest.flag || '📍';
-          }
-        }
-
-        const newLoc: GlobalLocation = {
-          name: foundName,
-          lat,
-          lng,
-          country,
-          currency,
-          currencyCode,
-          flag
-        };
+        const newLoc = await resolveCoordsToGlobalLocation(lat, lng, apiKey, POPULAR_GLOBAL_LOCATIONS, 'Global');
         setSelectedLoc(newLoc);
         await fetchRealities(newLoc);
         setIsLocating(false);
-        speakText(`GPS found your town: ${foundName.split(',')[0]}`);
+        speakText(`GPS found your town: ${newLoc.name.split(',')[0]}`);
       },
       () => {
         setIsLocating(false);
@@ -438,7 +376,7 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
       const resolved = await reverseGeocodeCoords(roundedLat, roundedLng, apiKey);
       if (resolved) {
         setSelectedLoc(resolved);
-        fetchRealities(resolved);
+        void fetchRealities(resolved);
         speakText(`Selected ${resolved.name.split(',')[0]} on the map.`);
         return;
       }
@@ -456,7 +394,7 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
       flag: '📍'
     };
     setSelectedLoc(genericLoc);
-    fetchRealities(genericLoc);
+    void fetchRealities(genericLoc);
   };
 
   const handleApply = () => {
@@ -614,7 +552,7 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
                     onMapClick={(lat, lng) => handleMapClick({ detail: { latLng: { lat, lng } } })}
                     onPickPreset={(loc) => {
                       setSelectedLoc(loc);
-                      fetchRealities(loc);
+                      void fetchRealities(loc);
                     }}
                   />
 

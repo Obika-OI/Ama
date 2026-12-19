@@ -387,10 +387,10 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
 
             <div className="space-y-4">
               <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                <label htmlFor="remindersscreen-field-1" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                   Title
                 </label>
-                <input
+                <input id="remindersscreen-field-1"
                   type="text"
                   placeholder="e.g. Vitamin D Drops, Amoxicillin"
                   value={formTitle}
@@ -400,10 +400,10 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
               </div>
 
               <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                <label htmlFor="remindersscreen-field-2" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                   Category
                 </label>
-                <select
+                <select id="remindersscreen-field-2"
                   value={formCategory}
                   onChange={e => setFormCategory(e.target.value as any)}
                   className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700"
@@ -436,10 +436,10 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
               </div>
 
               <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                <label htmlFor="remindersscreen-field-3" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                   Instructions / Notes (Optional)
                 </label>
-                <input
+                <input id="remindersscreen-field-3"
                   type="text"
                   placeholder="e.g. Give after breastfeeding"
                   value={formInstructions}

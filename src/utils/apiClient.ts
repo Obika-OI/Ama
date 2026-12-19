@@ -1,4 +1,6 @@
 import { auth } from '../firebase';
+import { createSecureId, secureRandomToken } from './ids';
+import { resolveSafeApiUrl } from './safeStorage';
 
 let inMemoryAdminToken: string | null = null;
 
@@ -38,7 +40,7 @@ export function getAdminDeviceId(): string {
     // fallback below
   }
   if (!generated) {
-    generated = `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    generated = `dev-${Date.now().toString(36)}-${secureRandomToken(10)}`;
   }
 
   fallbackInMemoryDeviceId = generated;
@@ -116,8 +118,9 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
     baseHeaders['Content-Type'] = 'application/json';
   }
 
-  const headers = await getAuthHeaders(baseHeaders, input);
-  return fetch(input, { ...init, headers });
+  const safeUrl = resolveSafeApiUrl(input);
+  const headers = await getAuthHeaders(baseHeaders, safeUrl);
+  return fetch(safeUrl, { ...init, headers });
 }
 
 export function loadOfflineMutationQueue(): QueuedOfflineMutation[] {
@@ -155,7 +158,7 @@ export function enqueueOfflineMutation(
     : existing;
 
   filtered.push({
-    id: `mut-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    id: createSecureId('mut'),
     url,
     method,
     body: serializedBody,

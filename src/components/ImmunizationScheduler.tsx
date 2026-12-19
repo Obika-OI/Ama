@@ -97,8 +97,8 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
             </p>
             <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center pt-1">
               <div className="flex-1">
-                <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Baby's Date of Birth</label>
-                <input 
+                <label htmlFor="immunizationscheduler-field-1" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Baby's Date of Birth</label>
+                <input id="immunizationscheduler-field-1" 
                   type="date" 
                   value={dobInput} 
                   onChange={e => setDobInput(e.target.value)} 
@@ -189,7 +189,7 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
                       <p className="text-[10px] text-gray-500 font-medium leading-tight">{v.disease}</p>
                     )}
                     <p className="text-[9px] text-gray-400 font-semibold mt-0.5">
-                      Status: <span className={v.status === 'Completed' ? 'text-primary font-bold' : 'text-primary font-bold'}>{v.status || 'Unscheduled'}</span>
+                      Status: <span className={v.status === 'Completed' ? 'text-emerald-700 font-bold' : 'text-primary font-bold'}>{v.status || 'Unscheduled'}</span>
                       {v.date ? ' (' + v.date + ')' : ''}
                     </p>
                     {v.sideEffects && v.sideEffects !== 'None' && (
@@ -248,8 +248,8 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Status</label>
-                    <select value={editingVacStatus} onChange={e => setEditingVacStatus(e.target.value)} className="w-full bg-white border border-gray-100 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 focus:outline-none">
+                    <label htmlFor="immunizationscheduler-field-2" className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Status</label>
+                    <select id="immunizationscheduler-field-2" value={editingVacStatus} onChange={e => setEditingVacStatus(e.target.value)} className="w-full bg-white border border-gray-100 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 focus:outline-none">
                       <option value="Unscheduled">Unscheduled</option>
                       <option value="Scheduled">Scheduled</option>
                       <option value="Completed">Completed</option>
@@ -257,8 +257,8 @@ export const ImmunizationScheduler: React.FC<ImmunizationSchedulerProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Target / Given Date</label>
-                    <input type="date" value={editingVacDate} onChange={e => setEditingVacDate(e.target.value)} className="w-full bg-white border border-gray-100 rounded-xl px-3 py-1.5 text-xs font-bold text-gray-800 focus:outline-none" />
+                    <label htmlFor="immunizationscheduler-field-3" className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Target / Given Date</label>
+                    <input id="immunizationscheduler-field-3" type="date" value={editingVacDate} onChange={e => setEditingVacDate(e.target.value)} className="w-full bg-white border border-gray-100 rounded-xl px-3 py-1.5 text-xs font-bold text-gray-800 focus:outline-none" />
                   </div>
                 </div>
 

@@ -44,7 +44,7 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
               </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-serif font-black text-gray-800">
-                  Welcome to Ama
+                  Welcome to Ama Baby
                 </h2>
                 <p className="text-xs text-gray-500 font-medium mt-0.5">
                   Your private baby weaning & care journal
@@ -195,7 +195,7 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                     Legal Documentation • Version 1.0
                   </span>
                   <h3 className="text-xl sm:text-2xl font-serif font-black text-gray-800 mt-0.5">
-                    {activeDocView === 'privacy' ? 'Ama Privacy Policy' : 'Ama Terms of Use'}
+                    {activeDocView === 'privacy' ? 'Ama Baby Privacy Policy' : 'Ama Baby Terms of Use'}
                   </h3>
                 </div>
                 <button

@@ -70,7 +70,7 @@ export function generateDisputeEvidencePdf(data: DisputePdfData): void {
   const verificationHash = `HASH-${Math.abs(
     (data.orderCode + data.orderId + data.sellerDeviceId + data.buyerDeviceId)
       .split('')
-      .reduce((a, b) => ((a << 5) - a + b.charCodeAt(0)) | 0, 0)
+      .reduce((a, b) => Math.trunc((a << 5) - a + b.charCodeAt(0)), 0)
   ).toString(16).toUpperCase()}`;
 
   doc.text(`Order Reference Hash: ${verificationHash}`, margin + 95, y + 6);

@@ -162,7 +162,7 @@ const PAGE_AWARENESS_PRESETS: Record<string, PageAwarenessPreset> = {
   },
   community: {
     greeting: (babyName, _isOnboarded, authStatus) =>
-      `Welcome to the Ama Baby Community! Join parent forums, chat live with mothers, post or browse Care Services and Baby Goods for sale, share what you need, or give and receive Free Gifts. ${authStatus !== 'signed_in' ? 'Register with Email/Password, Google, or Guest Sign-In from onboarding so you can post and participate safely!' : `Ask me anything about posting or finding care, goods, or free gifts for ${babyName}!`}`,
+      `Welcome to the Ama Baby Community! Join parent forums, chat live with mothers, post or browse Care Services and Baby Goods for sale, share what you need, or give and receive Free Gifts. ${authStatus !== 'signed_in' ? 'Sign in with Email/Password or Google from onboarding so you can post and participate safely!' : `Ask me anything about posting or finding care, goods, or free gifts for ${babyName}!`}`,
     chips: () => [
       `How do Goods & Free Gifts work?`,
       `Where do parents view Caregiver Shift records?`,
@@ -259,7 +259,7 @@ const PAGE_AWARENESS_PRESETS: Record<string, PageAwarenessPreset> = {
   },
   settings: {
     greeting: (_babyName, _isOnboarded, authStatus) =>
-      `You are in Settings & Account! ${authStatus !== 'signed_in' ? 'Here you can upgrade your guest session to Email/Password or Google Sign-In, ' : ''}manage Baby Profiles, invite family via Village Mode QR sync, or check Privacy & Audit Logs.`,
+      `You are in Settings & Account! ${authStatus !== 'signed_in' ? 'Here you can sign in with Email/Password or Google, ' : ''}manage Baby Profiles, invite family via Care Village QR sync, or check Privacy & Security.`,
     chips: () => [
       `How do I invite my partner with Village Mode?`,
       `How do I sign in with Email or Google?`,
@@ -291,7 +291,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
   pageTitle = 'Dashboard',
   pageContentSummary = '',
   isOnboarded = true,
-  authStatus = 'guest',
+  authStatus = 'signed_out',
   parentName = 'Parent',
   userRole = 'admin',
   onNavigate,
@@ -350,7 +350,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
   // Load Proactive Insights on open or page switch
   useEffect(() => {
     if (isOpen) {
-      loadProactiveInsights();
+      void loadProactiveInsights();
     }
   }, [isOpen, activeScreen, authStatus, isOnboarded, babyName, babyAge, stage, lastFeedStr, lastSleepStr]);
 
@@ -513,7 +513,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
         const transcript = event.results[0][0].transcript;
         setInputText(transcript);
         setFeedback('');
-        handleSendUserMessage(transcript);
+        void handleSendUserMessage(transcript);
       };
 
       recognition.onerror = (event: any) => {
@@ -594,7 +594,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                 const command = transcript.slice(idx + matchedPrefix.length).trim();
                 if (command.length > 3) {
                   setTimeout(() => {
-                    handleSendUserMessage(command);
+                    void handleSendUserMessage(command);
                   }, 500);
                 }
               }
@@ -783,7 +783,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
   const handleProactiveCardClick = (card: ProactiveCard) => {
     if (card.actionPayload) {
       if (card.actionPayload.query) {
-        handleSendUserMessage(card.actionPayload.query);
+        void handleSendUserMessage(card.actionPayload.query);
       } else if (card.actionPayload.type === 'open_auth' && onOpenAuthModal) {
         setIsOpen(false);
         onOpenAuthModal();
@@ -1341,7 +1341,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                       if (talkBackEnabled) {
                         speakText(`Asking: ${chip}`);
                       }
-                      handleSendUserMessage(chip);
+                      void handleSendUserMessage(chip);
                     }}
                     className="shrink-0 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-[11px] font-semibold px-2.5 py-1 rounded-full transition-colors flex items-center gap-1 cursor-pointer"
                   >
@@ -1435,7 +1435,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSendUserMessage();
+                    if (e.key === 'Enter') void handleSendUserMessage();
                   }}
                   placeholder={selectedImage ? "Ask Ogoo about this photo..." : `Ask Ogoo anything about ${babyName}...`}
                   className="flex-1 bg-gray-50 border border-primary/20 rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-gray-800 focus:outline-none focus:border-primary font-medium"

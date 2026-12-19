@@ -205,7 +205,6 @@ export const MemorySlideshow = ({
                 <input
                   id="memory-note-input"
                   type="text"
-                  autoFocus
                   maxLength={200}
                   value={pendingNote}
                   onChange={(e) => setPendingNote(e.target.value)}

@@ -139,9 +139,11 @@ export function extractVillageInviteFromInput(rawInput: string): {
   const input = String(rawInput || '').trim();
   if (!input) return { villageToken: null, role: null, babyName: null, ownerId: null, encryptionKey: null };
 
-  const queryOrHashMatch = input.match(/[#?]([^#\s]+)$/);
-  if (queryOrHashMatch || input.includes('village=')) {
-    const paramStr = queryOrHashMatch ? queryOrHashMatch[1] : input.replace(/^[#?]+/, '');
+  const hashIdx = input.lastIndexOf('#');
+  const queryIdx = input.lastIndexOf('?');
+  const splitIdx = Math.max(hashIdx, queryIdx);
+  if (splitIdx >= 0 || input.includes('village=')) {
+    const paramStr = splitIdx >= 0 ? input.slice(splitIdx + 1).split(/\s/)[0] : input.replace(/^[#?]{1,4}/, '');
     const params = new URLSearchParams(paramStr);
     const t = params.get('village');
     const r = params.get('role');
@@ -605,8 +607,12 @@ export async function ensureVillageConnection(params: {
   }
 
   try {
-    localStorage.setItem('ama_village_sync_token', villageToken);
-    localStorage.setItem('ama_village_owner_id', villageData.ownerId);
+    const safeToken = /^[a-zA-Z0-9_-]{1,128}$/.test(villageToken) ? villageToken : '';
+    const safeOwnerId = typeof villageData.ownerId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(villageData.ownerId)
+      ? villageData.ownerId
+      : '';
+    if (safeToken) localStorage.setItem('ama_village_sync_token', safeToken);
+    if (safeOwnerId) localStorage.setItem('ama_village_owner_id', safeOwnerId);
   } catch (err) {
     console.warn('Unable to store active village connection:', err);
   }
@@ -882,6 +888,28 @@ function sanitizePayloadMap(raw: Record<string, any>, logType?: VillageLogType):
   return clean;
 }
 
+async function loadPreservedDocMeta(
+  docRef: ReturnType<typeof villageSubDocRef>,
+  fallbackAuthorId: string,
+  fallbackCreatedAt: string
+): Promise<{ authorId: string; createdAt: string }> {
+  let authorId = fallbackAuthorId;
+  let createdAt = fallbackCreatedAt;
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      if (isValidFirestoreId(existingData?.authorId)) authorId = existingData.authorId;
+      if (typeof existingData?.createdAt === 'string' && existingData.createdAt) {
+        createdAt = existingData.createdAt.slice(0, 64);
+      }
+    }
+  } catch {
+    // Proceed with defaults if read check is unavailable
+  }
+  return { authorId, createdAt };
+}
+
 export async function upsertVillageBabyLog(params: {
   villageToken: string;
   villageOwnerId: string;
@@ -925,20 +953,7 @@ export async function upsertVillageBabyLog(params: {
   const boundedViewers = Array.from(new Set([villageOwnerId, userId, ...viewerUids])).filter(isValidFirestoreId).slice(0, 25);
 
   const docRef = villageSubDocRef(villageToken, 'logs', safeId);
-  let preservedAuthorId = userId;
-  let preservedCreatedAt = nowIso;
-  try {
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
-      const existingData = existingSnap.data();
-      if (isValidFirestoreId(existingData?.authorId)) preservedAuthorId = existingData.authorId;
-      if (typeof existingData?.createdAt === 'string' && existingData.createdAt) {
-        preservedCreatedAt = existingData.createdAt.slice(0, 64);
-      }
-    }
-  } catch {
-    // Proceed with defaults if read check is unavailable
-  }
+  const { authorId: preservedAuthorId, createdAt: preservedCreatedAt } = await loadPreservedDocMeta(docRef, userId, nowIso);
 
   const docBody: Record<string, any> = {
     id: safeId,
@@ -995,20 +1010,7 @@ export async function upsertVillageFamilyDiaryEntry(params: {
   const boundedFamily = Array.from(new Set([villageOwnerId, userId, ...familyUids])).filter(isValidFirestoreId).slice(0, 25);
 
   const docRef = villageSubDocRef(villageToken, 'family_diary', safeId);
-  let preservedAuthorId = userId;
-  let preservedCreatedAt = nowIso;
-  try {
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
-      const existingData = existingSnap.data();
-      if (isValidFirestoreId(existingData?.authorId)) preservedAuthorId = existingData.authorId;
-      if (typeof existingData?.createdAt === 'string' && existingData.createdAt) {
-        preservedCreatedAt = existingData.createdAt.slice(0, 64);
-      }
-    }
-  } catch {
-    // Proceed with defaults if read check is unavailable
-  }
+  const { authorId: preservedAuthorId, createdAt: preservedCreatedAt } = await loadPreservedDocMeta(docRef, userId, nowIso);
 
   const docBody: Record<string, any> = {
     id: safeId,
@@ -1157,7 +1159,7 @@ export function getStableLogId(logType: VillageLogType, item: any, fallbackIndex
   const rawKey = `${item?.timestamp || item?.date || item?.exactTime || item?.start || item?.title || item?.name || fallbackIndex}`;
   let hash = 0;
   for (let i = 0; i < rawKey.length; i++) {
-    hash = ((hash << 5) - hash + rawKey.charCodeAt(i)) | 0;
+    hash = Math.trunc((hash << 5) - hash + rawKey.charCodeAt(i));
   }
   return sanitizeFirestoreId(`${logType}_${Math.abs(hash).toString(36)}_${fallbackIndex}`, logType);
 }

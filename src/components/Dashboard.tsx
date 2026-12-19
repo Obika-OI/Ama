@@ -16,10 +16,11 @@ import { CaregiverShiftLogger } from './CaregiverShiftLogger';
 import { VillageConnectionEntry, VillageRole, extractVillageInviteFromInput } from '../utils/villageSync';
 import { createSecureId } from '../utils/ids';
 import { apiFetch } from '../utils/apiClient';
+import { type FluidUnit, getStoredFluidUnit, setStoredFluidUnit, mlToDisplay } from '../utils/fluidUnits';
 
 const VILLAGE_ROLE_BADGES: Record<string, string> = {
   admin: 'Parent (Admin)',
-  family: 'Granny / Family Circle',
+  family: 'Family Circle',
   nanny: 'Caregiver / Nanny'
 };
 
@@ -43,9 +44,9 @@ function resolveVoiceDiaperKind(diaperType?: string): 'Wet' | 'Dirty' | 'Both' {
 }
 
 function parseVoiceFeedMl(lower: string): number {
-  const mlMatch = lower.match(/(\d+)\s*ml/);
+  const mlMatch = /(\d{1,4})\s{0,3}ml/.exec(lower);
   if (mlMatch) return Number.parseInt(mlMatch[1], 10);
-  const ozMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:oz|ounce)/);
+  const ozMatch = /(\d{1,3}(?:\.\d{1,2})?)\s{0,3}(?:oz|ounce)/.exec(lower);
   if (ozMatch) return Math.round(Number.parseFloat(ozMatch[1]) * 30);
   return 90;
 }
@@ -170,13 +171,25 @@ export const Dashboard = ({
     return saved ? JSON.parse(saved) : POPULAR_GLOBAL_LOCATIONS[0];
   });
 
-  // Granny Mode (Gender-Neutral, Automatic with Family Circle Access & Full Live Sync)
-  const [isElderModeExpanded, setIsElderModeExpanded] = useState<boolean>(userRole === 'family');
+  // Quick Care View (Gender-Neutral, optional simplified mode for Family Circle with remembered preference)
+  const [elderModePref, setElderModePref] = useState<'simple' | 'standard'>(() => {
+    try {
+      return localStorage.getItem('ama_elder_mode_pref') === 'standard' ? 'standard' : 'simple';
+    } catch {
+      return 'simple';
+    }
+  });
+  const [isElderModeExpanded, setIsElderModeExpanded] = useState<boolean>(
+    userRole === 'family' && elderModePref === 'simple'
+  );
   const [elderModeEnabledForRole, setElderModeEnabledForRole] = useState<boolean>(userRole === 'family');
   const [elderVoiceListening, setElderVoiceListening] = useState(false);
   const [elderVoiceInput, setElderVoiceInput] = useState('');
   const [isProcessingElderLog, setIsProcessingElderLog] = useState(false);
   const [elderToast, setElderToast] = useState('');
+  const [elderUndoAction, setElderUndoAction] = useState<{ label: string; run: () => void } | null>(null);
+  const elderToastTimerRef = React.useRef<number | null>(null);
+  const [fluidUnit, setFluidUnit] = useState<FluidUnit>(() => getStoredFluidUnit());
   const [elderNapStartMs, setElderNapStartMs] = useState<number | null>(() => {
     try {
       const saved = localStorage.getItem('ama_elder_nap_start');
@@ -197,27 +210,59 @@ export const Dashboard = ({
   useEffect(() => {
     if (userRole === 'family') {
       setElderModeEnabledForRole(true);
-      setIsElderModeExpanded(true);
+      setIsElderModeExpanded(elderModePref === 'simple');
     } else {
       setElderModeEnabledForRole(false);
       setIsElderModeExpanded(false);
     }
-  }, [userRole]);
+  }, [userRole, elderModePref]);
+
+  useEffect(() => {
+    const onUnitChange = (e: Event) => {
+      const detail = (e as CustomEvent<FluidUnit>).detail;
+      if (detail === 'ml' || detail === 'oz') setFluidUnit(detail);
+    };
+    window.addEventListener('ama-fluid-unit-change', onUnitChange);
+    return () => {
+      window.removeEventListener('ama-fluid-unit-change', onUnitChange);
+      if (elderToastTimerRef.current) window.clearTimeout(elderToastTimerRef.current);
+    };
+  }, []);
+
+  const setQuickCareViewExpanded = (expanded: boolean) => {
+    const nextPref: 'simple' | 'standard' = expanded ? 'simple' : 'standard';
+    setElderModePref(nextPref);
+    setIsElderModeExpanded(expanded);
+    try {
+      localStorage.setItem('ama_elder_mode_pref', nextPref);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const elderDisplayName =
     (currentUser && !currentUser.isAnonymous && (currentUser.displayName || currentUser.email?.split('@')[0])) ||
     parentName ||
-    'Granny';
+    'Family Member';
 
-  const showElderFeedback = (msg: string) => {
+  const showElderFeedback = (msg: string, undo?: { label: string; run: () => void } | null) => {
+    if (elderToastTimerRef.current) {
+      window.clearTimeout(elderToastTimerRef.current);
+    }
     setElderToast(msg);
-    setTimeout(() => setElderToast(''), 4000);
+    setElderUndoAction(undo || null);
+    elderToastTimerRef.current = window.setTimeout(() => {
+      setElderToast('');
+      setElderUndoAction(null);
+      elderToastTimerRef.current = null;
+    }, 5000);
   };
 
-  const logSyncedFeed = (amountMl = 120, label = 'Bottle Feed (4 oz / 120 ml)') => {
+  const logSyncedFeed = (amountMl = 120, label = 'Bottle Feed (4 oz / 120 ml)'): string => {
     const now = new Date();
+    const feedId = createSecureId('elder-bottle');
     const newFeed = {
-      id: createSecureId('elder-bottle'),
+      id: feedId,
       type: 'Bottle Feed',
       bottleType: 'Milk / Formula',
       title: label,
@@ -234,9 +279,10 @@ export const Dashboard = ({
     if (setFluidMl) {
       setFluidMl(prev => Math.min((fluidTarget || 1000) + 500, prev + amountMl));
     }
+    return feedId;
   };
 
-  const logSyncedSleep = (startMs: number, endMs: number, durationMinutes?: number) => {
+  const logSyncedSleep = (startMs: number, endMs: number, durationMinutes?: number): string => {
     const startDate = new Date(startMs);
     const endDate = new Date(endMs);
     const totalMins =
@@ -245,8 +291,9 @@ export const Dashboard = ({
         : Math.max(1, Math.round((endMs - startMs) / 60000));
     const hrs = Math.floor(totalMins / 60);
     const mins = totalMins % 60;
+    const sleepId = createSecureId('elder-sleep');
     const newSleep = {
-      id: createSecureId('elder-sleep'),
+      id: sleepId,
       start: startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       end: endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       duration: hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`,
@@ -257,21 +304,24 @@ export const Dashboard = ({
     if (setSleepLogs) {
       setSleepLogs(prev => [newSleep, ...(prev || [])]);
     }
+    return sleepId;
   };
 
-  const logSyncedDiaper = (kind: 'Wet' | 'Dirty' | 'Both' = 'Wet', note?: string) => {
+  const logSyncedDiaper = (kind: 'Wet' | 'Dirty' | 'Both' = 'Wet', note?: string): string => {
     const now = new Date();
+    const diaperId = createSecureId('elder-diaper');
     const newDiaper = {
-      id: createSecureId('elder-diaper'),
+      id: diaperId,
       date: now.toISOString(),
       type: kind,
       wetIntensity: kind !== 'Dirty' ? 'Medium' : undefined,
-      notes: note || `Logged via Granny Mode by ${elderDisplayName}`,
+      notes: note || `Logged via Quick Care View by ${elderDisplayName}`,
       loggedBy: elderDisplayName
     };
     if (setDiaperLogs) {
       setDiaperLogs(prev => [newDiaper, ...(prev || [])]);
     }
+    return diaperId;
   };
 
   const logSyncedNote = (title: string, text: string) => {
@@ -295,8 +345,18 @@ export const Dashboard = ({
   };
 
   const handleElderQuickFeed = () => {
-    logSyncedFeed(120, 'Bottle Feed (4 oz / 120 ml)');
-    showElderFeedback(`🍼 Feed logged & synced for ${babyName}: 120 ml (4 oz) bottle!`);
+    const amountMl = 120;
+    const feedId = logSyncedFeed(amountMl, `Bottle Feed (${mlToDisplay(amountMl, fluidUnit)})`);
+    showElderFeedback(
+      `🍼 Feed logged for ${babyName}: ${mlToDisplay(amountMl, fluidUnit)} bottle`,
+      {
+        label: 'Undo',
+        run: () => {
+          setFeedingLogs?.((prev) => (prev || []).filter((f) => f.id !== feedId));
+          setFluidMl?.((prev) => Math.max(0, prev - amountMl));
+        },
+      }
+    );
   };
 
   const handleElderQuickNap = () => {
@@ -309,23 +369,53 @@ export const Dashboard = ({
         console.warn('Could not persist nap timer:', err);
       }
       const startTimeStr = new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      showElderFeedback(`😴 Nap timer started for ${babyName} at ${startTimeStr}. Tap again when ${babyName} wakes up!`);
+      showElderFeedback(
+        `😴 Nap started for ${babyName} at ${startTimeStr}. Tap again when awake.`,
+        {
+          label: 'Undo',
+          run: () => {
+            setElderNapStartMs(null);
+            try {
+              localStorage.removeItem('ama_elder_nap_start');
+            } catch {
+              // ignore
+            }
+          },
+        }
+      );
     } else {
+      const startMs = elderNapStartMs;
       const nowMs = Date.now();
-      logSyncedSleep(elderNapStartMs, nowMs);
+      const sleepId = logSyncedSleep(startMs, nowMs);
       setElderNapStartMs(null);
       try {
         localStorage.removeItem('ama_elder_nap_start');
       } catch (err) {
         console.warn('Could not clear nap timer:', err);
       }
-      showElderFeedback(`😴 Nap ended & synced to ${babyName}'s Sleep Tracker!`);
+      showElderFeedback(
+        `😴 Nap saved to ${babyName}'s Sleep Tracker`,
+        {
+          label: 'Undo',
+          run: () => {
+            setSleepLogs?.((prev) => (prev || []).filter((s) => s.id !== sleepId));
+          },
+        }
+      );
     }
   };
 
   const handleElderQuickDiaper = () => {
-    logSyncedDiaper('Wet');
-    showElderFeedback(`🚼 Fresh diaper change logged & synced for ${babyName}!`);
+    const diaperId = logSyncedDiaper('Wet');
+    showElderFeedback(
+      `🚼 Wet diaper logged for ${babyName}`,
+      {
+        label: 'Undo',
+        run: () => {
+          setDiaperLogs?.((prev) => (prev || []).filter((d) => d.id !== diaperId));
+        },
+      }
+    );
   };
 
   const processElderTranscript = async (transcriptText: string) => {
@@ -373,7 +463,7 @@ export const Dashboard = ({
             const dtype = resolveVoiceDiaperKind(p.diaperType);
             logSyncedDiaper(dtype, p.summaryText || clean);
           } else {
-            logSyncedNote(p.title || 'Granny Note', p.summaryText || clean);
+            logSyncedNote(p.title || 'Family Care Note', p.summaryText || clean);
           }
           setElderVoiceInput('');
           showElderFeedback(`🎙️ ${p.spokenConfirmation || `Logged & synced: "${clean}"`}`);
@@ -389,7 +479,7 @@ export const Dashboard = ({
     // Deterministic offline fallback
     const lower = clean.toLowerCase();
     if (lower.includes('sleep') || lower.includes('nap') || lower.includes('asleep')) {
-      const minsMatch = lower.match(/(\d+)\s*(?:min|minute)/);
+      const minsMatch = /(\d{1,3})\s{0,3}(?:min|minute)/.exec(lower);
       const mins = minsMatch ? Number.parseInt(minsMatch[1], 10) : 45;
       const endMs = Date.now();
       logSyncedSleep(endMs - mins * 60000, endMs, mins);
@@ -403,7 +493,7 @@ export const Dashboard = ({
       logSyncedDiaper(kind, clean);
       showElderFeedback(`🎙️ Logged & synced ${kind.toLowerCase()} diaper change for ${babyName}!`);
     } else {
-      logSyncedNote('Granny Note', clean);
+      logSyncedNote('Family Care Note', clean);
       showElderFeedback(`🎙️ Saved care note to ${babyName}'s journal!`);
     }
     setElderVoiceInput('');
@@ -590,13 +680,13 @@ export const Dashboard = ({
                   type="button"
                   onClick={() => {
                     setElderModeEnabledForRole(true);
-                    setIsElderModeExpanded(true);
+                    setQuickCareViewExpanded(true);
                   }}
                   className="px-3 py-2 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-full text-[11px] font-bold text-sky-900 transition-all cursor-pointer shrink-0 flex items-center gap-1.5"
-                  title="Open simplified one-touch Granny Mode"
+                  title="Open simplified one-touch Quick Care View"
                 >
                   <span>🏡</span>
-                  <span>Granny Mode</span>
+                  <span>Quick Care</span>
                 </button>
               )}
 
@@ -650,7 +740,7 @@ export const Dashboard = ({
             type="button"
             onClick={() => onNavigate('settings')}
             className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white shadow-md shadow-gray-100/80 flex items-center justify-center relative group active:scale-95 transition-all cursor-pointer border border-white shrink-0"
-            title="Compliance & Settings"
+            title="Settings & Privacy"
           >
             <Settings className="w-5 h-5 text-gray-500 group-hover:text-primary transition-colors" />
           </button>
@@ -658,7 +748,7 @@ export const Dashboard = ({
     </div>
       </header>
 
-      {/* Granny Mode (Gender-Neutral, Automatic with Family Circle Access, Live Synced) */}
+      {/* Quick Care View (Gender-Neutral, Family Circle Simple Mode with remembered preference) */}
       {!isSuperAdmin && userRole === 'family' && (elderModeEnabledForRole || isElderModeExpanded) && isElderModeExpanded && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
@@ -672,10 +762,10 @@ export const Dashboard = ({
                 </div>
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-sky-200 text-sky-950 font-sans">
-                    Granny Mode
+                    Family Circle · Simple Mode
                   </span>
                   <h2 className="text-xl sm:text-2xl font-serif font-black text-gray-900 mt-1">
-                    Welcome, {elderDisplayName}
+                    Quick Care View — {elderDisplayName}
                   </h2>
                   <p className="text-xs text-gray-700">
                     One-touch logging synced live with {babyName}&apos;s care trackers.
@@ -684,10 +774,25 @@ export const Dashboard = ({
               </div>
 
               <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                <div className="flex bg-white p-1 rounded-xl border border-sky-200" role="group" aria-label="Fluid unit">
+                  {(['ml', 'oz'] as const).map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => {
+                        setFluidUnit(u);
+                        setStoredFluidUnit(u);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-black uppercase border-none cursor-pointer transition-all ${fluidUnit === u ? 'bg-sky-700 text-white' : 'bg-transparent text-gray-500 hover:text-gray-700'}`}
+                    >
+                      {u}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => {
-                    setIsElderModeExpanded(false);
+                    setQuickCareViewExpanded(false);
                     if (userRole !== 'family') setElderModeEnabledForRole(false);
                   }}
                   className="px-3.5 py-2 rounded-xl bg-white hover:bg-sky-100/70 border border-sky-300 text-gray-700 text-xs font-bold transition-all cursor-pointer"
@@ -713,14 +818,34 @@ export const Dashboard = ({
               </div>
               <div className="px-3.5 py-2.5 rounded-2xl bg-white border border-sky-200/80 flex items-center justify-between">
                 <span className="text-[11px] font-bold text-gray-600">💧 Fluid Today</span>
-                <span className="text-sm font-black text-sky-900">{fluidMl} ml</span>
+                <span className="text-sm font-black text-sky-900">{mlToDisplay(fluidMl, fluidUnit)}</span>
               </div>
             </div>
 
             {elderToast && (
-              <div className="p-3.5 rounded-2xl bg-sky-600 text-white text-xs font-black flex items-center gap-2 shadow-md">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{elderToast}</span>
+              <div className="p-3.5 rounded-2xl bg-sky-700 text-white text-xs font-black flex items-center justify-between gap-3 shadow-md">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{elderToast}</span>
+                </div>
+                {elderUndoAction && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      elderUndoAction.run();
+                      if (elderToastTimerRef.current) {
+                        window.clearTimeout(elderToastTimerRef.current);
+                        elderToastTimerRef.current = null;
+                      }
+                      setElderUndoAction(null);
+                      setElderToast('Undid last log');
+                      elderToastTimerRef.current = window.setTimeout(() => setElderToast(''), 2000);
+                    }}
+                    className="px-3 py-1 rounded-xl bg-white text-sky-900 hover:bg-sky-50 text-[11px] font-black uppercase tracking-wider border-none cursor-pointer shrink-0"
+                  >
+                    {elderUndoAction.label}
+                  </button>
+                )}
               </div>
             )}
 
@@ -735,12 +860,12 @@ export const Dashboard = ({
                 <div className="flex items-center justify-between">
                   <span className="text-3xl">🍼</span>
                   <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
-                    +120 ml Sync
+                    +{mlToDisplay(120, fluidUnit)} Sync
                   </span>
                 </div>
                 <div>
                   <p className="text-base sm:text-lg font-black text-gray-900 group-hover:text-sky-700">
-                    Log Milk Feed (4 oz)
+                    Log Milk Feed ({mlToDisplay(120, fluidUnit)})
                   </p>
                   <p className="text-xs text-gray-500 font-medium mt-0.5">
                     Saves directly to Feeding Tracker &amp; Hydration
@@ -1366,9 +1491,6 @@ export const Dashboard = ({
             <h2 className="text-xl font-serif font-black text-gray-800">
               Growth Activities
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full bg-white text-primary text-[10px] font-black uppercase tracking-wider border border-white shadow-2xs">
-              🏆 {allTimePoints} XP · 🔥 {dailyStreak}d
-            </span>
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -1729,8 +1851,8 @@ export const Dashboard = ({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Category</label>
-                        <select 
+                        <label htmlFor="dashboard-field-1" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Category</label>
+                        <select id="dashboard-field-1" 
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleCategory} 
                           onChange={e => setScheduleCategory(e.target.value as any)}
@@ -1745,8 +1867,8 @@ export const Dashboard = ({
     </div>
 
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Selected Date</label>
-                        <input 
+                        <label htmlFor="dashboard-field-2" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Selected Date</label>
+                        <input id="dashboard-field-2" 
                           type="date"
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleDate}
@@ -1768,8 +1890,8 @@ export const Dashboard = ({
                   {scheduleCategory === 'meal' && (
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Meal Period</label>
-                        <select 
+                        <label htmlFor="dashboard-field-3" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Meal Period</label>
+                        <select id="dashboard-field-3" 
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleMealPeriod}
                           onChange={e => setScheduleMealPeriod(e.target.value)}
@@ -1782,8 +1904,8 @@ export const Dashboard = ({
                         
     </div>
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Select Recipe</label>
-                        <select 
+                        <label htmlFor="dashboard-field-4" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Select Recipe</label>
+                        <select id="dashboard-field-4" 
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleTitle}
                           onChange={e => setScheduleTitle(e.target.value)}
@@ -1802,8 +1924,8 @@ export const Dashboard = ({
                   {scheduleCategory === 'activity' && (
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Activity Name</label>
-                        <input 
+                        <label htmlFor="dashboard-field-5" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Activity Name</label>
+                        <input id="dashboard-field-5" 
                           type="text" 
                           placeholder="e.g. Tummy Time"
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
@@ -1813,8 +1935,8 @@ export const Dashboard = ({
                         
     </div>
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Duration</label>
-                        <select 
+                        <label htmlFor="dashboard-field-6" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Duration</label>
+                        <select id="dashboard-field-6" 
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleActivityDuration}
                           onChange={e => setScheduleActivityDuration(e.target.value)}
@@ -1835,8 +1957,8 @@ export const Dashboard = ({
                   {scheduleCategory === 'med' && (
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Medication Name</label>
-                        <input 
+                        <label htmlFor="dashboard-field-7" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Medication Name</label>
+                        <input id="dashboard-field-7" 
                           type="text" 
                           placeholder="e.g. Vitamin D3 Drops"
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
@@ -1846,8 +1968,8 @@ export const Dashboard = ({
                         
     </div>
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Amount / Serving Note</label>
-                        <input 
+                        <label htmlFor="dashboard-field-8" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Amount / Serving Note</label>
+                        <input id="dashboard-field-8" 
                           type="text" 
                           placeholder="e.g. 1 drop, 5ml (per doctor label)"
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
@@ -1863,8 +1985,8 @@ export const Dashboard = ({
                   {scheduleCategory === 'vaccine' && (
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Vaccine Name</label>
-                        <select 
+                        <label htmlFor="dashboard-field-9" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Vaccine Name</label>
+                        <select id="dashboard-field-9" 
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleTitle}
                           onChange={e => setScheduleTitle(e.target.value)}
@@ -1888,8 +2010,8 @@ export const Dashboard = ({
                         
     </div>
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Milestone Age</label>
-                        <select 
+                        <label htmlFor="dashboard-field-10" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Milestone Age</label>
+                        <select id="dashboard-field-10" 
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleVaccineAge}
                           onChange={e => setScheduleVaccineAge(e.target.value)}
@@ -1913,8 +2035,8 @@ export const Dashboard = ({
                   {scheduleCategory === 'routine' && (
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Routine Category</label>
-                        <select 
+                        <label htmlFor="dashboard-field-11" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Routine Category</label>
+                        <select id="dashboard-field-11" 
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleRoutineCategory}
                           onChange={e => setScheduleRoutineCategory(e.target.value)}
@@ -1929,8 +2051,8 @@ export const Dashboard = ({
                         
     </div>
                       <div>
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Target Duration</label>
-                        <select 
+                        <label htmlFor="dashboard-field-12" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Target Duration</label>
+                        <select id="dashboard-field-12" 
                           className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                           value={scheduleActivityDuration}
                           onChange={e => setScheduleActivityDuration(e.target.value)}
@@ -1949,8 +2071,8 @@ export const Dashboard = ({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Time</label>
-                      <input 
+                      <label htmlFor="dashboard-field-13" className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Time</label>
+                      <input id="dashboard-field-13" 
                         type="time" 
                         className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-bold text-gray-800"
                         defaultValue="08:00"
@@ -2501,7 +2623,7 @@ export const Dashboard = ({
                       type="text"
                       value={joinVillageInput}
                       onChange={(e) => setJoinVillageInput(e.target.value)}
-                      placeholder="Paste full #role=...&village=... invite link"
+                      placeholder="Paste the invite link sent by the parent"
                       className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-800 outline-none focus:border-emerald-600"
                     />
                     <button

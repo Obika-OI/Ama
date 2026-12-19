@@ -508,10 +508,10 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
               <form onSubmit={handleSaveShiftRecord} className="space-y-3.5 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="caregivershiftlogger-field-1" className="block text-xs font-bold text-gray-700 mb-1">
                       Shift Start Time *
                     </label>
-                    <input
+                    <input id="caregivershiftlogger-field-1"
                       type="datetime-local"
                       required
                       value={startTimeInput}
@@ -521,10 +521,10 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="caregivershiftlogger-field-2" className="block text-xs font-bold text-gray-700 mb-1">
                       Shift End Time *
                     </label>
-                    <input
+                    <input id="caregivershiftlogger-field-2"
                       type="datetime-local"
                       required
                       value={endTimeInput}
@@ -535,10 +535,10 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                  <label htmlFor="caregivershiftlogger-field-3" className="block text-xs font-bold text-gray-700 mb-1">
                     Who Did You Hand Baby Care Over To? *
                   </label>
-                  <input
+                  <input id="caregivershiftlogger-field-3"
                     type="text"
                     required
                     value={handedOverTo}
@@ -549,10 +549,10 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                  <label htmlFor="caregivershiftlogger-field-4" className="block text-xs font-bold text-gray-700 mb-1">
                     Care Notes & Observations
                   </label>
-                  <textarea
+                  <textarea id="caregivershiftlogger-field-4"
                     rows={3}
                     value={shiftNotes}
                     onChange={(e) => setShiftNotes(e.target.value)}

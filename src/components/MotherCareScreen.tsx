@@ -1262,10 +1262,10 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
 
                 <form onSubmit={handleSaveNourishmentLog} className="space-y-3 text-xs">
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="mothercarescreen-field-1" className="block text-xs font-bold text-gray-700 mb-1">
                       Meal / Broth / Tea Name
                     </label>
-                    <input
+                    <input id="mothercarescreen-field-1"
                       type="text"
                       required
                       value={nourishmentTitle}
@@ -1276,10 +1276,10 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="mothercarescreen-field-2" className="block text-xs font-bold text-gray-700 mb-1">
                       Category
                     </label>
-                    <select
+                    <select id="mothercarescreen-field-2"
                       value={nourishmentCategory}
                       onChange={e => setNourishmentCategory(e.target.value)}
                       className="w-full px-4 py-2.5 rounded-2xl bg-gray-50 border border-gray-200 text-xs sm:text-sm font-semibold text-gray-800 outline-none focus:border-primary"
@@ -1293,10 +1293,10 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="mothercarescreen-field-3" className="block text-xs font-bold text-gray-700 mb-1">
                       Health Benefit & Herbs
                     </label>
-                    <input
+                    <input id="mothercarescreen-field-3"
                       type="text"
                       value={nourishmentBenefits}
                       onChange={e => setNourishmentBenefits(e.target.value)}
@@ -1306,10 +1306,10 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="mothercarescreen-field-4" className="block text-xs font-bold text-gray-700 mb-1">
                       Notes or Caregiver Observation (Optional)
                     </label>
-                    <textarea
+                    <textarea id="mothercarescreen-field-4"
                       rows={2}
                       value={nourishmentNotes}
                       onChange={e => setNourishmentNotes(e.target.value)}

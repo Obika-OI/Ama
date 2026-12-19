@@ -1,0 +1,3867 @@
+Skip to main content
+
+
+Explore
+
+
+
+
+
+Start Free
+
+Log in
+Issues
+
+Ogochukwu Immaculate Obika
+0
+Ama
+0
+Issues
+Issues
+
+!
+main
+
+
+
+Top issues
+
+Open issues
+
+All issues
+
+
+3
+
+Sort by
+Priority
+
+
+
+󿼳
+Software quality
+Reliability
+
+
+Status
+Open
+
+
+Status
+Confirmed
+
+
+
+Clear filters
+247 issues
+
+
+247 results found
+
+src/App.tsx
+Provide a compare function that depends on "String.localeCompare", to reliably sort elements alphabetically.
+
+Intentionality
+Reliability
+
+
+4
+High
+bad-practice
+type-dependent
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L3230
+10min effort
+3 days ago
+src/utils/disputePdf.ts
+Use `Math.trunc` instead of `| 0`.
+
+Intentionality
+Reliability
+
+
+4
+High
+Maintainability
+
+
+4
+High
+confusing
+es2015
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L73
+5min effort
+25 days ago
+src/utils/villageSync.ts
+Use `Math.trunc` instead of `| 0`.
+
+Intentionality
+Reliability
+
+
+4
+High
+Maintainability
+
+
+4
+High
+confusing
+es2015
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1160
+5min effort
+21 days ago
+extension/ama-zk-vault/background.js
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L205
+5min effort
+3 hours ago
+server.ts
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L28
+20min effort
+3 days ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L359
+5min effort
+3 months ago
+server/directories.ts
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L612
+20min effort
+3 days ago
+server/firestoreRest.ts
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L181
+20min effort
+3 hours ago
+server/routes/omugwo.ts
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L19
+20min effort
+3 days ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L20
+20min effort
+3 days ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L21
+20min effort
+3 days ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L22
+20min effort
+3 days ago
+server/routes/sync.ts
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L277
+20min effort
+3 days ago
+server/ssrPublicPages.ts
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L42
+20min effort
+1 day ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L760
+20min effort
+1 day ago
+src/App.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1935
+5min effort
+3 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L3341
+5min effort
+21 days ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L4969
+20min effort
+3 months ago
+src/components/ActivitiesScreen.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L484
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L671
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L681
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L781
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L790
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L803
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L807
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L811
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L817
+5min effort
+21 days ago
+src/components/ActivityTracker.tsx
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L325
+20min effort
+3 months ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L326
+20min effort
+3 months ago
+This conditional operation returns the same value whether the condition is "true" or "false".
+
+Intentionality
+Reliability
+
+
+2
+Medium
+No tags
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1308
+15min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1405
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1420
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1932
+5min effort
+3 months ago
+src/components/AdSenseBanner.tsx
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L32
+20min effort
+1 day ago
+src/components/AiMealPlanner.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L279
+5min effort
+3 months ago
+src/components/BabyCryAnalyzer.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L549
+5min effort
+3 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L666
+5min effort
+3 days ago
+src/components/BabyGrowthCurve.tsx
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L85
+20min effort
+3 days ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L87
+20min effort
+3 days ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L89
+20min effort
+3 days ago
+src/components/BabyNameDatabaseScreen.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L958
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L972
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L989
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1007
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1025
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1040
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1055
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1498
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1512
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1526
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1541
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1554
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1569
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1582
+5min effort
+1 month ago
+src/components/BabyProfileManager.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L368
+5min effort
+2 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L384
+5min effort
+2 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L395
+5min effort
+2 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L437
+5min effort
+2 months ago
+src/components/CaregiverShiftLogger.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L511
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L524
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L538
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L552
+5min effort
+25 days ago
+src/components/CommunitySupportScreen.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L780
+5min effort
+1 month ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L785
+5min effort
+25 days ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1491
+5min effort
+3 days ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L2528
+5min effort
+25 days ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L2609
+5min effort
+3 days ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L2669
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L3822
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L3833
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L3848
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L3857
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L3869
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6163
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6175
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6187
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6200
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6211
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6222
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6324
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6350
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6365
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6378
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6423
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6432
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6443
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6555
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6566
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6579
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6591
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6604
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6613
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6819
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6832
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6849
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6866
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L6879
+5min effort
+1 month ago
+A form label must have accessible text.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7100
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7277
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7299
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7312
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7329
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7342
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7453
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7470
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7572
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7590
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7605
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7619
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7632
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7645
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7745
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7760
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7777
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7865
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7878
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7892
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7977
+5min effort
+25 days ago
+A form label must have accessible text.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7979
+5min effort
+25 days ago
+A form label must have accessible text.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L7998
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8019
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8173
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8184
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8196
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8211
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8229
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8241
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8253
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8264
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8362
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8375
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8388
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8496
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8510
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8523
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8658
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8671
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8683
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L8695
+5min effort
+3 days ago
+src/components/ContactScreen.tsx
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L93
+20min effort
+2 months ago
+src/components/Dashboard.tsx
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L46
+20min effort
+21 days ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L48
+20min effort
+21 days ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L392
+20min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1732
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1748
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1771
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1785
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1805
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1816
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1838
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1849
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1866
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1891
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1916
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1932
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1952
+5min effort
+3 months ago
+src/components/FlexibleScheduleBuilder.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L39
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L57
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L69
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L96
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L194
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L198
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L206
+5min effort
+21 days ago
+src/components/GlobalLocationPickerModal.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L251
+5min effort
+2 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L316
+5min effort
+2 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L324
+5min effort
+2 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L441
+5min effort
+3 days ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L459
+5min effort
+2 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L617
+5min effort
+3 days ago
+src/components/ImmunizationScheduler.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L100
+5min effort
+3 months ago
+This conditional operation returns the same value whether the condition is "true" or "false".
+
+Intentionality
+Reliability
+
+
+2
+Medium
+No tags
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L192
+15min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L251
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L260
+5min effort
+3 months ago
+src/components/InlineBlogEditor.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L193
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L209
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L224
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L238
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L252
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L264
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L278
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L291
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L305
+5min effort
+3 days ago
+src/components/InlinePageEditor.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L222
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L235
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L249
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L262
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L399
+5min effort
+3 days ago
+src/components/Journal.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L393
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1188
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1203
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1213
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1229
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1234
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1252
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1257
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1268
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1274
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1288
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1305
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1317
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1642
+5min effort
+1 month ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1657
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1674
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1686
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1986
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1997
+5min effort
+21 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L2008
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L2021
+5min effort
+3 months ago
+src/components/LocalMarketMap.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L224
+5min effort
+2 months ago
+This conditional operation returns the same value whether the condition is "true" or "false".
+
+Intentionality
+Reliability
+
+
+2
+Medium
+No tags
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L417
+15min effort
+1 month ago
+src/components/MemorySlideshow.tsx
+Remove this "autoFocus" attribute, as it can reduce usability and accessibility for users.
+
+Consistency
+Reliability
+
+
+2
+Medium
+Maintainability
+
+
+3
+Low
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L208
+5min effort
+3 days ago
+src/components/MotherCareScreen.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1265
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1279
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1296
+5min effort
+25 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1309
+5min effort
+25 days ago
+src/components/RecipeLibrary.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L72
+5min effort
+2 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1003
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1013
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1107
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1119
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1189
+5min effort
+3 months ago
+src/components/RemindersScreen.tsx
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L390
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L403
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L439
+5min effort
+3 months ago
+src/components/SettingsScreen.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1172
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1358
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1376
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1401
+5min effort
+3 months ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1998
+5min effort
+3 days ago
+src/components/SuperAdminStudio.tsx
+Remove this "autoFocus" attribute, as it can reduce usability and accessibility for users.
+
+Consistency
+Reliability
+
+
+2
+Medium
+Maintainability
+
+
+3
+Low
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L2105
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L2844
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L2861
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L4070
+5min effort
+3 days ago
+A form label must be associated with a control.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+accessibility
+react
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L4085
+5min effort
+3 days ago
+src/components/VoiceAssistant.tsx
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L353
+5min effort
+3 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L516
+5min effort
+3 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L597
+5min effort
+3 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L786
+5min effort
+3 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1344
+5min effort
+3 months ago
+Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+async
+es2017
+...
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L1438
+5min effort
+3 months ago
+src/firebase.ts
+Exporting mutable 'let' binding, use 'const' instead.
+
+Adaptability
+Reliability
+
+
+2
+Medium
+Maintainability
+
+
+4
+High
+No tags
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L42
+5min effort
+3 days ago
+src/utils/googleMaps.ts
+Expected the Promise rejection reason to be an Error.
+
+Consistency
+Reliability
+
+
+2
+Medium
+type-dependent
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L15
+5min effort
+3 days ago
+Expected the Promise rejection reason to be an Error.
+
+Consistency
+Reliability
+
+
+2
+Medium
+type-dependent
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L25
+5min effort
+3 days ago
+src/utils/villageSync.ts
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L142
+20min effort
+21 days ago
+vite.config.ts
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L41
+20min effort
+3 hours ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L42
+20min effort
+3 hours ago
+Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+
+Intentionality
+Reliability
+
+
+2
+Medium
+performance
+regex
+Ogochukwu Immaculate Obika
+Ogochukwu Immaculate Obika
+L43
+20min effort
+3 hours ago
+247 of 247 shown
+
+© 2018-2026 SonarSource Sàrl. All rights reserved.
+Terms
+Pricing
+Privacy
+Cookie Policy
+Security
+Community
+Documentation
+Contact us
+Status
+About

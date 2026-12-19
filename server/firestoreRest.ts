@@ -178,7 +178,11 @@ export async function firestoreRestListPublicCollection(
   const apiKey = String(firebaseConfig.apiKey || "").trim();
   if (!baseUrl || !apiKey) return [];
 
-  const cleanCollection = collectionName.replace(/^\/+|\/+$/g, "");
+  let start = 0;
+  let end = collectionName.length;
+  while (start < end && collectionName.charCodeAt(start) === 47) start++;
+  while (end > start && collectionName.charCodeAt(end - 1) === 47) end--;
+  const cleanCollection = collectionName.slice(start, end);
   const url = `${baseUrl}/${encodeURIComponent(cleanCollection)}?pageSize=${Math.min(Math.max(limit, 1), 300)}&key=${encodeURIComponent(apiKey)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

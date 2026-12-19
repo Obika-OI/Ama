@@ -609,7 +609,7 @@ export function buildHeuristicAssistantReply(
     replyText = `You are viewing ${pageTitle} (${activeScreen}). Use the bottom bar to move between Dashboard, Meal Log, Activity, Recipes, and Journal.`;
     suggestedFollowUps = ["How do I register?", "Take me to Baby Names", "Take me to Meal Log"];
   } else if (isLoggingIntent && (lowerMsg.includes("feed") || lowerMsg.includes("bottle") || lowerMsg.includes("milk") || lowerMsg.includes("formula"))) {
-    const matchOz = /(\d+)\s*(oz|ounce|ml)/.exec(lowerMsg);
+    const matchOz = /(\d{1,4})\s{0,6}(oz|ounce|ml)/.exec(lowerMsg);
     const amount = matchOz ? Number.parseInt(matchOz[1], 10) : 4;
     const unit = matchOz?.[2].includes("ml") ? "ml" : "oz";
     actionToTrigger = { type: "log_meal", amount, unit, mealType: "bottle" };

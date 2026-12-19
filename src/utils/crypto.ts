@@ -39,9 +39,10 @@ function readStorageItem(key: string): string | null {
 }
 
 function writeStorageItem(key: string, value: string): void {
+  if (typeof key !== 'string' || typeof value !== 'string' || value.length > 65536) return;
   memoryStorage.set(key, value);
   try {
-    if (typeof localStorage !== 'undefined') {
+    if (typeof localStorage !== 'undefined' && /^[a-zA-Z0-9_.-]{1,128}$/.test(key)) {
       localStorage.setItem(key, value);
     }
   } catch {

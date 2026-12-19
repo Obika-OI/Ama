@@ -481,8 +481,8 @@ export const ActivitiesScreen = ({
             </div>
 
             <div className="space-y-3">
-              <label className="text-[8px] font-black text-gray-400 block uppercase tracking-widest">Activity Type</label>
-              <select
+              <label htmlFor="activitiesscreen-field-1" className="text-[8px] font-black text-gray-400 block uppercase tracking-widest">Activity Type</label>
+              <select id="activitiesscreen-field-1"
                 value={questName}
                 onChange={(e) => setQuestName(e.target.value)}
                 className="w-full bg-white border border-solid border-gray-100 rounded-xl px-4 py-3 text-xs font-bold text-gray-800 focus:outline-none shadow-xs"
@@ -668,8 +668,8 @@ export const ActivitiesScreen = ({
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[8px] font-black text-[#37b1f5] block mb-1.5 uppercase tracking-wider">Minutes</label>
-                    <input
+                    <label htmlFor="activitiesscreen-field-2" className="text-[8px] font-black text-[#37b1f5] block mb-1.5 uppercase tracking-wider">Minutes</label>
+                    <input id="activitiesscreen-field-2"
                       type="number"
                       value={newBookMin}
                       onChange={e => setNewBookMin(e.target.value)}
@@ -678,8 +678,8 @@ export const ActivitiesScreen = ({
                     
     </div>
                   <div>
-                    <label className="text-[8px] font-black text-[#37b1f5] block mb-1.5 uppercase tracking-wider">Reaction</label>
-                    <select
+                    <label htmlFor="activitiesscreen-field-3" className="text-[8px] font-black text-[#37b1f5] block mb-1.5 uppercase tracking-wider">Reaction</label>
+                    <select id="activitiesscreen-field-3"
                       value={newBookReaction}
                       onChange={e => setNewBookReaction(e.target.value)}
                       className="w-full bg-white border border-solid border-white rounded-xl px-2 py-2.5 text-xs font-bold text-gray-800 focus:outline-none shadow-xs"
@@ -778,8 +778,8 @@ export const ActivitiesScreen = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[8px] font-black text-gray-400 uppercase block mb-1">Journal Date &amp; Time *</label>
-                    <input
+                    <label htmlFor="activitiesscreen-field-4" className="text-[8px] font-black text-gray-400 uppercase block mb-1">Journal Date &amp; Time *</label>
+                    <input id="activitiesscreen-field-4"
                       type="datetime-local"
                       value={growthDateTime}
                       onChange={e => setGrowthDateTime(e.target.value)}
@@ -787,8 +787,8 @@ export const ActivitiesScreen = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[8px] font-black text-gray-400 uppercase block mb-1">Age / Stage Label</label>
-                    <input
+                    <label htmlFor="activitiesscreen-field-5" className="text-[8px] font-black text-gray-400 uppercase block mb-1">Age / Stage Label</label>
+                    <input id="activitiesscreen-field-5"
                       type="text"
                       value={newMonth}
                       onChange={e => setNewMonth(e.target.value)}
@@ -800,22 +800,22 @@ export const ActivitiesScreen = ({
 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="text-[8px] font-black text-gray-400 uppercase block mb-1">Wt (kg) *</label>
-                    <input type="number" step="0.1" value={newWeight} onChange={e => setNewWeight(e.target.value)} placeholder="e.g. 8.2" className="w-full bg-white border border-solid border-gray-100 rounded-xl px-2.5 py-2 text-xs font-bold text-gray-800 focus:outline-none" />
+                    <label htmlFor="activitiesscreen-field-6" className="text-[8px] font-black text-gray-400 uppercase block mb-1">Wt (kg) *</label>
+                    <input id="activitiesscreen-field-6" type="number" step="0.1" value={newWeight} onChange={e => setNewWeight(e.target.value)} placeholder="e.g. 8.2" className="w-full bg-white border border-solid border-gray-100 rounded-xl px-2.5 py-2 text-xs font-bold text-gray-800 focus:outline-none" />
                   </div>
                   <div>
-                    <label className="text-[8px] font-black text-gray-400 uppercase block mb-1">Ht (cm) *</label>
-                    <input type="number" step="0.5" value={newHeight} onChange={e => setNewHeight(e.target.value)} placeholder="e.g. 68" className="w-full bg-white border border-solid border-gray-100 rounded-xl px-2.5 py-2 text-xs font-bold text-gray-800 focus:outline-none" />
+                    <label htmlFor="activitiesscreen-field-7" className="text-[8px] font-black text-gray-400 uppercase block mb-1">Ht (cm) *</label>
+                    <input id="activitiesscreen-field-7" type="number" step="0.5" value={newHeight} onChange={e => setNewHeight(e.target.value)} placeholder="e.g. 68" className="w-full bg-white border border-solid border-gray-100 rounded-xl px-2.5 py-2 text-xs font-bold text-gray-800 focus:outline-none" />
                   </div>
                   <div>
-                    <label className="text-[8px] font-black text-gray-400 uppercase block mb-1">Head (cm)</label>
-                    <input type="number" step="0.5" value={newHead} onChange={e => setNewHead(e.target.value)} placeholder="e.g. 43" className="w-full bg-white border border-solid border-gray-100 rounded-xl px-2.5 py-2 text-xs font-bold text-gray-800 focus:outline-none" />
+                    <label htmlFor="activitiesscreen-field-8" className="text-[8px] font-black text-gray-400 uppercase block mb-1">Head (cm)</label>
+                    <input id="activitiesscreen-field-8" type="number" step="0.5" value={newHead} onChange={e => setNewHead(e.target.value)} placeholder="e.g. 43" className="w-full bg-white border border-solid border-gray-100 rounded-xl px-2.5 py-2 text-xs font-bold text-gray-800 focus:outline-none" />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[8px] font-black text-gray-400 uppercase block mb-1">Clinical / Home Checkup Notes (Optional)</label>
-                  <input
+                  <label htmlFor="activitiesscreen-field-9" className="text-[8px] font-black text-gray-400 uppercase block mb-1">Clinical / Home Checkup Notes (Optional)</label>
+                  <input id="activitiesscreen-field-9"
                     type="text"
                     value={growthNotes}
                     onChange={e => setGrowthNotes(e.target.value)}

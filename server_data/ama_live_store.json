@@ -928,10 +928,10 @@
   "cmsPages": {},
   "contactMessages": [],
   "adminCredential": {
-    "salt": "2f24e3bbe5c4c73ca8efd467457cde14",
-    "hash": "3b8355e1d0593d25a46d9d2066c29266c897445844785322bfb5dfced3cd185540ea4f6e0db4d848be5dab31eb2833a5f62747a11a80766ee359ccd5bd0e0383",
+    "salt": "dc226a74141e2deeac024ee5865babf7",
+    "hash": "9aca806fcbb4e59fabfddb28ca3efed6fb41e8131dddd33611dfd36f77ddfc96831d4bb12221b8cece7469269c798f6279c83fb3ea77dbbc89b1f8f6d6e2b5f4",
     "isCustomPassword": true,
-    "updatedAt": "2026-12-18T14:05:14.621Z"
+    "updatedAt": "2026-12-19T13:42:16.228Z"
   },
   "adminLockouts": {}
 }

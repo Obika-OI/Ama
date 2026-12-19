@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Heart, Shield, Users, CheckCircle2, Sprout, Lock, Award, Edit3 } from 'lucide-react';
+import { Heart, Shield, Users, CheckCircle2, Sprout, Lock, Award } from 'lucide-react';
 import { buildCanonicalUrl, useSEO } from '../utils/seo';
 import {
   getCmsSection,
@@ -8,6 +8,7 @@ import {
   type CmsPageOverride,
 } from '../utils/cms';
 import { UniversalFooter } from './UniversalFooter';
+import { CmsExtraSections, PublicPageHeader } from './PublicPageChrome';
 
 interface AboutScreenProps {
   onBack: () => void;
@@ -62,38 +63,12 @@ export const AboutScreen: React.FC<AboutScreenProps> = ({
   return (
     <div className="min-h-screen bg-slate-50 text-gray-800 flex flex-col font-sans text-left">
       {/* Navigation Header */}
-      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-gray-100 px-4 py-2 sm:px-8">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex items-center gap-2 text-slate-600 hover:text-slate-900 font-bold text-xs uppercase tracking-wider bg-transparent border-none cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>{resolved.primaryCtaText || 'Back'}</span>
-          </button>
-          <div className="flex items-center gap-0">
-            <img
-              src="/assets/aistudio/Untitled_design_20261103_062723_0000_e46b1476.png"
-              alt="Ama Baby Logo"
-              className="w-24 h-auto object-contain shrink-0 bg-transparent shadow-none"
-            />
-            <span className="font-serif font-black text-gray-900 text-base tracking-tight">Ama Baby</span>
-          </div>
-          <div className="min-w-[48px] flex justify-end">
-            {isSuperAdmin && onEditPage && (
-              <button
-                type="button"
-                onClick={onEditPage}
-                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold border-none cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-teal-400" />
-                <span>Edit Page</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+      <PublicPageHeader
+        backLabel={resolved.primaryCtaText || 'Back'}
+        onBack={onBack}
+        isSuperAdmin={isSuperAdmin}
+        onEditPage={onEditPage}
+      />
 
       {/* Hero Section */}
       <section className="bg-gradient-to-b from-white to-slate-50 border-b border-gray-100 py-16 px-4 text-center">
@@ -230,22 +205,7 @@ export const AboutScreen: React.FC<AboutScreenProps> = ({
           </div>
         </section>
 
-        {(resolved.extraSections.length > 0 || resolved.footerNotice) && (
-          <section className="space-y-4">
-            {resolved.extraSections.map((sec) => (
-              <div key={`${sec.heading}-${sec.body.slice(0, 24)}`} className="bg-white rounded-3xl border border-gray-100 p-6 sm:p-8 shadow-xs space-y-2">
-                {sec.tag && <span className="text-[10px] font-black uppercase tracking-wider text-primary block">{sec.tag}</span>}
-                <h2 className="font-serif font-black text-lg text-slate-900">{sec.heading}</h2>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">{sec.body}</p>
-              </div>
-            ))}
-            {resolved.footerNotice && (
-              <div className="rounded-2xl bg-slate-100 border border-slate-200 px-5 py-3 text-xs text-slate-600 font-medium text-center">
-                {resolved.footerNotice}
-              </div>
-            )}
-          </section>
-        )}
+        <CmsExtraSections extraSections={resolved.extraSections} footerNotice={resolved.footerNotice} />
       </main>
 
       {/* Universal Footer */}

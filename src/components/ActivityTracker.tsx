@@ -322,8 +322,8 @@ export const ActivityTracker = ({
     return sleepLogs.slice(0, 8).map((log, idx) => {
       let durationHours = 1.5;
       if (typeof log.duration === 'string') {
-        const hrsMatch = log.duration.match(/(\d+)\s*h/);
-        const minsMatch = log.duration.match(/(\d+)\s*m/);
+        const hrsMatch = /(\d{1,3})\s{0,3}h/.exec(log.duration);
+        const minsMatch = /(\d{1,3})\s{0,3}m/.exec(log.duration);
         const h = hrsMatch ? Number.parseFloat(hrsMatch[1]) : 0;
         const m = minsMatch ? Number.parseFloat(minsMatch[1]) : 0;
         const total = h + m / 60;
@@ -1305,7 +1305,7 @@ export const ActivityTracker = ({
                   </div>
                   <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
                     <motion.div 
-                      className={`h-full rounded-full ${decibels > 40 ? 'bg-primary' : 'bg-primary'}`}
+                      className={`h-full rounded-full ${decibels > 40 ? 'bg-amber-500' : 'bg-primary'}`}
                       animate={{ width: `${Math.min(100, (decibels / 100) * 100)}%` }}
                       transition={{ type: 'spring', stiffness: 200, damping: 20 }}
                     />
@@ -1402,8 +1402,8 @@ export const ActivityTracker = ({
             <div className="bg-gray-50 p-5 rounded-3xl space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Baby Age</label>
-                  <select
+                  <label htmlFor="activitytracker-field-1" className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Baby Age</label>
+                  <select id="activitytracker-field-1"
                     value={wwAgeBracket}
                     onChange={e => setWwAgeBracket(e.target.value as any)}
                     className="w-full bg-white border border-gray-100 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-800 focus:outline-none"
@@ -1417,8 +1417,8 @@ export const ActivityTracker = ({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Last Wake Up</label>
-                  <input
+                  <label htmlFor="activitytracker-field-2" className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Last Wake Up</label>
+                  <input id="activitytracker-field-2"
                     type="text"
                     value={lastWakeTime}
                     onChange={e => setLastWakeTime(e.target.value)}
@@ -1929,8 +1929,8 @@ export const ActivityTracker = ({
 
                   {selectedToothEmerged && (
                     <div>
-                      <label className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Emergence Date</label>
-                      <input
+                      <label htmlFor="activitytracker-field-3" className="text-[8px] font-bold text-gray-400 block mb-1 uppercase">Emergence Date</label>
+                      <input id="activitytracker-field-3"
                         type="date"
                         value={selectedToothDate}
                         onChange={e => setSelectedToothDate(e.target.value)}

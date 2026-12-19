@@ -12,7 +12,7 @@ export const loadGoogleMapsScript = (apiKey: string): Promise<void> => {
         resolve();
       } else {
         existingScript.addEventListener('load', () => resolve());
-        existingScript.addEventListener('error', (e) => reject(e));
+        existingScript.addEventListener('error', () => reject(new Error('Failed to load Google Maps script.')));
       }
       return;
     }
@@ -22,7 +22,7 @@ export const loadGoogleMapsScript = (apiKey: string): Promise<void> => {
     script.async = true;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = (e) => reject(e);
+    script.onerror = () => reject(new Error('Failed to load Google Maps script.'));
     document.head.appendChild(script);
   });
 };

@@ -274,7 +274,10 @@ router.post("/api/village/invite", requireAuth, syncRateLimiter, (req: Authentic
     const token = `VILLAGE_${requestedRole.toUpperCase()}_${randomSuffix}`;
     const safeVillageId = String(villageId).replaceAll(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || token;
 
-    const configuredAppUrl = process.env.APP_URL ? process.env.APP_URL.replace(/\/+$/, "") : "";
+    const rawAppUrl = String(process.env.APP_URL || "").trim();
+    let appUrlEnd = rawAppUrl.length;
+    while (appUrlEnd > 0 && rawAppUrl.charCodeAt(appUrlEnd - 1) === 47) appUrlEnd--;
+    const configuredAppUrl = rawAppUrl.slice(0, appUrlEnd);
     const forwardedProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
     const forwardedHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
     const baseAppUrl = configuredAppUrl || (forwardedHost ? `${forwardedProto}://${forwardedHost}` : "");

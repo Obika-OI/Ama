@@ -5,8 +5,8 @@ import { MOCK_MEALS } from '../constants';
 import { Meal } from '../types';
 import { formatCost, getIngredientImage } from '../utils/helpers';
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
-import { apiFetch } from '../utils/apiClient';
-import { geocodeAddressList, reverseGeocodeCoords } from '../utils/googleMaps';
+import { geocodeAddressList } from '../utils/googleMaps';
+import { fetchLocationRealitiesData, resolveCoordsToGlobalLocation } from '../utils/locationGps';
 
 interface LocalSuggestedRecipe {
   id: string;
@@ -69,7 +69,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
 
   // Fetch local realities whenever globalLoc changes
   useEffect(() => {
-    fetchRealitiesForLocation(globalLoc);
+    void fetchRealitiesForLocation(globalLoc);
   }, [globalLoc]);
 
   // Debounced entire world cities search using Google Geocoding API
@@ -101,18 +101,8 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
   const fetchRealitiesForLocation = async (loc: GlobalLocation) => {
     setIsLoadingLocation(true);
     try {
-      const res = await apiFetch('/api/ai/location-realities', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          locationName: loc.name,
-          lat: loc.lat,
-          lng: loc.lng,
-          country: loc.country
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await fetchLocationRealitiesData(loc);
+      if (data) {
         if (data.suggestedLocalRecipes && Array.isArray(data.suggestedLocalRecipes) && data.suggestedLocalRecipes.length > 0) {
           setSuggestedRecipes(data.suggestedLocalRecipes);
         } else {
@@ -305,66 +295,8 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
       async (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(4));
         const lng = Number(pos.coords.longitude.toFixed(4));
-        
-        let foundName = 'My Local Community';
-        let country = 'My Location';
-        let currency = '$';
-        let currencyCode = 'USD';
-        let flag = '📍';
-
-        // Check closest popular location to resolve friendly name
-        let closest = POPULAR_GLOBAL_LOCATIONS[0];
-        let minDist = Infinity;
-        POPULAR_GLOBAL_LOCATIONS.forEach(p => {
-          const d = Math.pow(p.lat - lat, 2) + Math.pow(p.lng - lng, 2);
-          if (d < minDist) {
-            minDist = d;
-            closest = p;
-          }
-        });
-
-        if (minDist < 0.2) {
-          foundName = closest.name;
-          country = closest.country;
-          currency = closest.currency;
-          currencyCode = closest.currencyCode || 'USD';
-          flag = closest.flag || '📍';
-        } else {
-          try {
-            const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
-            const resolved = await reverseGeocodeCoords(lat, lng, apiKey);
-            if (resolved) {
-              foundName = resolved.name;
-              country = resolved.country;
-              currency = resolved.currency;
-              currencyCode = resolved.currencyCode || 'USD';
-              flag = resolved.flag || '📍';
-            } else {
-              foundName = closest.name;
-              country = closest.country;
-              currency = closest.currency;
-              currencyCode = closest.currencyCode || 'USD';
-              flag = closest.flag || '📍';
-            }
-          } catch (err) {
-            console.warn("GPS reverse geocoding in inline GPS failed:", err);
-            foundName = closest.name;
-            country = closest.country;
-            currency = closest.currency;
-            currencyCode = closest.currencyCode || 'USD';
-            flag = closest.flag || '📍';
-          }
-        }
-
-        const newLoc: GlobalLocation = {
-          name: foundName,
-          lat,
-          lng,
-          country,
-          currency,
-          currencyCode,
-          flag
-        };
+        const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+        const newLoc = await resolveCoordsToGlobalLocation(lat, lng, apiKey, POPULAR_GLOBAL_LOCATIONS, 'My Location');
         handleSelectLocation(newLoc);
         setIsLocatingGps(false);
         setIsDropdownOpen(false);
@@ -1000,8 +932,8 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="bg-gray-50 p-6 rounded-[32px] space-y-2">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Date</label>
-                    <input 
+                    <label htmlFor="recipelibrary-field-1" className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Date</label>
+                    <input id="recipelibrary-field-1" 
                       type="date" 
                       value={mealDate}
                       onChange={(e) => setMealDate(e.target.value)}
@@ -1010,8 +942,8 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
                     
     </div>
                   <div className="bg-gray-50 p-6 rounded-[32px] space-y-2">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Time</label>
-                    <input 
+                    <label htmlFor="recipelibrary-field-2" className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Time</label>
+                    <input id="recipelibrary-field-2" 
                       type="time" 
                       value={mealTime}
                       onChange={(e) => setMealTime(e.target.value)}
@@ -1104,8 +1036,8 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
                     animate={{ opacity: 1, height: 'auto' }}
                     className="space-y-2 bg-sky-50/50 p-4 rounded-[24px] border border-sky-200"
                   >
-                    <label className="text-[10px] font-black text-gray-700 uppercase tracking-widest block">Describe Reaction (Allergy Log)</label>
-                    <input 
+                    <label htmlFor="recipelibrary-field-3" className="text-[10px] font-black text-gray-700 uppercase tracking-widest block">Describe Reaction (Allergy Log)</label>
+                    <input id="recipelibrary-field-3" 
                       type="text"
                       value={allergyNotes}
                       onChange={(e) => setAllergyNotes(e.target.value)}
@@ -1116,8 +1048,8 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
                 )}
 
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Notes</label>
-                  <textarea 
+                  <label htmlFor="recipelibrary-field-4" className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Notes</label>
+                  <textarea id="recipelibrary-field-4" 
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Any reactions..."
@@ -1186,8 +1118,8 @@ export const AddRecipeScreen = ({ onBack, onSave }: { onBack: () => void; onSave
         <div className="space-y-8 pb-32">
         <div className="bg-card p-8 rounded-[48px] shadow-sm border border-white space-y-6">
           <div className="space-y-2">
-            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Recipe Title</label>
-            <input 
+            <label htmlFor="recipelibrary-field-5" className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Recipe Title</label>
+            <input id="recipelibrary-field-5" 
               type="text" 
               value={title}
               onChange={(e) => setTitle(e.target.value)}

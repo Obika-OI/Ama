@@ -82,13 +82,13 @@ function parseMonthValue(label?: string): number | null {
   const s = String(label).trim().toLowerCase();
   if (!s) return null;
   if (s.includes('newborn') || s === 'birth' || s === '0m') return 0;
-  const monthMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:m|mo|mos|month|months)\b/);
+  const monthMatch = /(\d{1,3}(?:\.\d{1,2})?)\s{0,3}(?:m|mo|mos|month|months)\b/.exec(s);
   if (monthMatch) return Math.min(24, Number.parseFloat(monthMatch[1]));
-  const yearMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:y|yr|yrs|year|years)\b/);
+  const yearMatch = /(\d{1,2}(?:\.\d{1,2})?)\s{0,3}(?:y|yr|yrs|year|years)\b/.exec(s);
   if (yearMatch) return Math.min(24, Number.parseFloat(yearMatch[1]) * 12);
-  const weekMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:w|wk|wks|week|weeks)\b/);
+  const weekMatch = /(\d{1,3}(?:\.\d{1,2})?)\s{0,3}(?:w|wk|wks|week|weeks)\b/.exec(s);
   if (weekMatch) return Math.min(24, Number((Number.parseFloat(weekMatch[1]) / 4.33).toFixed(1)));
-  const bareNum = s.match(/^(\d+(?:\.\d+)?)$/);
+  const bareNum = /^(\d{1,3}(?:\.\d{1,2})?)$/.exec(s);
   if (bareNum) return Math.min(24, Number.parseFloat(bareNum[1]));
   return null;
 }

@@ -955,10 +955,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
             >
               {/* 1. Meaning / Significance keyword */}
               <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
+                <label htmlFor="babynamedatabasescreen-field-1" className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
                   Meaning / Significance
                 </label>
-                <input
+                <input id="babynamedatabasescreen-field-1"
                   type="text"
                   value={meaningFilter}
                   onChange={e => setMeaningFilter(e.target.value)}
@@ -969,10 +969,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
               {/* 2. Gender */}
               <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
+                <label htmlFor="babynamedatabasescreen-field-2" className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
                   Gender
                 </label>
-                <select
+                <select id="babynamedatabasescreen-field-2"
                   value={genderFilter}
                   onChange={e => setGenderFilter(e.target.value as any)}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-primary"
@@ -986,10 +986,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
               {/* 3. Origin */}
               <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
+                <label htmlFor="babynamedatabasescreen-field-3" className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
                   Origin
                 </label>
-                <select
+                <select id="babynamedatabasescreen-field-3"
                   value={originFilter}
                   onChange={e => setOriginFilter(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-primary"
@@ -1004,10 +1004,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
               {/* 4. Language */}
               <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
+                <label htmlFor="babynamedatabasescreen-field-4" className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
                   Language
                 </label>
-                <select
+                <select id="babynamedatabasescreen-field-4"
                   value={languageFilter}
                   onChange={e => setLanguageFilter(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-primary"
@@ -1022,10 +1022,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
               {/* 5. Starting With */}
               <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
+                <label htmlFor="babynamedatabasescreen-field-5" className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
                   Starting With
                 </label>
-                <input
+                <input id="babynamedatabasescreen-field-5"
                   type="text"
                   maxLength={10}
                   value={startingWithFilter}
@@ -1037,10 +1037,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
               {/* 6. Ending With */}
               <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
+                <label htmlFor="babynamedatabasescreen-field-6" className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
                   Ending With
                 </label>
-                <input
+                <input id="babynamedatabasescreen-field-6"
                   type="text"
                   maxLength={10}
                   value={endingWithFilter}
@@ -1052,10 +1052,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
               {/* 7. A-Z Sort Order */}
               <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
+                <label htmlFor="babynamedatabasescreen-field-7" className="text-[10px] font-black uppercase tracking-widest text-gray-400 block mb-1">
                   Order (A-Z)
                 </label>
-                <select
+                <select id="babynamedatabasescreen-field-7"
                   value={sortOrder}
                   onChange={e => setSortOrder(e.target.value as any)}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-primary"
@@ -1495,10 +1495,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                  <label htmlFor="babynamedatabasescreen-field-8" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                     Literal Meaning *
                   </label>
-                  <input
+                  <input id="babynamedatabasescreen-field-8"
                     type="text"
                     required
                     value={newMeaning}
@@ -1509,10 +1509,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                  <label htmlFor="babynamedatabasescreen-field-9" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                     Cultural Significance / Story
                   </label>
-                  <textarea
+                  <textarea id="babynamedatabasescreen-field-9"
                     rows={3}
                     value={newSignificance}
                     onChange={e => setNewSignificance(e.target.value)}
@@ -1523,10 +1523,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                    <label htmlFor="babynamedatabasescreen-field-10" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                       Gender *
                     </label>
-                    <select
+                    <select id="babynamedatabasescreen-field-10"
                       value={newGender}
                       onChange={e => setNewGender(e.target.value as any)}
                       className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-3 py-2.5 text-xs font-bold text-gray-800 outline-none focus:border-primary"
@@ -1538,10 +1538,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                    <label htmlFor="babynamedatabasescreen-field-11" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                       Origin *
                     </label>
-                    <input
+                    <input id="babynamedatabasescreen-field-11"
                       type="text"
                       value={newOrigin}
                       onChange={e => setNewOrigin(e.target.value)}
@@ -1551,10 +1551,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                    <label htmlFor="babynamedatabasescreen-field-12" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                       Language *
                     </label>
-                    <input
+                    <input id="babynamedatabasescreen-field-12"
                       type="text"
                       value={newLanguage}
                       onChange={e => setNewLanguage(e.target.value)}
@@ -1566,10 +1566,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                    <label htmlFor="babynamedatabasescreen-field-13" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                       Phonetic Pronunciation
                     </label>
-                    <input
+                    <input id="babynamedatabasescreen-field-13"
                       type="text"
                       value={newPronunciation}
                       onChange={e => setNewPronunciation(e.target.value)}
@@ -1579,10 +1579,10 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                    <label htmlFor="babynamedatabasescreen-field-14" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                       Contributed By
                     </label>
-                    <input
+                    <input id="babynamedatabasescreen-field-14"
                       type="text"
                       value={contributor}
                       onChange={e => setContributor(e.target.value)}

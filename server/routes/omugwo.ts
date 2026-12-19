@@ -16,10 +16,10 @@ const router = Router();
 
 function parseVoiceTranscriptDeterministic(transcript: string, babyName: string, caregiverName: string) {
   const lower = transcript.toLowerCase();
-  const ozMatch = /(\d+(?:\.\d+)?)\s*(?:oz|ounce)/.exec(lower);
-  const mlMatch = /(\d+)\s*ml/.exec(lower);
-  const minMatch = /(\d+)\s*(?:min|minute)/.exec(lower);
-  const hrMatch = /(\d+(?:\.\d+)?)\s*(?:hr|hour)/.exec(lower);
+  const ozMatch = /(\d{1,3}(?:\.\d{1,2})?)\s{0,4}(?:oz|ounce)/.exec(lower);
+  const mlMatch = /(\d{1,4})\s{0,4}ml/.exec(lower);
+  const minMatch = /(\d{1,3})\s{0,4}(?:min|minute)/.exec(lower);
+  const hrMatch = /(\d{1,2}(?:\.\d{1,2})?)\s{0,4}(?:hr|hour)/.exec(lower);
 
   let amountOz = 3;
   if (ozMatch) {

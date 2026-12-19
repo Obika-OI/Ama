@@ -221,7 +221,7 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
 
   // Fetch dynamic location realities & outlets when currentLoc changes
   useEffect(() => {
-    fetchLocationRealities(currentLoc);
+    void fetchLocationRealities(currentLoc);
   }, [currentLoc]);
 
   const fetchLocationRealities = async (loc: GlobalLocation) => {
@@ -413,8 +413,7 @@ export const LocalMarketMap: React.FC<LocalMarketMapProps> = ({
               <div className="flex justify-between items-start gap-2">
                 <div>
                   <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                    selectedPlace.category === 'market' ? 'bg-primary/10 text-primary border border-primary/20' :
-                    selectedPlace.category === 'supermarket' ? 'bg-sky-100 text-sky-800' : 'bg-sky-100 text-sky-800'
+                    selectedPlace.category === 'market' ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-sky-100 text-sky-800'
                   }`}>
                     {selectedPlace.category === 'market' ? '🥬 Open-Air Fresh Market' :
                      selectedPlace.category === 'supermarket' ? '🛒 Modern Supermarket' : '💊 Certified Pharmacy'}

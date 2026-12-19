@@ -1,3 +1,5 @@
+import { createSecureId } from './ids';
+
 export interface LocalMonitorClipMeta {
   id: string;
   villageToken: string;
@@ -165,7 +167,7 @@ export async function saveLocalMonitorClip(input: {
   thumbnailDataUrl?: string;
 }): Promise<LocalMonitorClipMeta> {
   const db = await openVaultDb();
-  const id = `clip-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const id = createSecureId('clip');
   const record: StoredMonitorClipRecord = {
     id,
     villageToken: input.villageToken,

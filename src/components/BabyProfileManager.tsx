@@ -365,10 +365,10 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
 
                   {/* Baby Name */}
                   <div>
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                    <label htmlFor="babyprofilemanager-field-1" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                       Baby's Name *
                     </label>
-                    <input
+                    <input id="babyprofilemanager-field-1"
                       type="text"
                       required
                       value={name}
@@ -381,10 +381,10 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
                   {/* DOB and Age */}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                      <label htmlFor="babyprofilemanager-field-2" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                         Date of Birth
                       </label>
-                      <input
+                      <input id="babyprofilemanager-field-2"
                         type="date"
                         value={dob}
                         onChange={e => handleDobChange(e.target.value)}
@@ -392,10 +392,10 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                      <label htmlFor="babyprofilemanager-field-3" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                         Display Age
                       </label>
-                      <input
+                      <input id="babyprofilemanager-field-3"
                         type="text"
                         value={age}
                         onChange={e => setAge(e.target.value)}
@@ -434,10 +434,10 @@ export const BabyProfileManager: React.FC<BabyProfileManagerProps> = ({
 
                   {/* Notes */}
                   <div>
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                    <label htmlFor="babyprofilemanager-field-4" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
                       Special Notes / Allergies (Optional)
                     </label>
-                    <textarea
+                    <textarea id="babyprofilemanager-field-4"
                       value={notes}
                       onChange={e => setNotes(e.target.value)}
                       placeholder="e.g. Peanut sensitivity, likes sweet potato purees..."

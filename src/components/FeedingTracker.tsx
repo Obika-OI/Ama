@@ -7,6 +7,17 @@ import { RICH_FOOD_ARTICLES } from '../constants/richFoodArticles';
 import { THEME } from '../constants';
 import { createSecureId } from '../utils/ids';
 import {
+  type FluidUnit,
+  getStoredFluidUnit,
+  setStoredFluidUnit,
+  mlToDisplay,
+  inputToMl,
+  readNursingTimerState,
+  writeNursingTimerState,
+  computeNursingDisplaySeconds,
+  type NursingTimerState,
+} from '../utils/fluidUnits';
+import {
   getCmsSection,
   parseCmsLines,
   parseCmsParagraphs,
@@ -53,7 +64,8 @@ const MEAL_ICON_BY_TYPE: Record<string, string> = {
 export const FeedingTracker = ({ 
   fluidMl, 
   fluidTarget, 
-  onAddFluid, 
+  onAddFluid,
+  onRemoveFluid,
   onSetTarget, 
   scheduledMeals, 
   setScheduledMeals,
@@ -73,7 +85,8 @@ export const FeedingTracker = ({
 }: { 
   fluidMl: number; 
   fluidTarget: number; 
-  onAddFluid: (amount?: number) => void; 
+  onAddFluid: (amount?: number) => void;
+  onRemoveFluid?: (amount: number) => void;
   onSetTarget: (target: number) => void; 
   scheduledMeals: any[]; 
   setScheduledMeals: (meals: any[]) => void;
@@ -131,11 +144,45 @@ export const FeedingTracker = ({
   const [isEditingTarget, setIsEditingTarget] = useState(false);
   const [editTargetValue, setEditTargetValue] = useState(fluidTarget.toString());
 
-  // Dedicated breastfeeding Left/Right interactive exclusive timers
-  const [leftTimer, setLeftTimer] = useState(0);
-  const [rightTimer, setRightTimer] = useState(0);
-  const [isLeftActive, setIsLeftActive] = useState(false);
-  const [isRightActive, setIsRightActive] = useState(false);
+  // Dedicated breastfeeding Left/Right interactive exclusive timers (persisted across navigation/reload)
+  const [nursingState, setNursingState] = useState<NursingTimerState>(() => readNursingTimerState());
+  const [timerTick, setTimerTick] = useState(() => Date.now());
+  const computedTimers = computeNursingDisplaySeconds(nursingState, timerTick);
+  const leftTimer = computedTimers.left;
+  const rightTimer = computedTimers.right;
+  const isLeftActive = nursingState.activeSide === 'left';
+  const isRightActive = nursingState.activeSide === 'right';
+
+  // Fluid unit toggle (ml / oz), synced across app
+  const [fluidUnit, setFluidUnit] = useState<FluidUnit>(() => getStoredFluidUnit());
+
+  useEffect(() => {
+    const onUnitChange = (e: Event) => {
+      const detail = (e as CustomEvent<FluidUnit>).detail;
+      if (detail === 'ml' || detail === 'oz') setFluidUnit(detail);
+    };
+    const onTimerChange = (e: Event) => {
+      const detail = (e as CustomEvent<NursingTimerState>).detail;
+      if (detail) setNursingState(detail);
+    };
+    window.addEventListener('ama-fluid-unit-change', onUnitChange);
+    window.addEventListener('ama-nursing-timer-change', onTimerChange);
+    return () => {
+      window.removeEventListener('ama-fluid-unit-change', onUnitChange);
+      window.removeEventListener('ama-nursing-timer-change', onTimerChange);
+    };
+  }, []);
+
+  const updateNursingState = (next: NursingTimerState) => {
+    setNursingState(next);
+    writeNursingTimerState(next);
+    setTimerTick(Date.now());
+  };
+
+  const handleToggleFluidUnit = (nextUnit: FluidUnit) => {
+    setFluidUnit(nextUnit);
+    setStoredFluidUnit(nextUnit);
+  };
 
   // Bottle logger state
   const [bottleInput, setBottleInput] = useState('');
@@ -155,71 +202,81 @@ export const FeedingTracker = ({
     }
   }, [feedingLogs, propFeedingLogs]);
 
-  // Breastfeeding timer effects
+  // Tick once per second while either nursing timer is active
   useEffect(() => {
-    let interval: any;
-    if (isLeftActive) {
-      interval = setInterval(() => setLeftTimer(t => t + 1), 1000);
-    }
+    if (!nursingState.activeSide) return;
+    const interval = setInterval(() => setTimerTick(Date.now()), 1000);
     return () => clearInterval(interval);
-  }, [isLeftActive]);
-
-  useEffect(() => {
-    let interval: any;
-    if (isRightActive) {
-      interval = setInterval(() => setRightTimer(t => t + 1), 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isRightActive]);
+  }, [nursingState.activeSide]);
 
   const handleStartLeft = () => {
-    setIsLeftActive(true);
-    setIsRightActive(false); // Exclusive
+    const current = computeNursingDisplaySeconds(nursingState);
+    updateNursingState({
+      leftAccum: current.left,
+      rightAccum: current.right,
+      activeSide: 'left',
+      startedAtMs: Date.now(),
+    });
   };
 
   const handleStartRight = () => {
-    setIsRightActive(true);
-    setIsLeftActive(false); // Exclusive
+    const current = computeNursingDisplaySeconds(nursingState);
+    updateNursingState({
+      leftAccum: current.left,
+      rightAccum: current.right,
+      activeSide: 'right',
+      startedAtMs: Date.now(),
+    });
+  };
+
+  const handlePauseTimers = () => {
+    const current = computeNursingDisplaySeconds(nursingState);
+    updateNursingState({
+      leftAccum: current.left,
+      rightAccum: current.right,
+      activeSide: null,
+      startedAtMs: null,
+    });
   };
 
   const handleSaveNursingSession = () => {
-    if (leftTimer === 0 && rightTimer === 0) return;
+    const current = computeNursingDisplaySeconds(nursingState);
+    if (current.left === 0 && current.right === 0) return;
     const now = new Date();
     const newLog = {
       id: `nursing-${Date.now()}`,
       type: 'Nursing Session',
-      leftDuration: leftTimer,
-      rightDuration: rightTimer,
+      leftDuration: current.left,
+      rightDuration: current.right,
       timestamp: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       date: now.toLocaleDateString(),
       exactTime: now.toISOString()
     };
     setFeedingLogs([newLog, ...feedingLogs]);
     
-    // Reset timers
-    setLeftTimer(0);
-    setRightTimer(0);
-    setIsLeftActive(false);
-    setIsRightActive(false);
+    // Reset persisted timers
+    updateNursingState({ leftAccum: 0, rightAccum: 0, activeSide: null, startedAtMs: null });
   };
 
   const handleSaveBottleLog = () => {
-    const amount = Number.parseInt(bottleInput, 10);
-    if (Number.isNaN(amount) || amount <= 0) return;
+    const parsed = Number.parseFloat(bottleInput);
+    const amountMl = inputToMl(parsed, fluidUnit);
+    if (amountMl <= 0) return;
     const now = new Date();
     const newLog = {
       id: `bottle-${Date.now()}`,
       type: 'Bottle Feed',
       bottleType: bottleType,
-      amount: amount,
+      amount: amountMl,
+      displayUnit: fluidUnit,
       timestamp: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       date: now.toLocaleDateString(),
       exactTime: now.toISOString()
     };
     setFeedingLogs([newLog, ...feedingLogs]);
     
-    // Add amount to total fluid intake (which updates Progress Indicators)
-    onAddFluid(amount);
+    // Add amount (in ml) to total fluid intake
+    onAddFluid(amountMl);
 
     // Reset input
     setBottleInput('');
@@ -227,6 +284,10 @@ export const FeedingTracker = ({
 
   const handleDeleteFeedingLog = (id: string) => {
     if (userRole !== 'admin') return;
+    const removed = feedingLogs.find(log => log.id === id);
+    if (removed && removed.type === 'Bottle Feed' && Number(removed.amount) > 0) {
+      onRemoveFluid?.(Number(removed.amount));
+    }
     setFeedingLogs(feedingLogs.filter(log => log.id !== id));
   };
 
@@ -300,16 +361,16 @@ export const FeedingTracker = ({
       let changed = false;
       const updated = (allergenMatrix || []).map(allergen => {
         // Simple search: does any meal title or allergy notes match or mention the allergen?
-        const mentions = reactMeals.some(m => {
+        const matchedMeal = reactMeals.find(m => {
           const text = `${m.title} ${m.allergyNotes} ${m.notes}`.toLowerCase();
           return text.includes(allergen.name.toLowerCase()) || 
                  (allergen.name === 'Dairy' && (text.includes('milk') || text.includes('cheese') || text.includes('yogurt'))) ||
                  (allergen.name === 'Peanuts' && text.includes('peanut')) ||
                  (allergen.name === 'Egg' && text.includes('egg'));
         });
-        if (mentions && allergen.status !== 'Suspected Reaction') {
+        if (matchedMeal && allergen.status !== 'Suspected Reaction') {
           changed = true;
-          return { ...allergen, status: 'Suspected Reaction', notes: `System correlated with allergic reaction log: ${reactMeals[0].title}.` };
+          return { ...allergen, status: 'Suspected Reaction', notes: `System correlated with allergic reaction log: ${matchedMeal.title}.` };
         }
         return allergen;
       });
@@ -524,7 +585,7 @@ export const FeedingTracker = ({
                       type="button"
                       onClick={() => {
                         if (isLeftActive) {
-                          setIsLeftActive(false);
+                          handlePauseTimers();
                         } else {
                           handleStartLeft();
                         }
@@ -544,7 +605,7 @@ export const FeedingTracker = ({
                       type="button"
                       onClick={() => {
                         if (isRightActive) {
-                          setIsRightActive(false);
+                          handlePauseTimers();
                         } else {
                           handleStartRight();
                         }
@@ -569,12 +630,7 @@ export const FeedingTracker = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setLeftTimer(0);
-                        setRightTimer(0);
-                        setIsLeftActive(false);
-                        setIsRightActive(false);
-                      }}
+                      onClick={() => updateNursingState({ leftAccum: 0, rightAccum: 0, activeSide: null, startedAtMs: null })}
                       className="bg-gray-100 hover:bg-gray-200 text-gray-500 px-4 py-3 rounded-2xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none"
                     >
                       Reset
@@ -611,16 +667,32 @@ export const FeedingTracker = ({
                       ))}
                     </div>
 
-                    {/* Bottle Amount Input */}
-                    <div className="relative">
-                      <input
-                        type="number"
-                        placeholder="e.g. 120"
-                        value={bottleInput}
-                        onChange={e => setBottleInput(e.target.value)}
-                        className="w-full bg-white border border-solid border-gray-200 rounded-2xl px-4 py-3 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary pr-12 text-left"
-                      />
-                      <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-gray-400 uppercase">ml</span>
+                    {/* Bottle Amount Input with ml/oz Toggle */}
+                    <div className="flex gap-2 items-center">
+                      <div className="relative flex-1">
+                        <input
+                          type="number"
+                          step={fluidUnit === 'oz' ? '0.5' : '1'}
+                          min="0"
+                          placeholder={fluidUnit === 'oz' ? 'e.g. 4' : 'e.g. 120'}
+                          value={bottleInput}
+                          onChange={e => setBottleInput(e.target.value)}
+                          className="w-full bg-white border border-solid border-gray-200 rounded-2xl px-4 py-3 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary pr-12 text-left"
+                        />
+                        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-gray-400 uppercase">{fluidUnit}</span>
+                      </div>
+                      <div className="flex bg-white p-1 rounded-xl border border-solid border-gray-200 shrink-0" role="group" aria-label="Fluid unit">
+                        {(['ml', 'oz'] as const).map(unit => (
+                          <button
+                            type="button"
+                            key={unit}
+                            onClick={() => handleToggleFluidUnit(unit)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase border-none cursor-pointer transition-all ${fluidUnit === unit ? 'bg-primary text-white' : 'bg-transparent text-gray-400 hover:text-gray-600'}`}
+                          >
+                            {unit}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -628,7 +700,7 @@ export const FeedingTracker = ({
                 <button
                   type="button"
                   onClick={handleSaveBottleLog}
-                  disabled={!bottleInput || Number.parseInt(bottleInput, 10) <= 0}
+                  disabled={!bottleInput || Number.parseFloat(bottleInput) <= 0}
                   className="w-full bg-primary hover:bg-primary/90 disabled:bg-gray-100 disabled:text-gray-400 text-white py-3.5 rounded-2xl font-black text-[10px] uppercase tracking-widest cursor-pointer border-none shadow-md shadow-primary/10 transition-all"
                 >
                   Log Feed (+ Fluid intake)
@@ -687,7 +759,7 @@ export const FeedingTracker = ({
     </div>
                   <div className="flex flex-col items-center">
                     <span className="text-3xl font-serif font-black text-gray-800">{Math.round((fluidMl / fluidTarget) * 100)}%</span>
-                    <span className="text-[10px] font-black text-muted uppercase tracking-widest">{fluidMl} ml / {fluidTarget} ml</span>
+                    <span className="text-[10px] font-black text-muted uppercase tracking-widest">{mlToDisplay(fluidMl, fluidUnit)} / {mlToDisplay(fluidTarget, fluidUnit)}</span>
                     
     </div>
                   
@@ -695,11 +767,11 @@ export const FeedingTracker = ({
                 
                 <button 
                   type="button"
-                  onClick={() => onAddFluid?.(50)}
+                  onClick={() => onAddFluid?.(fluidUnit === 'oz' ? 60 : 50)}
                   className="w-full bg-primary text-white py-5 rounded-[32px] font-black uppercase tracking-widest shadow-xl shadow-primary/20 flex items-center justify-center gap-3 active:scale-95 transition-all cursor-pointer"
                 >
                   <PlusCircle className="w-5 h-5" />
-                  Add 50ml Water
+                  Add {fluidUnit === 'oz' ? '2 oz' : '50ml'} Water
                 </button>
                 
     </div>
@@ -847,9 +919,9 @@ export const FeedingTracker = ({
                     kind: 'milk',
                     type: f.type,
                     title: f.type === 'Bottle Feed' 
-                      ? `${f.bottleType || 'Bottle'} Feed • ${f.amount} ml` 
+                      ? `${f.bottleType || 'Bottle'} Feed • ${mlToDisplay(Number(f.amount) || 0, fluidUnit)}` 
                       : `Breastfeed • L: ${Math.round((f.leftDuration || 0) / 60)}m, R: ${Math.round((f.rightDuration || 0) / 60)}m`,
-                    subtext: f.type === 'Bottle Feed' ? `${f.amount} ml intake` : `Total ${(Math.round(((f.leftDuration || 0) + (f.rightDuration || 0)) / 60))} mins`,
+                    subtext: f.type === 'Bottle Feed' ? `${mlToDisplay(Number(f.amount) || 0, fluidUnit)} intake` : `Total ${(Math.round(((f.leftDuration || 0) + (f.rightDuration || 0)) / 60))} mins`,
                     timestamp: f.timestamp || 'Recorded',
                     date: f.date || 'Today',
                     icon: f.type === 'Bottle Feed' ? '🍼' : '🤱',
@@ -907,15 +979,25 @@ export const FeedingTracker = ({
                           </div>
                         </div>
 
-                        {item.isDeletable && userRole === 'admin' && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteFeedingLog(item.id)}
-                            className="w-7 h-7 rounded-full bg-gray-50 hover:bg-sky-50 text-gray-400 hover:text-gray-700 flex items-center justify-center border-none cursor-pointer transition-colors"
-                            title="Delete log"
-                          >
-                            ✕
-                          </button>
+                        {item.isDeletable && (
+                          userRole === 'admin' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteFeedingLog(item.id)}
+                              className="w-7 h-7 rounded-full bg-gray-50 hover:bg-sky-50 text-gray-400 hover:text-gray-700 flex items-center justify-center border-none cursor-pointer transition-colors"
+                              title="Delete log"
+                              aria-label="Delete feeding log"
+                            >
+                              ✕
+                            </button>
+                          ) : (
+                            <span
+                              className="text-[9px] font-bold text-gray-400 bg-gray-50 px-2 py-0.5 rounded-full border border-gray-200 flex items-center gap-1"
+                              title="Only the parent (admin) can delete logged entries"
+                            >
+                              <Lock className="w-2.5 h-2.5" /> Parent only
+                            </span>
+                          )
                         )}
                         {item.kind === 'solid' && (
                           <span className="text-[9px] font-black uppercase tracking-wider text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200">

@@ -280,6 +280,33 @@ export async function optionalAuth(req: AuthenticatedRequest, _res: Response, ne
   next();
 }
 
+async function resolveBearerAuthSession(
+  token: string,
+  req: AuthenticatedRequest
+): Promise<{ status: number; error: string } | null> {
+  if (token.startsWith("adm.")) {
+    const adminPayload = verifyAdminSessionToken(token);
+    if (!adminPayload) {
+      return { status: 401, error: "Super Admin session expired. Please sign in again." };
+    }
+    req.authUid = adminPayload.sub;
+    req.authEmail = adminPayload.email;
+    req.authEmailVerified = true;
+    req.isSuperAdmin = true;
+    return null;
+  }
+
+  const verified = await verifyFirebaseIdToken(token);
+  if (!verified) {
+    return { status: 401, error: "Invalid or expired session token. Please sign in again." };
+  }
+  req.authUid = verified.uid;
+  req.authEmail = verified.email;
+  req.authEmailVerified = verified.emailVerified;
+  req.isSuperAdmin = isVerifiedFirebaseSuperAdmin(verified.email, verified.emailVerified);
+  return null;
+}
+
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const token = extractBearerToken(req);
   if (!token) {
@@ -287,29 +314,11 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     return;
   }
   try {
-    if (token.startsWith("adm.")) {
-      const adminPayload = verifyAdminSessionToken(token);
-      if (!adminPayload) {
-        res.status(401).json({ error: "Super Admin session expired. Please sign in again." });
-        return;
-      }
-      req.authUid = adminPayload.sub;
-      req.authEmail = adminPayload.email;
-      req.authEmailVerified = true;
-      req.isSuperAdmin = true;
-      next();
+    const failure = await resolveBearerAuthSession(token, req);
+    if (failure) {
+      res.status(failure.status).json({ error: failure.error });
       return;
     }
-
-    const verified = await verifyFirebaseIdToken(token);
-    if (!verified) {
-      res.status(401).json({ error: "Invalid or expired session token. Please sign in again." });
-      return;
-    }
-    req.authUid = verified.uid;
-    req.authEmail = verified.email;
-    req.authEmailVerified = verified.emailVerified;
-    req.isSuperAdmin = isVerifiedFirebaseSuperAdmin(verified.email, verified.emailVerified);
     next();
   } catch {
     res.status(401).json({ error: "Unable to verify authentication session." });
@@ -324,35 +333,17 @@ export async function requireSuperAdmin(req: AuthenticatedRequest, res: Response
   }
 
   try {
-    if (token.startsWith("adm.")) {
-      const adminPayload = verifyAdminSessionToken(token);
-      if (!adminPayload) {
-        res.status(401).json({ error: "Super Admin session expired. Please sign in again." });
-        return;
-      }
-      req.authUid = adminPayload.sub;
-      req.authEmail = adminPayload.email;
-      req.authEmailVerified = true;
-      req.isSuperAdmin = true;
-      next();
+    const failure = await resolveBearerAuthSession(token, req);
+    if (failure) {
+      res.status(failure.status).json({ error: failure.error });
       return;
     }
-
-    const verified = await verifyFirebaseIdToken(token);
-    if (!verified) {
-      res.status(401).json({ error: "Invalid or expired session token. Please sign in again." });
-      return;
-    }
-    if (!isVerifiedFirebaseSuperAdmin(verified.email, verified.emailVerified)) {
+    if (!req.isSuperAdmin) {
       res.status(403).json({
         error: "Forbidden: Super Admin access required.",
       });
       return;
     }
-    req.authUid = verified.uid;
-    req.authEmail = verified.email;
-    req.authEmailVerified = true;
-    req.isSuperAdmin = true;
     next();
   } catch {
     res.status(401).json({ error: "Unable to verify Super Admin user session." });

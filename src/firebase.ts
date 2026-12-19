@@ -1,50 +1,26 @@
 import { initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from 'firebase/analytics';
-import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut,
-  onAuthStateChanged,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  sendPasswordResetEmail,
-  sendEmailVerification,
-  updateProfile,
-  updatePassword,
-  type User as FirebaseUser,
-} from 'firebase/auth';
+import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
-  doc,
-  getDoc,
-  getDocFromServer,
-  setDoc,
-  updateDoc,
-  onSnapshot,
-  deleteDoc,
-  collection,
-  collectionGroup,
-  addDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  getDocs,
 } from 'firebase/firestore';
 import { firebaseConfig, FIRESTORE_DATABASE_ID } from './firebaseConfig';
 
 export const app = initializeApp(firebaseConfig);
 
-let analytics: Analytics | null = null;
+let analyticsInstance: Analytics | null = null;
+export const analytics: Analytics | null = null;
+export function getAnalyticsInstance(): Analytics | null {
+  return analyticsInstance;
+}
 if (typeof window !== 'undefined') {
   void isAnalyticsSupported()
     .then((supported) => {
       if (supported) {
-        analytics = getAnalytics(app);
+        analyticsInstance = getAnalytics(app);
       }
     })
     .catch(() => {});
@@ -82,7 +58,6 @@ export const db = dbInstance;
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 export const firebaseProjectId = String(firebaseConfig.projectId || '');
-export { analytics };
 
 export {
   signInWithPopup,
@@ -94,6 +69,9 @@ export {
   sendEmailVerification,
   updateProfile,
   updatePassword,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+export {
   doc,
   getDoc,
   getDocFromServer,
@@ -109,8 +87,7 @@ export {
   orderBy,
   limit,
   getDocs,
-};
-export type { FirebaseUser };
+} from 'firebase/firestore';
 
 export enum OperationType {
   CREATE = 'create',

@@ -397,7 +397,7 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
   const [isLoadingOverview, setIsLoadingOverview] = useState(false);
   const [modSubTab, setModSubTab] = useState<ModerationSubTab>('posts');
   const [modSearch, setModSearch] = useState('');
-  const [expressData, setExpressData] = useState<{
+  interface AdminModerationDataset {
     posts: AdminPostRow[];
     rooms: AdminRoomRow[];
     messages: AdminMessageRow[];
@@ -408,9 +408,9 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     orders: AdminOrderRow[];
     bans: AdminBanRow[];
     babyNames: AdminBabyNameRow[];
-    specialists: AdminSpecialistRow[];
     contactMessages: AdminContactMessageRow[];
-  }>({
+  }
+  const createEmptyDataset = (): AdminModerationDataset => ({
     posts: [],
     rooms: [],
     messages: [],
@@ -421,34 +421,13 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     orders: [],
     bans: [],
     babyNames: [],
+    contactMessages: [],
+  });
+  const [expressData, setExpressData] = useState<AdminModerationDataset & { specialists: AdminSpecialistRow[] }>({
+    ...createEmptyDataset(),
     specialists: [],
-    contactMessages: [],
   });
-  const [firestoreData, setFirestoreData] = useState<{
-    posts: AdminPostRow[];
-    rooms: AdminRoomRow[];
-    messages: AdminMessageRow[];
-    members: AdminMemberRow[];
-    providers: AdminListingRow[];
-    requests: AdminListingRow[];
-    gifts: AdminGiftRow[];
-    orders: AdminOrderRow[];
-    bans: AdminBanRow[];
-    babyNames: AdminBabyNameRow[];
-    contactMessages: AdminContactMessageRow[];
-  }>({
-    posts: [],
-    rooms: [],
-    messages: [],
-    members: [],
-    providers: [],
-    requests: [],
-    gifts: [],
-    orders: [],
-    bans: [],
-    babyNames: [],
-    contactMessages: [],
-  });
+  const [firestoreData, setFirestoreData] = useState<AdminModerationDataset>(createEmptyDataset());
 
   // Track explicitly deleted IDs during current session so Express polling never brings removed items back
   const [deletedItemIds, setDeletedItemIds] = useState<Record<string, boolean>>({});
@@ -1084,6 +1063,33 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     }
   };
 
+  const exchangeAndActivateSuperAdmin = async (idToken: string) => {
+    const adminStatus = await fetchSuperAdminStatus(idToken);
+    setFirebaseAccountMatchesAdmin(adminStatus.isSuperAdmin);
+    if (!adminStatus.isSuperAdmin) return adminStatus;
+    if (adminStatus.isVerifiedFirebaseSuperAdmin && onSetSuperAdminToken) {
+      try {
+        const sessionRes = await fetch('/api/admin/firebase-session', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+            'X-Admin-Device-Id': getAdminDeviceId(),
+          },
+        });
+        const sessionData = await sessionRes.json().catch(() => ({}));
+        if (sessionRes.ok && typeof sessionData?.token === 'string') {
+          onSetSuperAdminToken(sessionData.token);
+        }
+      } catch {
+        // Keep existing session token if offline
+      }
+    }
+    setLocalVerifiedFirebase(adminStatus.isVerifiedFirebaseSuperAdmin);
+    setNeedsFirstRunSetup(Boolean(adminStatus.needsFirstRunSetup));
+    setIsManuallyLocked(false);
+    return adminStatus;
+  };
+
   const handleConnectFirebaseWithGoogle = async () => {
     setIsConnectingFirebase(true);
     setAuthError('');
@@ -1091,29 +1097,8 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const idToken = await cred.user.getIdToken(true);
-      const adminStatus = await fetchSuperAdminStatus(idToken);
-      setFirebaseAccountMatchesAdmin(adminStatus.isSuperAdmin);
+      const adminStatus = await exchangeAndActivateSuperAdmin(idToken);
       if (adminStatus.isSuperAdmin) {
-        if (adminStatus.isVerifiedFirebaseSuperAdmin && onSetSuperAdminToken) {
-          try {
-            const sessionRes = await fetch('/api/admin/firebase-session', {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${idToken}`,
-                'X-Admin-Device-Id': getAdminDeviceId(),
-              },
-            });
-            const sessionData = await sessionRes.json().catch(() => ({}));
-            if (sessionRes.ok && typeof sessionData?.token === 'string') {
-              onSetSuperAdminToken(sessionData.token);
-            }
-          } catch {
-            // Keep existing session token if offline
-          }
-        }
-        setLocalVerifiedFirebase(adminStatus.isVerifiedFirebaseSuperAdmin);
-        setNeedsFirstRunSetup(Boolean(adminStatus.needsFirstRunSetup));
-        setIsManuallyLocked(false);
         setShowFirebaseEmailConnect(false);
         if (onRefreshAdminStatus) {
           await onRefreshAdminStatus();
@@ -1160,29 +1145,8 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
       const cred = await signInWithEmailAndPassword(auth, targetEmail, firebaseConnectPassword);
       await cred.user.reload().catch(() => {});
       const idToken = await cred.user.getIdToken(true);
-      const adminStatus = await fetchSuperAdminStatus(idToken);
-      setFirebaseAccountMatchesAdmin(adminStatus.isSuperAdmin);
+      const adminStatus = await exchangeAndActivateSuperAdmin(idToken);
       if (adminStatus.isSuperAdmin) {
-        if (adminStatus.isVerifiedFirebaseSuperAdmin && onSetSuperAdminToken) {
-          try {
-            const sessionRes = await fetch('/api/admin/firebase-session', {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${idToken}`,
-                'X-Admin-Device-Id': getAdminDeviceId(),
-              },
-            });
-            const sessionData = await sessionRes.json().catch(() => ({}));
-            if (sessionRes.ok && typeof sessionData?.token === 'string') {
-              onSetSuperAdminToken(sessionData.token);
-            }
-          } catch {
-            // Keep existing session token if offline
-          }
-        }
-        setLocalVerifiedFirebase(adminStatus.isVerifiedFirebaseSuperAdmin);
-        setNeedsFirstRunSetup(Boolean(adminStatus.needsFirstRunSetup));
-        setIsManuallyLocked(false);
         setFirebaseConnectPassword('');
         if (adminStatus.isVerifiedFirebaseSuperAdmin) {
           setUnauthorizedDomainHost('');
@@ -2102,7 +2066,6 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
                 <input
                   type="password"
                   required
-                  autoFocus
                   minLength={needsFirstRunSetup ? 8 : 4}
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
@@ -2841,10 +2804,10 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
                   {/* Resolution Form */}
                   <form onSubmit={handleResolveDispute} className="space-y-3 pt-2 border-t border-slate-100">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      <label htmlFor="superadminstudio-field-1" className="block text-xs font-bold text-slate-700 mb-1.5">
                         Decision
                       </label>
-                      <select
+                      <select id="superadminstudio-field-1"
                         value={resolutionAction}
                         onChange={(e) => setResolutionAction(e.target.value)}
                         className="w-full border border-slate-200 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-primary"
@@ -2858,10 +2821,10 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      <label htmlFor="superadminstudio-field-2" className="block text-xs font-bold text-slate-700 mb-1.5">
                         Audit Notes &amp; Outcome Reason
                       </label>
-                      <textarea
+                      <textarea id="superadminstudio-field-2"
                         rows={2}
                         value={resolutionNotes}
                         onChange={(e) => setResolutionNotes(e.target.value)}
@@ -4067,10 +4030,10 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
 
               <form onSubmit={handleChangePasswordSubmit} className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label htmlFor="superadminstudio-field-3" className="block text-xs font-bold text-slate-700 mb-1">
                     New Password (min. 6 characters)
                   </label>
-                  <input
+                  <input id="superadminstudio-field-3"
                     type="password"
                     required
                     minLength={6}
@@ -4082,10 +4045,10 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label htmlFor="superadminstudio-field-4" className="block text-xs font-bold text-slate-700 mb-1">
                     Confirm New Password
                   </label>
-                  <input
+                  <input id="superadminstudio-field-4"
                     type="password"
                     required
                     minLength={6}

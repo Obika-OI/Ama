@@ -103,168 +103,27 @@ function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] 
 
 const safeLogFirestoreError = handleFirestoreError;
 
-export interface CommunityReplyItem {
-  id: string;
-  postId: string;
-  authorId: string;
-  authorName: string;
-  authorRole: string;
-  authorLocation?: string;
-  content: string;
-  isExpertResponse?: boolean;
-  upvotes: string[];
-  sources?: { title: string; uri: string }[];
-  createdAt: string;
-}
+import type {
+  CommunityReply as BaseCommunityReply,
+  CommunityPost as BaseCommunityPost,
+  CommunityMember as BaseCommunityMember,
+  CommunityChatMessage as BaseCommunityChatMessage,
+  CommunityRoom as BaseCommunityRoom,
+  IndependentSpecialist,
+  MarketplaceProvider as BaseMarketplaceProvider,
+  FamilyCareRequest as BaseFamilyCareRequest,
+  MarketplaceGift as BaseMarketplaceGift,
+} from '../types/community';
 
-export interface CommunityPostItem {
-  id: string;
-  authorId: string;
-  authorName: string;
-  authorRole: string;
-  authorLocation: string;
-  babyAgeContext?: string;
-  postIntent?: 'question' | 'vent_reassurance' | 'real_talk';
-  category: string;
-  title: string;
-  content: string;
-  tags: string[];
-  upvotes: string[];
-  replies: CommunityReplyItem[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CommunityMemberItem {
-  id: string;
-  userId?: string;
-  name: string;
-  role: string;
-  specialty: string;
-  location: string;
-  bio: string;
-  topics: string[];
-  phoneNumber?: string;
-  email?: string;
-  deviceId?: string;
-  clientIp?: string;
-  isKycVerified?: boolean;
-  completedInPersonDealsCount?: number;
-  providerLevel?: number; // 1 = Local In-Person Only, 2 = Remote Shipping Cleared
-  disputeStrikes?: number;
-  hasProviderProtectionBadge?: boolean;
-  isAccountFrozen?: boolean;
-  frozenAt?: string;
-  freezeReason?: string;
-  kycData?: {
-    idType: string;
-    idNumberLast4: string;
-    verifiedAt: string;
-    legalName: string;
-  };
-  sellerPaymentMethods?: SellerPaymentMethod[];
-  joinedAt: string;
-  lastActiveAt: string;
-}
-
-export interface CommunityChatMessageItem {
-  id: string;
-  roomId: string;
-  senderId: string;
-  senderName: string;
-  senderRole: string;
-  senderLocation?: string;
-  text: string;
-  createdAt: string;
-}
-
-export interface CommunityRoomItem {
-  id: string;
-  name: string;
-  topic: string;
-  description: string;
-  creatorId: string;
-  creatorName: string;
-  creatorRole: string;
-  inviteCode?: string;
-  memberIds: string[];
-  isPublic: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface IndependentSpecialist {
-  id: string;
-  name: string;
-  title: string;
-  field: string;
-  credentials: string;
-  location: string;
-  feeInfo: string;
-  bio: string;
-  contactInfo: string;
-  registeredAt: string;
-}
-
-export interface MarketplaceProvider {
-  id: string;
-  ownerId?: string;
-  name: string;
-  title: string;
-  category: string;
-  listingKind?: 'service' | 'goods';
-  offerMode?: 'paid' | 'gift';
-  condition?: string;
-  itemStatus?: 'Available' | 'Claimed';
-  claimedById?: string;
-  claimedByName?: string;
-  claimedAt?: string;
-  experienceYears: number;
-  rateInfo: string;
-  location: string;
-  bio: string;
-  availability: string;
-  services?: string[];
-  registeredAt: string;
-}
-
-export interface FamilyCareRequest {
-  id: string;
-  ownerId?: string;
-  familyName: string;
-  category: string;
-  needKind?: 'service' | 'goods';
-  acceptsGift?: boolean;
-  fulfillmentStatus?: 'Open' | 'Gifted' | 'Fulfilled';
-  giftedById?: string;
-  giftedByName?: string;
-  giftNote?: string;
-  giftedAt?: string;
-  title: string;
-  description: string;
-  schedule: string;
-  location: string;
-  budget: string;
-  contactInfo?: string;
-  createdAt: string;
-}
-
-export interface MarketplaceGiftItem {
-  id: string;
-  giftSourceType: 'need_fulfillment' | 'gift_provision';
-  targetListingId: string;
-  itemKind: 'service' | 'goods';
-  category: string;
-  title: string;
-  description: string;
-  giverId: string;
-  giverName: string;
-  recipientId: string;
-  recipientName: string;
-  status: 'Offered' | 'Claimed' | 'Received';
-  isPublic: boolean;
-  createdAt: string;
-}
+export type CommunityReplyItem = BaseCommunityReply;
+export type CommunityPostItem = BaseCommunityPost;
+export type CommunityMemberItem = BaseCommunityMember;
+export type CommunityChatMessageItem = BaseCommunityChatMessage;
+export type CommunityRoomItem = BaseCommunityRoom;
+export type { IndependentSpecialist };
+export type MarketplaceProvider = Omit<BaseMarketplaceProvider, 'services'> & { services?: string[] };
+export type FamilyCareRequest = Omit<BaseFamilyCareRequest, 'contactInfo'> & { contactInfo?: string };
+export type MarketplaceGiftItem = BaseMarketplaceGift;
 
 interface CommunitySupportScreenProps {
   onBack: () => void;
@@ -777,12 +636,12 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   };
 
   useEffect(() => {
-    fetchCommunityState();
+    void fetchCommunityState();
   }, []);
 
   // Initialize hardware device ID and client IP
   useEffect(() => {
-    (async () => {
+    void (async () => {
       try {
         const dId = await getOrGenerateDeviceId();
         setDeviceId(dId);
@@ -1488,7 +1347,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       setIsProfileModalOpen(false);
 
       if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
-        (async () => {
+        void (async () => {
           try {
             const memberRef = doc(db, 'community_members', uid);
             const snap = await withTimeout(getDoc(memberRef), 4000, 'getMemberSave');
@@ -2525,7 +2384,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
   const handleCopyText = (text: string, key: string) => {
     try {
-      navigator.clipboard.writeText(text);
+      void navigator.clipboard.writeText(text).catch(() => {});
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 2000);
     } catch (err) {
@@ -2606,7 +2465,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
     const uid = auth.currentUser?.uid || effectiveUserId;
     if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
-      (async () => {
+      void (async () => {
         try {
           const now = new Date().toISOString();
           const memberRef = doc(db, 'community_members', uid);
@@ -2666,7 +2525,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
     const uid = auth.currentUser?.uid || effectiveUserId;
     if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
-      (async () => {
+      void (async () => {
         try {
           const now = new Date().toISOString();
           const memberRef = doc(db, 'community_members', uid);
@@ -3819,8 +3678,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           <form onSubmit={handleSaveMemberProfile} className="bg-white text-gray-900 p-6 rounded-3xl space-y-4 shadow-sm">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Your Display Name *</label>
-                <input
+                <label htmlFor="communitysupportscreen-field-1" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Your Display Name *</label>
+                <input id="communitysupportscreen-field-1"
                   type="text"
                   required
                   value={myDisplayName}
@@ -3830,8 +3689,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 />
               </div>
               <div>
-                <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Your Role *</label>
-                <select
+                <label htmlFor="communitysupportscreen-field-2" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Your Role *</label>
+                <select id="communitysupportscreen-field-2"
                   value={myRole}
                   onChange={e => setMyRole(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-gray-800 outline-none focus:border-primary"
@@ -3845,8 +3704,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Location / City</label>
-                <input
+                <label htmlFor="communitysupportscreen-field-3" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Location / City</label>
+                <input id="communitysupportscreen-field-3"
                   type="text"
                   value={userLocation}
                   disabled
@@ -3854,8 +3713,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 />
               </div>
               <div>
-                <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Specialty / Family Context</label>
-                <input
+                <label htmlFor="communitysupportscreen-field-4" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Specialty / Family Context</label>
+                <input id="communitysupportscreen-field-4"
                   type="text"
                   value={mySpecialty}
                   onChange={e => setMySpecialty(e.target.value)}
@@ -3866,8 +3725,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
             </div>
 
             <div>
-              <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Short Bio & Introduction</label>
-              <textarea
+              <label htmlFor="communitysupportscreen-field-5" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Short Bio & Introduction</label>
+              <textarea id="communitysupportscreen-field-5"
                 rows={3}
                 value={myBio}
                 onChange={e => setMyBio(e.target.value)}
@@ -6160,8 +6019,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleRegisterSpecialist} className="space-y-4 text-xs">
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Full Name & Title *</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-6" className="font-bold text-gray-700 block mb-1">Full Name & Title *</label>
+                  <input id="communitysupportscreen-field-6"
                     type="text"
                     required
                     value={specName}
@@ -6172,8 +6031,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Professional Designation / Role *</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-7" className="font-bold text-gray-700 block mb-1">Professional Designation / Role *</label>
+                  <input id="communitysupportscreen-field-7"
                     type="text"
                     required
                     value={specTitle}
@@ -6184,8 +6043,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Specialty Field *</label>
-                  <select
+                  <label htmlFor="communitysupportscreen-field-8" className="font-bold text-gray-700 block mb-1">Specialty Field *</label>
+                  <select id="communitysupportscreen-field-8"
                     value={specField}
                     onChange={e => setSpecField(e.target.value)}
                     className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-semibold"
@@ -6197,8 +6056,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Professional License / Credentials</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-9" className="font-bold text-gray-700 block mb-1">Professional License / Credentials</label>
+                  <input id="communitysupportscreen-field-9"
                     type="text"
                     value={specCredentials}
                     onChange={e => setSpecCredentials(e.target.value)}
@@ -6208,8 +6067,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Consultation Fee & Availability</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-10" className="font-bold text-gray-700 block mb-1">Consultation Fee & Availability</label>
+                  <input id="communitysupportscreen-field-10"
                     type="text"
                     value={specFeeInfo}
                     onChange={e => setSpecFeeInfo(e.target.value)}
@@ -6219,8 +6078,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Bio & Practice Background</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-11" className="font-bold text-gray-700 block mb-1">Bio & Practice Background</label>
+                  <textarea id="communitysupportscreen-field-11"
                     rows={3}
                     value={specBio}
                     onChange={e => setSpecBio(e.target.value)}
@@ -6321,8 +6180,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Your Name / Shop Name *</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-12" className="font-bold text-gray-700 block mb-1">Your Name / Shop Name *</label>
+                  <input id="communitysupportscreen-field-12"
                     type="text"
                     required
                     value={provName}
@@ -6333,10 +6192,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-13" className="font-bold text-gray-700 block mb-1">
                     {provListingKind === 'goods' ? 'Item Name / Title *' : 'Service Title *'}
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-13"
                     type="text"
                     required
                     value={provTitle}
@@ -6347,8 +6206,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Category *</label>
-                  <select
+                  <label htmlFor="communitysupportscreen-field-14" className="font-bold text-gray-700 block mb-1">Category *</label>
+                  <select id="communitysupportscreen-field-14"
                     value={provCategory}
                     onChange={e => setProvCategory(e.target.value)}
                     className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-semibold"
@@ -6362,8 +6221,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   {provListingKind === 'goods' ? (
                     <div>
-                      <label className="font-bold text-gray-700 block mb-1">Item Condition</label>
-                      <select
+                      <label htmlFor="communitysupportscreen-field-15" className="font-bold text-gray-700 block mb-1">Item Condition</label>
+                      <select id="communitysupportscreen-field-15"
                         value={provCondition}
                         onChange={e => setProvCondition(e.target.value)}
                         className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-semibold"
@@ -6375,8 +6234,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     </div>
                   ) : (
                     <div>
-                      <label className="font-bold text-gray-700 block mb-1">Years of Experience</label>
-                      <input
+                      <label htmlFor="communitysupportscreen-field-16" className="font-bold text-gray-700 block mb-1">Years of Experience</label>
+                      <input id="communitysupportscreen-field-16"
                         type="number"
                         value={provExpYears}
                         onChange={e => setProvExpYears(e.target.value)}
@@ -6386,9 +6245,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   )}
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="font-bold text-gray-700 text-xs">
+                      <p className="font-bold text-gray-700 text-xs">
                         {provOfferMode === 'gift' ? 'Offer Type' : 'Asking Price / Rate'}
-                      </label>
+                      </p>
                       <label className="inline-flex items-center gap-1 cursor-pointer text-[10px] font-black text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 hover:bg-emerald-100 transition-colors">
                         <input
                           type="checkbox"
@@ -6420,8 +6279,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">City / Location</label>
-                    <input
+                    <label htmlFor="communitysupportscreen-field-17" className="font-bold text-gray-700 block mb-1">City / Location</label>
+                    <input id="communitysupportscreen-field-17"
                       type="text"
                       value={provLocation}
                       onChange={e => setProvLocation(e.target.value)}
@@ -6429,8 +6288,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Pickup / Schedule Availability</label>
-                    <input
+                    <label htmlFor="communitysupportscreen-field-18" className="font-bold text-gray-700 block mb-1">Pickup / Schedule Availability</label>
+                    <input id="communitysupportscreen-field-18"
                       type="text"
                       value={provAvailability}
                       onChange={e => setProvAvailability(e.target.value)}
@@ -6440,8 +6299,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Description *</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-19" className="font-bold text-gray-700 block mb-1">Description *</label>
+                  <textarea id="communitysupportscreen-field-19"
                     rows={3}
                     required
                     value={provBio}
@@ -6552,8 +6411,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Your / Family Name *</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-20" className="font-bold text-gray-700 block mb-1">Your / Family Name *</label>
+                  <input id="communitysupportscreen-field-20"
                     type="text"
                     required
                     value={reqFamilyName}
@@ -6563,8 +6422,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Category Needed *</label>
-                  <select
+                  <label htmlFor="communitysupportscreen-field-21" className="font-bold text-gray-700 block mb-1">Category Needed *</label>
+                  <select id="communitysupportscreen-field-21"
                     value={reqCategory}
                     onChange={e => setReqCategory(e.target.value)}
                     className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-semibold"
@@ -6576,8 +6435,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Need Title *</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-22" className="font-bold text-gray-700 block mb-1">Need Title *</label>
+                  <input id="communitysupportscreen-field-22"
                     type="text"
                     required
                     value={reqTitle}
@@ -6588,8 +6447,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Description &amp; Requirements *</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-23" className="font-bold text-gray-700 block mb-1">Description &amp; Requirements *</label>
+                  <textarea id="communitysupportscreen-field-23"
                     rows={3}
                     required
                     value={reqDescription}
@@ -6601,8 +6460,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Schedule / Timeline</label>
-                    <input
+                    <label htmlFor="communitysupportscreen-field-24" className="font-bold text-gray-700 block mb-1">Schedule / Timeline</label>
+                    <input id="communitysupportscreen-field-24"
                       type="text"
                       value={reqSchedule}
                       onChange={e => setReqSchedule(e.target.value)}
@@ -6610,8 +6469,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Budget / Offered Rate</label>
-                    <input
+                    <label htmlFor="communitysupportscreen-field-25" className="font-bold text-gray-700 block mb-1">Budget / Offered Rate</label>
+                    <input id="communitysupportscreen-field-25"
                       type="text"
                       value={reqBudget}
                       onChange={e => setReqBudget(e.target.value)}
@@ -6816,10 +6675,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleSaveMemberProfile} className="space-y-4 text-xs">
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-26" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                     Display Name *
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-26"
                     type="text"
                     required
                     value={myDisplayName}
@@ -6829,10 +6688,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-27" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                     Phone Number (Required for Marketplace Orders) *
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-27"
                     type="tel"
                     required
                     value={myPhoneNumber}
@@ -6846,10 +6705,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-28" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                     Role in Community *
                   </label>
-                  <select
+                  <select id="communitysupportscreen-field-28"
                     value={myRole}
                     onChange={e => setMyRole(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-4 py-2.5 text-xs font-bold text-gray-800"
@@ -6863,10 +6722,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-29" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                     Specialty / Parenting Focus
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-29"
                     type="text"
                     value={mySpecialty}
                     onChange={e => setMySpecialty(e.target.value)}
@@ -6876,10 +6735,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-30" className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1">
                     Short Bio &amp; How You Connect
                   </label>
-                  <textarea
+                  <textarea id="communitysupportscreen-field-30"
                     rows={3}
                     value={myBio}
                     onChange={e => setMyBio(e.target.value)}
@@ -7097,19 +6956,20 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     </div>
                   </div>
 
-                  <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-gray-50 border border-gray-200 cursor-pointer">
+                  <label htmlFor="lock-order-intl-checkbox" className="flex items-start gap-2.5 p-3 rounded-2xl bg-gray-50 border border-gray-200 cursor-pointer">
                     <input
+                      id="lock-order-intl-checkbox"
                       type="checkbox"
                       checked={lockOrderIsIntl}
                       onChange={e => setLockOrderIsIntl(e.target.checked)}
                       className="mt-0.5 rounded text-sky-600 focus:ring-0 w-4 h-4"
                     />
-                    <div>
-                      <div className="font-bold text-gray-900">International / Cross-Border Transfer</div>
-                      <div className="text-[10px] text-gray-500 font-medium mt-0.5">
+                    <span className="block">
+                      <span className="block font-bold text-gray-900">International / Cross-Border Transfer</span>
+                      <span className="block text-[10px] text-gray-500 font-medium mt-0.5">
                         Extends provider funds verification window to <strong>48 hours</strong> (vs 24 hours local) for international bank clearing.
-                      </div>
-                    </div>
+                      </span>
+                    </span>
                   </label>
 
                   {/* Provider Payment Method Choice */}
@@ -7274,8 +7134,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               <form onSubmit={handleSubmitPaymentProof} className="space-y-4 text-xs">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Payment Method Used *</label>
-                    <select
+                    <label htmlFor="communitysupportscreen-field-31" className="font-bold text-gray-700 block mb-1">Payment Method Used *</label>
+                    <select id="communitysupportscreen-field-31"
                       value={proofMethod}
                       onChange={e => setProofMethod(e.target.value)}
                       className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-bold text-gray-900"
@@ -7296,8 +7156,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Exact Amount Sent *</label>
-                    <input
+                    <label htmlFor="communitysupportscreen-field-32" className="font-bold text-gray-700 block mb-1">Exact Amount Sent *</label>
+                    <input id="communitysupportscreen-field-32"
                       type="number"
                       step="any"
                       required
@@ -7309,10 +7169,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-33" className="font-bold text-gray-700 block mb-1">
                     Official Transaction / Session ID *
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-33"
                     type="text"
                     required
                     value={proofTransactionId}
@@ -7326,10 +7186,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-34" className="font-bold text-gray-700 block mb-1">
                     Receipt / Transfer Statement Document Link (Optional)
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-34"
                     type="url"
                     value={proofReceiptDoc}
                     onChange={e => setProofReceiptDoc(e.target.value)}
@@ -7339,8 +7199,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Consumer Notes / Remarks</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-35" className="font-bold text-gray-700 block mb-1">Consumer Notes / Remarks</label>
+                  <textarea id="communitysupportscreen-field-35"
                     rows={2}
                     value={proofNotes}
                     onChange={e => setProofNotes(e.target.value)}
@@ -7450,10 +7310,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleDenyPaymentReceipt} className="space-y-4 text-xs">
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-36" className="font-bold text-gray-700 block mb-1">
                     Single-Day Bank / App Statement URL *
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-36"
                     type="url"
                     required
                     value={denialStatementDoc}
@@ -7467,8 +7327,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Denial Explanation *</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-37" className="font-bold text-gray-700 block mb-1">Denial Explanation *</label>
+                  <textarea id="communitysupportscreen-field-37"
                     rows={2}
                     required
                     value={denialReasonText}
@@ -7569,8 +7429,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
               <form onSubmit={handleUploadShippingProof} className="space-y-4 text-xs">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Courier Company *</label>
-                    <select
+                    <label htmlFor="communitysupportscreen-field-38" className="font-bold text-gray-700 block mb-1">Courier Company *</label>
+                    <select id="communitysupportscreen-field-38"
                       value={shippingCourierName}
                       onChange={e => setShippingCourierName(e.target.value)}
                       className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-bold text-gray-900"
@@ -7587,8 +7447,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   </div>
 
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Estimated Delivery ETA *</label>
-                    <select
+                    <label htmlFor="communitysupportscreen-field-39" className="font-bold text-gray-700 block mb-1">Estimated Delivery ETA *</label>
+                    <select id="communitysupportscreen-field-39"
                       value={shippingEtaHours}
                       onChange={e => setShippingEtaHours(e.target.value)}
                       className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-bold text-gray-900"
@@ -7602,10 +7462,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-40" className="font-bold text-gray-700 block mb-1">
                     Waybill / Tracking Number *
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-40"
                     type="text"
                     required
                     value={shippingWaybillNumber}
@@ -7616,10 +7476,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-41" className="font-bold text-gray-700 block mb-1">
                     Photo of Packed Item URL (Recommended)
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-41"
                     type="url"
                     value={shippingPackagePhoto}
                     onChange={e => setShippingPackagePhoto(e.target.value)}
@@ -7629,10 +7489,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-42" className="font-bold text-gray-700 block mb-1">
                     Courier Waybill Receipt Document URL (Recommended)
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-42"
                     type="url"
                     value={shippingReceiptDoc}
                     onChange={e => setShippingReceiptDoc(e.target.value)}
@@ -7642,8 +7502,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Dispatch Notes for Consumer</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-43" className="font-bold text-gray-700 block mb-1">Dispatch Notes for Consumer</label>
+                  <textarea id="communitysupportscreen-field-43"
                     rows={2}
                     value={shippingNotes}
                     onChange={e => setShippingNotes(e.target.value)}
@@ -7742,8 +7602,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleReportNonDelivery} className="space-y-4 text-xs">
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Reason for Non-Delivery Report *</label>
-                  <select
+                  <label htmlFor="communitysupportscreen-field-44" className="font-bold text-gray-700 block mb-1">Reason for Non-Delivery Report *</label>
+                  <select id="communitysupportscreen-field-44"
                     value={nonDeliveryReason}
                     onChange={e => setNonDeliveryReason(e.target.value)}
                     className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-bold text-gray-900"
@@ -7757,10 +7617,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-45" className="font-bold text-gray-700 block mb-1">
                     Proof Document / Screenshot URL *
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-45"
                     type="url"
                     required
                     value={nonDeliveryEvidenceDoc}
@@ -7774,8 +7634,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Explanation Notes</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-46" className="font-bold text-gray-700 block mb-1">Explanation Notes</label>
+                  <textarea id="communitysupportscreen-field-46"
                     rows={2}
                     value={nonDeliveryNotes}
                     onChange={e => setNonDeliveryNotes(e.target.value)}
@@ -7862,8 +7722,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleProviderGraceResponse} className="space-y-4 text-xs">
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Proof Document Type *</label>
-                  <select
+                  <label htmlFor="communitysupportscreen-field-47" className="font-bold text-gray-700 block mb-1">Proof Document Type *</label>
+                  <select id="communitysupportscreen-field-47"
                     value={graceResponseType}
                     onChange={e => setGraceResponseType(e.target.value)}
                     className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-bold text-gray-900"
@@ -7875,10 +7735,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">
+                  <label htmlFor="communitysupportscreen-field-48" className="font-bold text-gray-700 block mb-1">
                     Official Delivery Proof Document / Image URL *
                   </label>
-                  <input
+                  <input id="communitysupportscreen-field-48"
                     type="url"
                     required
                     value={graceProofDoc}
@@ -7889,8 +7749,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Explanation Notes</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-49" className="font-bold text-gray-700 block mb-1">Explanation Notes</label>
+                  <textarea id="communitysupportscreen-field-49"
                     rows={2}
                     value={graceNotes}
                     onChange={e => setGraceNotes(e.target.value)}
@@ -7974,10 +7834,11 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleResolveDispute} className="space-y-4 text-xs">
                 <div className="space-y-2">
-                  <label className="font-bold text-gray-700 block">Select Arbitration Ruling *</label>
+                  <p className="font-bold text-gray-700 block">Select Arbitration Ruling *</p>
 
-                  <label className="flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer bg-emerald-50/70 border-emerald-300">
+                  <label htmlFor="arbitration-ruling-provider" className="flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer bg-emerald-50/70 border-emerald-300">
                     <input
+                      id="arbitration-ruling-provider"
                       type="radio"
                       name="arbitration_ruling"
                       value="consumer_false_claim"
@@ -7985,18 +7846,19 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       onChange={() => setResolutionType('consumer_false_claim')}
                       className="mt-1 text-emerald-600 focus:ring-0"
                     />
-                    <div>
-                      <div className="font-black text-emerald-950">
+                    <span className="block">
+                      <span className="block font-black text-emerald-950">
                         Rule in Provider&apos;s Favor (Consumer False Claim Strike)
-                      </div>
-                      <p className="text-[11px] text-emerald-900 mt-0.5 leading-snug">
+                      </span>
+                      <span className="block text-[11px] text-emerald-900 mt-0.5 leading-snug">
                         Delivery proof reviewed. Consumer is issued a dispute note (Strike 1 warning, or Strike 2 marketplace restriction). Any pause on Provider is lifted, and Provider receives the <strong>Community Trust Badge</strong>.
-                      </p>
-                    </div>
+                      </span>
+                    </span>
                   </label>
 
-                  <label className="flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer bg-red-50/70 border-red-300">
+                  <label htmlFor="arbitration-ruling-consumer" className="flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer bg-red-50/70 border-red-300">
                     <input
+                      id="arbitration-ruling-consumer"
                       type="radio"
                       name="arbitration_ruling"
                       value="provider_default"
@@ -8004,20 +7866,20 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       onChange={() => setResolutionType('provider_default')}
                       className="mt-1 text-red-600 focus:ring-0"
                     />
-                    <div>
-                      <div className="font-black text-red-950">
+                    <span className="block">
+                      <span className="block font-black text-red-950">
                         Rule in Consumer&apos;s Favor (Provider Default / Freeze Storefront)
-                      </div>
-                      <p className="text-[11px] text-red-900 mt-0.5 leading-snug">
+                      </span>
+                      <span className="block text-[11px] text-red-900 mt-0.5 leading-snug">
                         Provider defaulted on valid delivery proof past the grace period. Provider storefront is frozen and all listings are hidden from marketplace searches.
-                      </p>
-                    </div>
+                      </span>
+                    </span>
                   </label>
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Arbitration Notes / Ruling Reason</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-50" className="font-bold text-gray-700 block mb-1">Arbitration Notes / Ruling Reason</label>
+                  <textarea id="communitysupportscreen-field-50"
                     rows={2}
                     value={resolutionNotes}
                     onChange={e => setResolutionNotes(e.target.value)}
@@ -8170,8 +8032,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       <>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="font-bold text-gray-700 block mb-1">Bank / App Name *</label>
-                            <input
+                            <label htmlFor="communitysupportscreen-field-51" className="font-bold text-gray-700 block mb-1">Bank / App Name *</label>
+                            <input id="communitysupportscreen-field-51"
                               type="text"
                               required
                               value={pmBankName}
@@ -8181,8 +8043,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                             />
                           </div>
                           <div>
-                            <label className="font-bold text-gray-700 block mb-1">Account Number *</label>
-                            <input
+                            <label htmlFor="communitysupportscreen-field-52" className="font-bold text-gray-700 block mb-1">Account Number *</label>
+                            <input id="communitysupportscreen-field-52"
                               type="text"
                               required
                               value={pmAccountNumber}
@@ -8193,8 +8055,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                           </div>
                         </div>
                         <div>
-                          <label className="font-bold text-gray-700 block mb-1">Account Holder Legal Name *</label>
-                          <input
+                          <label htmlFor="communitysupportscreen-field-53" className="font-bold text-gray-700 block mb-1">Account Holder Legal Name *</label>
+                          <input id="communitysupportscreen-field-53"
                             type="text"
                             required
                             value={pmAccountName}
@@ -8208,8 +8070,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       <>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="font-bold text-gray-700 block mb-1">App / Platform *</label>
-                            <select
+                            <label htmlFor="communitysupportscreen-field-54" className="font-bold text-gray-700 block mb-1">App / Platform *</label>
+                            <select id="communitysupportscreen-field-54"
                               value={pmAppName}
                               onChange={e => setPmAppName(e.target.value)}
                               className="w-full p-2.5 rounded-xl bg-white border border-gray-200 font-bold text-gray-900"
@@ -8226,8 +8088,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                             </select>
                           </div>
                           <div>
-                            <label className="font-bold text-gray-700 block mb-1">Handle / Email / Phone *</label>
-                            <input
+                            <label htmlFor="communitysupportscreen-field-55" className="font-bold text-gray-700 block mb-1">Handle / Email / Phone *</label>
+                            <input id="communitysupportscreen-field-55"
                               type="text"
                               required
                               value={pmHandle}
@@ -8238,8 +8100,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                           </div>
                         </div>
                         <div>
-                          <label className="font-bold text-gray-700 block mb-1">Direct Pay Link (Optional)</label>
-                          <input
+                          <label htmlFor="communitysupportscreen-field-56" className="font-bold text-gray-700 block mb-1">Direct Pay Link (Optional)</label>
+                          <input id="communitysupportscreen-field-56"
                             type="url"
                             value={pmPayUrl}
                             onChange={e => setPmPayUrl(e.target.value)}
@@ -8250,8 +8112,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                         {pmAppName.toLowerCase().includes('payoneer') && (
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="font-bold text-gray-700 block mb-1">Legal Name *</label>
-                              <input
+                              <label htmlFor="communitysupportscreen-field-57" className="font-bold text-gray-700 block mb-1">Legal Name *</label>
+                              <input id="communitysupportscreen-field-57"
                                 type="text"
                                 required
                                 value={pmLegalName}
@@ -8261,8 +8123,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="font-bold text-gray-700 block mb-1">Country *</label>
-                              <input
+                              <label htmlFor="communitysupportscreen-field-58" className="font-bold text-gray-700 block mb-1">Country *</label>
+                              <input id="communitysupportscreen-field-58"
                                 type="text"
                                 required
                                 value={pmCountry}
@@ -8359,8 +8221,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleCompleteKyc} className="space-y-4 text-xs">
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Full Name *</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-59" className="font-bold text-gray-700 block mb-1">Full Name *</label>
+                  <input id="communitysupportscreen-field-59"
                     type="text"
                     required
                     value={kycLegalName}
@@ -8372,8 +8234,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Reference ID Type *</label>
-                    <select
+                    <label htmlFor="communitysupportscreen-field-60" className="font-bold text-gray-700 block mb-1">Reference ID Type *</label>
+                    <select id="communitysupportscreen-field-60"
                       value={kycIdType}
                       onChange={e => setKycIdType(e.target.value)}
                       className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 font-bold text-gray-900"
@@ -8385,8 +8247,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">Reference Code (Last 4 Digits) *</label>
-                    <input
+                    <label htmlFor="communitysupportscreen-field-61" className="font-bold text-gray-700 block mb-1">Reference Code (Last 4 Digits) *</label>
+                    <input id="communitysupportscreen-field-61"
                       type="text"
                       maxLength={8}
                       required
@@ -8493,8 +8355,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleCreateRoom} className="space-y-4 text-xs">
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Room Name *</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-62" className="font-bold text-gray-700 block mb-1">Room Name *</label>
+                  <input id="communitysupportscreen-field-62"
                     type="text"
                     required
                     minLength={2}
@@ -8507,8 +8369,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Topic Category *</label>
-                  <select
+                  <label htmlFor="communitysupportscreen-field-63" className="font-bold text-gray-700 block mb-1">Topic Category *</label>
+                  <select id="communitysupportscreen-field-63"
                     value={newRoomTopic}
                     onChange={e => setNewRoomTopic(e.target.value)}
                     className="w-full p-3 rounded-xl bg-gray-50 border border-gray-200 font-bold text-gray-900 outline-none focus:border-primary"
@@ -8520,8 +8382,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Room Description *</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-64" className="font-bold text-gray-700 block mb-1">Room Description *</label>
+                  <textarea id="communitysupportscreen-field-64"
                     required
                     rows={3}
                     maxLength={300}
@@ -8655,8 +8517,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
               <form onSubmit={handleCreatePost} className="space-y-4 text-xs">
                 <div>
-                  <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Topic Circle</label>
-                  <select
+                  <label htmlFor="communitysupportscreen-field-65" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Topic Circle</label>
+                  <select id="communitysupportscreen-field-65"
                     value={newPostCategory}
                     onChange={(e) => setNewPostCategory(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-gray-800 outline-none focus:border-primary"
@@ -8668,8 +8530,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Headline *</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-66" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Headline *</label>
+                  <input id="communitysupportscreen-field-66"
                     type="text"
                     required
                     value={newPostTitle}
@@ -8680,8 +8542,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Details *</label>
-                  <textarea
+                  <label htmlFor="communitysupportscreen-field-67" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Details *</label>
+                  <textarea id="communitysupportscreen-field-67"
                     rows={4}
                     required
                     value={newPostContent}
@@ -8692,8 +8554,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black uppercase text-gray-500 block mb-1">Tags (optional, comma-separated)</label>
-                  <input
+                  <label htmlFor="communitysupportscreen-field-68" className="text-[10px] font-black uppercase text-gray-500 block mb-1">Tags (optional, comma-separated)</label>
+                  <input id="communitysupportscreen-field-68"
                     type="text"
                     value={newPostTags}
                     onChange={(e) => setNewPostTags(e.target.value)}

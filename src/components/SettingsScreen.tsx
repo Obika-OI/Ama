@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ChevronLeft, UserCheck, ShieldCheck, FileCode, Lock, Copy, LogOut, AlertCircle, RefreshCw, QrCode, Users, CheckCircle2, Link, BookOpen, X, MapPin, Download, KeyRound } from 'lucide-react';
+import { ChevronLeft, ChevronDown, ChevronUp, UserCheck, ShieldCheck, FileCode, Lock, Copy, LogOut, AlertCircle, RefreshCw, QrCode, Users, CheckCircle2, Link, BookOpen, X, MapPin, Download, KeyRound } from 'lucide-react';
+import { OfflineQrCode } from './OfflineQrCode';
 import {
   calculateBabyAge,
   encryptStringAsync,
@@ -27,6 +28,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
 import { createSecureId } from '../utils/ids';
+import { sanitizeStorageDate, sanitizeStorageText } from '../utils/safeStorage';
 import { apiFetch, apiFetchOfflineResilient } from '../utils/apiClient';
 import {
   VillageMemberRecord,
@@ -47,7 +49,7 @@ const ACTIVE_ROLE_LABEL: Record<string, string> = {
 
 const VIEWING_ROLE_LABEL: Record<string, string> = {
   admin: 'Parent',
-  family: 'Granny / Family Circle',
+  family: 'Family Circle',
   nanny: 'Caregiver / Nanny'
 };
 
@@ -155,6 +157,8 @@ export const SettingsScreen = ({
   onChangeMemberAccess?: (targetUid: string, accessType?: VillageRole, status?: 'active' | 'revoked') => Promise<void> | void;
   isSuperAdmin?: boolean;
 }) => {
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'profile' | 'village' | 'data' | 'security'>('profile');
+  const [showAdvancedSecurity, setShowAdvancedSecurity] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [searchLogQuery, setSearchLogQuery] = useState('');
   const [filterLogCategory, setFilterLogCategory] = useState<string>('ALL');
@@ -1169,7 +1173,7 @@ export const SettingsScreen = ({
 
   const handleCopyLogs = () => {
     const logsText = JSON.stringify(auditLogs, null, 2);
-    navigator.clipboard.writeText(logsText);
+    void navigator.clipboard.writeText(logsText).catch(() => {});
     setSuccessMsg('Local care activity logs copied to clipboard as JSON!');
     addAuditLog('Activity Log Copied', 'Local activity log compiled and copied to clipboard.', 'SECURITY');
     setTimeout(() => setSuccessMsg(''), 4000);
@@ -1258,12 +1262,35 @@ export const SettingsScreen = ({
           <ChevronLeft className="w-6 h-6" />
         </button>
         <div className="text-center">
-          <h1 className="text-2xl font-serif font-black text-gray-800">Compliance & Settings</h1>
-          <p className="text-[9px] text-primary font-black uppercase tracking-[0.2em] mt-0.5">Privacy & Security Guard</p>
-          
-    </div>
+          <h1 className="text-2xl font-serif font-black text-gray-800">Settings &amp; Privacy</h1>
+          <p className="text-[9px] text-primary font-black uppercase tracking-[0.2em] mt-0.5">Account, Village &amp; Data Protection</p>
+        </div>
         <div className="w-11" />
       </header>
+
+      {/* Clean 4-Tab Navigation */}
+      <nav aria-label="Settings sections" className="flex gap-1.5 bg-white p-1.5 rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
+        {([
+          { id: 'profile', label: 'Profile', icon: '👤' },
+          { id: 'village', label: 'Care Village', icon: '🏘️' },
+          { id: 'data', label: 'Data & Backup', icon: '📦' },
+          { id: 'security', label: 'Security', icon: '🔒' },
+        ] as const).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveSettingsTab(tab.id)}
+            className={`flex-1 min-w-[96px] py-2.5 px-3 rounded-xl text-[11px] font-black uppercase tracking-wider border-none cursor-pointer transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              activeSettingsTab === tab.id
+                ? 'bg-primary text-white shadow-sm'
+                : 'bg-transparent text-gray-500 hover:bg-gray-50 hover:text-gray-800'
+            }`}
+          >
+            <span>{tab.icon}</span>
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </nav>
 
       {successMsg && (
         <div className="p-4 bg-primary/10 rounded-2xl border border-solid border-primary/20 text-primary text-[10px] font-bold flex items-center gap-2">
@@ -1280,6 +1307,8 @@ export const SettingsScreen = ({
         </div>
       )}
 
+      {activeSettingsTab === 'profile' && (
+        <div className="space-y-6">
       {/* Personal Account & Authentication Status */}
       <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-5 text-left">
         <div className="flex items-center justify-between gap-3">
@@ -1355,15 +1384,16 @@ export const SettingsScreen = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
+              <label htmlFor="settings-baby-name" className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
                 Baby's Unique Name
               </label>
               <input
+                id="settings-baby-name"
                 type="text"
                 value={babyName}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  setBabyName(val);
+                  const val = sanitizeStorageText(e.target.value, 80);
+                  setBabyName(e.target.value);
                   localStorage.setItem('babyName', val);
                 }}
                 disabled={userRole !== 'admin'}
@@ -1373,19 +1403,20 @@ export const SettingsScreen = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
+              <label htmlFor="settings-baby-dob" className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
                 Baby's Date of Birth
               </label>
               <input
+                id="settings-baby-dob"
                 type="date"
                 value={babyDob}
                 onChange={(e) => {
-                  const dob = e.target.value;
+                  const dob = sanitizeStorageDate(e.target.value);
                   setBabyDob(dob);
-                  localStorage.setItem('babyDob', dob);
-                  const calculatedAge = calculateBabyAge(dob);
+                  if (dob) localStorage.setItem('babyDob', dob);
+                  const calculatedAge = sanitizeStorageText(calculateBabyAge(dob), 40);
                   setBabyAge(calculatedAge);
-                  localStorage.setItem('babyAge', calculatedAge);
+                  if (calculatedAge) localStorage.setItem('babyAge', calculatedAge);
                 }}
                 disabled={userRole !== 'admin'}
                 className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl px-4 py-3.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary transition-all disabled:opacity-50"
@@ -1398,15 +1429,16 @@ export const SettingsScreen = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
+              <label htmlFor="settings-parent-name" className="text-[9px] font-black text-primary uppercase tracking-widest block pl-1">
                 Parent Name
               </label>
               <input
+                id="settings-parent-name"
                 type="text"
                 value={parentName}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  setParentName(val);
+                  const val = sanitizeStorageText(e.target.value, 80);
+                  setParentName(e.target.value);
                   localStorage.setItem('parentName', val);
                 }}
                 disabled={userRole !== 'admin'}
@@ -1475,7 +1507,11 @@ export const SettingsScreen = ({
           }}
         />
       </section>
+        </div>
+      )}
 
+      {activeSettingsTab === 'data' && (
+        <div className="space-y-6">
       {/* Competitor Data Migration Assistant */}
       <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-5 text-left">
         <div className="flex items-center gap-3">
@@ -1603,7 +1639,11 @@ export const SettingsScreen = ({
           </button>
         </div>
       </section>
+        </div>
+      )}
 
+      {activeSettingsTab === 'village' && (
+        <div className="space-y-6">
       {!isSuperAdmin && (
       <section className="bg-card p-6 sm:p-7 rounded-[36px] shadow-sm border border-white space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1797,22 +1837,22 @@ export const SettingsScreen = ({
               <span className={`text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full ${
                 userRole === 'family' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'
               }`}>
-                {userRole === 'family' ? 'Active Role (Granny)' : 'Family Member'}
+                {userRole === 'family' ? 'Active Role' : 'Family Member'}
               </span>
             </div>
             <div>
               <h3 className="text-xs font-black text-gray-800">
-                {userRole === 'family' ? 'Family Member (Granny)' : 'Family Member'}
+                Family Circle
               </h3>
               <p className="text-[11px] text-gray-500 leading-normal mt-1">
                 {userRole === 'family'
-                  ? 'Simplified Granny Mode with one-touch care logs, voice logging, and monitor access.'
+                  ? 'Optional Quick Care View with one-touch care logs, voice logging, and monitor access.'
                   : 'Simplified one-touch care logs, voice logging, and monitor access.'}
               </p>
             </div>
             <div className="text-[9px] font-bold text-primary flex items-center gap-1 pt-1 border-t border-primary/10">
               <CheckCircle2 className="w-3 h-3 text-primary" />
-              <span>{userRole === 'family' ? 'Granny Mode Auto-Enabled' : 'Family Circle Access'}</span>
+              <span>{userRole === 'family' ? 'Quick Care View Available' : 'Family Circle Access'}</span>
             </div>
           </div>
 
@@ -1956,10 +1996,10 @@ export const SettingsScreen = ({
                           </button>
                         </div>
                         <div className="bg-white p-4 rounded-2xl shadow-inner border border-gray-50">
-                          <img 
-                            src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(getSyncLink(qrInviteRole))}`}
-                            alt="Sync QR Code"
-                            className="w-32 h-32 mix-blend-multiply"
+                          <OfflineQrCode
+                            value={getSyncLink(qrInviteRole)}
+                            size={144}
+                            alt="Care Village invite QR code"
                           />
                         </div>
                         <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest text-center">
@@ -1995,12 +2035,12 @@ export const SettingsScreen = ({
 
               <div className="space-y-4 bg-white p-5 rounded-3xl border border-gray-100 shadow-2xs">
                 <div className="space-y-3">
-                  <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest pl-1">Full Village Invite Link</label>
-                  <input
+                  <label htmlFor="settingsscreen-field-1" className="text-[9px] font-black text-gray-400 uppercase tracking-widest pl-1">Full Village Invite Link</label>
+                  <input id="settingsscreen-field-1"
                     type="text"
                     value={syncKeyInput}
                     onChange={(e) => setSyncKeyInput(e.target.value)}
-                    placeholder="Paste #role=...&village=... invite URL"
+                    placeholder="Paste the invite link sent by the parent"
                     className="w-full bg-slate-50 border border-gray-200 rounded-2xl px-4 py-4 text-xs font-mono font-bold text-gray-800 focus:outline-none focus:border-primary transition-colors placeholder:text-gray-300"
                   />
                   <button
@@ -2159,7 +2199,11 @@ export const SettingsScreen = ({
         </div>
       </section>
       )}
+        </div>
+      )}
 
+      {activeSettingsTab === 'security' && (
+        <div className="space-y-6">
       {/* Trust & Regulations Section */}
       <section className="bg-card p-6 rounded-[36px] shadow-sm border border-white space-y-6">
         <div className="flex items-center gap-3">
@@ -2226,27 +2270,49 @@ export const SettingsScreen = ({
         </div>
       </section>
 
-      {/* Zero-Knowledge Security Architecture & Companion Extension */}
-      <section className="bg-card p-6 rounded-[36px] shadow-sm border border-white space-y-5">
+      {/* Plain-Language Privacy & Encryption Summary + Collapsible Advanced Details */}
+      <section className="bg-card p-6 rounded-[36px] shadow-sm border border-white space-y-5 text-left">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-gray-800">Zero-Knowledge Security Shield</h2>
-              <p className="text-[11px] text-gray-500">Strict Nonce CSP, SHA-384 SRI, Non-Extractable Keys &amp; Companion Extension</p>
+              <h2 className="text-sm font-bold text-gray-800">Private Encryption &amp; Recovery</h2>
+              <p className="text-[11px] text-gray-500">Your family&apos;s logs are encrypted on your device before syncing to the cloud.</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void refreshSecurityPosture()}
-            className="text-[10px] font-black uppercase tracking-wider text-primary border border-primary/20 bg-white px-3 py-1.5 rounded-full hover:bg-primary/5 cursor-pointer flex items-center gap-1.5"
-          >
-            <RefreshCw className="w-3 h-3" />
-            <span>Re-verify</span>
-          </button>
+          <span className="text-[10px] font-black uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+            Protected
+          </span>
         </div>
+
+        <p className="text-xs text-gray-600 leading-relaxed">
+          Only people with your private Care Village invite link (scanned offline on-device) can read {babyName || 'your baby'}&apos;s synced logs. You can optionally add a recovery passphrase below to seal your encryption keys so the server never sees them.
+        </p>
+
+        {/* Collapsible Technical Security Controls */}
+        <button
+          type="button"
+          onClick={() => setShowAdvancedSecurity((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-bold text-gray-700 cursor-pointer transition-colors"
+        >
+          <span>Advanced Security Details</span>
+          {showAdvancedSecurity ? <ChevronUp className="w-4 h-4 text-gray-500" /> : <ChevronDown className="w-4 h-4 text-gray-500" />}
+        </button>
+
+        {showAdvancedSecurity && (
+          <div className="space-y-4 pt-1">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => void refreshSecurityPosture()}
+                className="text-[10px] font-black uppercase tracking-wider text-primary border border-primary/20 bg-white px-3 py-1.5 rounded-full hover:bg-primary/5 cursor-pointer flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Re-verify</span>
+              </button>
+            </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-3.5 rounded-2xl bg-gray-50/70 border border-gray-100 space-y-1">
@@ -2365,6 +2431,8 @@ export const SettingsScreen = ({
             </p>
           )}
         </div>
+          </div>
+        )}
 
         {/* Zero-Knowledge Passphrase Vault & Offline Recovery Kit */}
         <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 space-y-3">
@@ -2459,7 +2527,8 @@ export const SettingsScreen = ({
         </div>
       </section>
 
-      {/* Local Obfuscation Preview */}
+      {/* Local Obfuscation Preview (inside Advanced Security Details) */}
+      {showAdvancedSecurity && (
       <section className="bg-card p-6 rounded-[36px] shadow-sm border border-white space-y-6">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center text-xl">
@@ -2532,7 +2601,12 @@ export const SettingsScreen = ({
           </div>
         )}
       </section>
+      )}
+        </div>
+      )}
 
+      {activeSettingsTab === 'data' && (
+        <div className="space-y-6">
       {/* Local Care Activity Log */}
       <section className="bg-card p-6 rounded-[36px] shadow-sm border border-white space-y-6">
         <div className="flex justify-between items-center">
@@ -2781,6 +2855,8 @@ export const SettingsScreen = ({
             </button>
           </section>
         </>
+      )}
+        </div>
       )}
 
       {/* Delete Confirmation Dialog Modal */}

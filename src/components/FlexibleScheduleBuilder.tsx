@@ -36,10 +36,10 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
   return (
     <div className="space-y-4">
       <div>
-        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+        <label htmlFor="flexibleschedulebuilder-field-1" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
           Schedule Type
         </label>
-        <select
+        <select id="flexibleschedulebuilder-field-1"
           value={scheduleType}
           onChange={e => onChangeScheduleType(e.target.value as ScheduleType)}
           className="w-full bg-gray-50 border-none rounded-xl p-3 text-sm font-medium outline-none text-gray-700"
@@ -54,8 +54,8 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
       {scheduleType === 'interval' && (
         <div className="grid grid-cols-2 gap-3 bg-gray-50/50 p-3 rounded-2xl border border-gray-100">
           <div>
-            <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Interval (Hours)</label>
-            <input
+            <label htmlFor="flexibleschedulebuilder-field-2" className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Interval (Hours)</label>
+            <input id="flexibleschedulebuilder-field-2"
               type="number"
               min="1"
               max="48"
@@ -66,8 +66,8 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
             />
           </div>
           <div>
-            <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Start Time</label>
-            <input
+            <label htmlFor="flexibleschedulebuilder-field-3" className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Start Time</label>
+            <input id="flexibleschedulebuilder-field-3"
               type="time"
               value={intervalConfig.anchorTime.replace(/ [AP]M/, '')}
               onChange={e => {
@@ -93,8 +93,8 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
           {intervalConfig.mode === 'waking_hours' && (
             <>
               <div>
-                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Waking Start</label>
-                <input type="time" value={intervalConfig.wakingStart?.replace(/ [AP]M/, '') || '07:00'} onChange={e => {
+                <label htmlFor="flexibleschedulebuilder-field-4" className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Waking Start</label>
+                <input id="flexibleschedulebuilder-field-4" type="time" value={intervalConfig.wakingStart?.replace(/ [AP]M/, '') || '07:00'} onChange={e => {
                   const [h, m] = e.target.value.split(':');
                   const hour = Number.parseInt(h, 10);
                   const ampm = hour >= 12 ? 'PM' : 'AM';
@@ -191,20 +191,20 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
       {scheduleType === 'prn' && (
         <div className="grid grid-cols-2 gap-3 bg-gray-50/50 p-3 rounded-2xl border border-gray-100">
           <div>
-            <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Min Interval (Hrs)</label>
-            <input type="number" min="1" max="24" value={prnConfig.minIntervalHours} onChange={e => onChangePRNConfig({ ...prnConfig, minIntervalHours: Number.parseInt(e.target.value, 10) || 4 })} className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" />
+            <label htmlFor="flexibleschedulebuilder-field-5" className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Min Interval (Hrs)</label>
+            <input id="flexibleschedulebuilder-field-5" type="number" min="1" max="24" value={prnConfig.minIntervalHours} onChange={e => onChangePRNConfig({ ...prnConfig, minIntervalHours: Number.parseInt(e.target.value, 10) || 4 })} className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" />
           </div>
           <div>
-            <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Max Entries / 24h</label>
-            <input type="number" min="1" max="12" value={prnConfig.maxDosesPer24h} onChange={e => onChangePRNConfig({ ...prnConfig, maxDosesPer24h: Number.parseInt(e.target.value, 10) || 4 })} className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" />
+            <label htmlFor="flexibleschedulebuilder-field-6" className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">Max Entries / 24h</label>
+            <input id="flexibleschedulebuilder-field-6" type="number" min="1" max="12" value={prnConfig.maxDosesPer24h} onChange={e => onChangePRNConfig({ ...prnConfig, maxDosesPer24h: Number.parseInt(e.target.value, 10) || 4 })} className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-sm outline-none" />
           </div>
         </div>
       )}
 
       {onChangeDosage && (
         <div>
-          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Amount / Label Note</label>
-          <input
+          <label htmlFor="flexibleschedulebuilder-field-7" className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Amount / Label Note</label>
+          <input id="flexibleschedulebuilder-field-7"
             type="text"
             placeholder="e.g. 5ml, 2 drops, 1 serving (per label)"
             value={dosage}

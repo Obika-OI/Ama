@@ -15,6 +15,7 @@ import {
   processCloudDataAsync,
   getOrCreateWorkspaceKey,
   setWorkspaceKey,
+  getOrCreateVillageEncryptionKey,
   setVillageEncryptionKey,
   encodeBase64Utf8,
   decodeBase64Utf8,
@@ -24,6 +25,8 @@ import {
   setZeroKnowledgeWrappedMode,
   setCachedWrappedBundleEnvelope,
 } from './utils/helpers';
+import { writeNursingTimerState, readNursingTimerState, computeNursingDisplaySeconds } from './utils/fluidUnits';
+import { OfflineQrCode } from './components/OfflineQrCode';
 import { saveMemoriesToIdb, loadMemoriesFromIdb, clearMemoriesFromIdb } from './utils/memoryCacheStore';
 import { apiFetch, apiFetchOfflineResilient, flushOfflineMutationQueue, getAdminDeviceId, getInMemoryAdminToken, setInMemoryAdminToken } from './utils/apiClient';
 import { getDueRemindersNow, parseToMinutes, playSynthesizedChime } from './utils/scheduleEngine';
@@ -1429,6 +1432,37 @@ export default function App() {
     commitOnboardingLocalState(onboardingParentName.trim(), activeUser);
   };
 
+  const tryUnlockSuperAdminAfterOnboardingAuth = async (signedUser: FirebaseUser): Promise<boolean> => {
+    const idToken = await signedUser.getIdToken(true);
+    const adminStatus = await fetchSuperAdminStatus(idToken).catch(() => null);
+    if (!adminStatus?.isSuperAdmin) return false;
+    if (adminStatus.isVerifiedFirebaseSuperAdmin) {
+      try {
+        const sessionRes = await apiFetch('/api/admin/firebase-session', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const sessionData = await sessionRes.json().catch(() => ({}));
+        if (sessionRes.ok && typeof sessionData.token === 'string') {
+          updateSuperAdminToken(sessionData.token);
+        }
+      } catch {
+        // Offline fallback preserves Firebase ID token verification
+      }
+    }
+    setServerAdminStatus({
+      isSuperAdmin: true,
+      isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
+    });
+    clearVillageInviteFromUrl();
+    clearStoredVillageConnection();
+    localStorage.setItem('ama_onboarded', 'true');
+    setShowOnboarding(false);
+    setActiveScreen('admin-studio');
+    showAppToast('Welcome back, Super Admin! Monitoring & Admin Studio unlocked.', 'success');
+    return true;
+  };
+
   const formatOnboardingAuthError = (err: any): string => {
     const code = err?.code || '';
     if (code === 'auth/email-already-in-use' || code === 'auth/credential-already-in-use') {
@@ -1539,33 +1573,7 @@ export default function App() {
         signedUser = res.user;
         setCurrentUser(signedUser);
 
-        const idToken = await signedUser.getIdToken(true);
-        const adminStatus = await fetchSuperAdminStatus(idToken).catch(() => null);
-        if (adminStatus?.isSuperAdmin) {
-          if (adminStatus.isVerifiedFirebaseSuperAdmin) {
-            try {
-              const sessionRes = await apiFetch('/api/admin/firebase-session', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${idToken}` },
-              });
-              const sessionData = await sessionRes.json().catch(() => ({}));
-              if (sessionRes.ok && typeof sessionData.token === 'string') {
-                updateSuperAdminToken(sessionData.token);
-              }
-            } catch {
-              // Offline fallback preserves Firebase ID token verification
-            }
-          }
-          setServerAdminStatus({
-            isSuperAdmin: true,
-            isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
-          });
-          clearVillageInviteFromUrl();
-          clearStoredVillageConnection();
-          localStorage.setItem('ama_onboarded', 'true');
-          setShowOnboarding(false);
-          setActiveScreen('admin-studio');
-          showAppToast('Welcome back, Super Admin! Monitoring & Admin Studio unlocked.', 'success');
+        if (await tryUnlockSuperAdminAfterOnboardingAuth(signedUser)) {
           return;
         }
 
@@ -1607,33 +1615,7 @@ export default function App() {
       const signedUser = res.user;
       setCurrentUser(signedUser);
 
-      const idToken = await signedUser.getIdToken(true);
-      const adminStatus = await fetchSuperAdminStatus(idToken).catch(() => null);
-      if (adminStatus?.isSuperAdmin) {
-        if (adminStatus.isVerifiedFirebaseSuperAdmin) {
-          try {
-            const sessionRes = await apiFetch('/api/admin/firebase-session', {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${idToken}` },
-            });
-            const sessionData = await sessionRes.json().catch(() => ({}));
-            if (sessionRes.ok && typeof sessionData.token === 'string') {
-              updateSuperAdminToken(sessionData.token);
-            }
-          } catch {
-            // Offline fallback preserves Firebase ID token verification
-          }
-        }
-        setServerAdminStatus({
-          isSuperAdmin: true,
-          isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
-        });
-        clearVillageInviteFromUrl();
-        clearStoredVillageConnection();
-        localStorage.setItem('ama_onboarded', 'true');
-        setShowOnboarding(false);
-        setActiveScreen('admin-studio');
-        showAppToast('Welcome back, Super Admin! Monitoring & Admin Studio unlocked.', 'success');
+      if (await tryUnlockSuperAdminAfterOnboardingAuth(signedUser)) {
         return;
       }
 
@@ -1931,8 +1913,8 @@ export default function App() {
 
           if ('Notification' in window && Notification.permission === 'granted') {
             if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-              navigator.serviceWorker.ready.then(registration => {
-                registration.showNotification(title, {
+              void navigator.serviceWorker.ready.then(registration => {
+                void registration.showNotification(title, {
                   body,
                   icon: '/pwa-192x192.png',
                   badge: '/pwa-192x192.png',
@@ -2828,6 +2810,33 @@ export default function App() {
             return collected;
           };
 
+          const persistEncryptedUserDoc = async (
+            targetDocRef: typeof userDocRef,
+            uid: string,
+            timestampMs: number,
+            warnLabel: string
+          ) => {
+            const statePayload = buildCloudStatePayload();
+            const encryptedPayload = await encryptStringAsync(JSON.stringify(statePayload));
+            const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
+            try {
+              await setDoc(targetDocRef, {
+                userId: uid,
+                encryptedPayload,
+                villageIndex,
+                ownedVillageIds,
+                joinedVillageIds,
+                updatedAt: new Date(timestampMs).toISOString()
+              });
+            } catch (err) {
+              try {
+                handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+              } catch (loggedErr) {
+                console.warn(warnLabel, loggedErr);
+              }
+            }
+          };
+
           if (docSnap.exists()) {
             const rawData = docSnap.data();
             const data = await processCloudDataAsync(rawData);
@@ -2874,54 +2883,16 @@ export default function App() {
               setLastLocalUpdate(cloudTime);
               localStorage.setItem('lastLocalUpdate', cloudTime.toString());
               addAuditLog('Database Loaded', 'Synced workspace loaded from Firestore over HTTPS and decoded locally.', 'DATA_ACCESS');
-            } else {
+            } else if (!isJoinedRemoteVillage) {
               // Local changes are newer: push to cloud to resolve conflict (skip personal child logs if currently viewing another baby's village)
-              if (!isJoinedRemoteVillage) {
-                const statePayload = buildCloudStatePayload();
-                const encryptedPayload = await encryptStringAsync(JSON.stringify(statePayload));
-                const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
-                try {
-                  await setDoc(userDocRef, {
-                    userId: user.uid,
-                    encryptedPayload,
-                    villageIndex,
-                    ownedVillageIds,
-                    joinedVillageIds,
-                    updatedAt: new Date(localTime).toISOString()
-                  });
-                } catch (err) {
-                  try {
-                    handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-                  } catch (loggedErr) {
-                    console.warn('Firestore user profile write warning:', loggedErr);
-                  }
-                }
-                addAuditLog('Database Synced', 'Local workspace updates synchronized to Firestore over HTTPS.', 'DATA_ACCESS');
-              }
+              await persistEncryptedUserDoc(userDocRef, user.uid, localTime, 'Firestore user profile write warning:');
+              addAuditLog('Database Synced', 'Local workspace updates synchronized to Firestore over HTTPS.', 'DATA_ACCESS');
             }
           } else if (!isJoinedRemoteVillage) {
             // No Cloud document exists: push local data to Cloud for own parent workspace
             const localSaved = localStorage.getItem('lastLocalUpdate');
             const localTime = localSaved ? Number.parseInt(localSaved, 10) : Date.now();
-            const statePayload = buildCloudStatePayload();
-            const encryptedPayload = await encryptStringAsync(JSON.stringify(statePayload));
-            const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
-            try {
-              await setDoc(userDocRef, {
-                userId: user.uid,
-                encryptedPayload,
-                villageIndex,
-                ownedVillageIds,
-                joinedVillageIds,
-                updatedAt: new Date(localTime).toISOString()
-              });
-            } catch (err) {
-              try {
-                handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-              } catch (loggedErr) {
-                console.warn('Firestore initial profile write warning:', loggedErr);
-              }
-            }
+            await persistEncryptedUserDoc(userDocRef, user.uid, localTime, 'Firestore initial profile write warning:');
             addAuditLog('Account Initialized', 'Cloud workspace initialized and synced to Firestore over HTTPS.', 'ACCOUNT');
           }
 
@@ -3227,7 +3198,7 @@ export default function App() {
     const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
     if (isSuperAdmin || !currentUser || !isInitialLoadComplete || !isOnline || !isOnboarded || showOnboarding) return;
     const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(villageConnections);
-    const sig = JSON.stringify({ ownedVillageIds, joinedVillageIds, keys: Object.keys(villageIndex).sort() });
+    const sig = JSON.stringify({ ownedVillageIds, joinedVillageIds, keys: Object.keys(villageIndex).sort((a, b) => a.localeCompare(b)) });
     if (sig === lastHubIndexSigRef.current) return;
     lastHubIndexSigRef.current = sig;
 
@@ -3338,7 +3309,7 @@ export default function App() {
     connectedSessionKeyRef.current = sessionKey;
     setVerifiedVillageKey('');
 
-    (async () => {
+    void (async () => {
       const allowCreate =
         !pendingInvite.villageToken &&
         !isVillageMemberAccount &&
@@ -3392,7 +3363,7 @@ export default function App() {
             if (result?.data) {
               restoredFromServer = true;
               markApplyingRemoteVillage();
-              if (typeof result.data.villageOwnerId === 'string' && result.data.villageOwnerId) {
+              if (typeof result.data.villageOwnerId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(result.data.villageOwnerId)) {
                 setVillageOwnerId(result.data.villageOwnerId);
                 localStorage.setItem('ama_village_owner_id', result.data.villageOwnerId);
               }
@@ -4939,9 +4910,11 @@ export default function App() {
     if (isSuperAdmin || userRole !== 'admin') return '';
     const token = activeVillageToken || getStoredVillageToken() || ensureVillageToken(babyName, currentUser?.uid);
     if (token) {
+      const villageKey = getOrCreateVillageEncryptionKey(token);
       const ownerUid = villageOwnerId || currentUser?.uid || auth.currentUser?.uid || '';
       const ownerParam = ownerUid ? `&owner=${encodeURIComponent(ownerUid)}` : '';
-      return `${window.location.origin}${window.location.pathname}#role=family${ownerParam}&village=${token}&baby=${encodeURIComponent(babyName || 'Baby')}`;
+      const keyParam = villageKey ? `&k=${encodeURIComponent(villageKey)}` : '';
+      return `${window.location.origin}${window.location.pathname}#role=family${ownerParam}&village=${token}&baby=${encodeURIComponent(babyName || 'Baby')}${keyParam}`;
     }
     const syncState = {
       isPremium,
@@ -4963,10 +4936,10 @@ export default function App() {
       updatedAt: new Date(lastLocalUpdate).toISOString()
     };
     const syncString = JSON.stringify(syncState);
-    const b64 = encodeBase64Utf8(syncString)
+    let b64 = encodeBase64Utf8(syncString)
       .replaceAll('+', '-')
-      .replaceAll('/', '_')
-      .replace(/=+$/, '');
+      .replaceAll('/', '_');
+    while (b64.endsWith('=')) b64 = b64.slice(0, -1);
     return `${window.location.origin}${window.location.pathname}#sync=${b64}`;
   };
 
@@ -4985,7 +4958,7 @@ export default function App() {
     if (showOnboarding && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'user-guide' && activeScreen !== 'safety-guide' && activeScreen !== 'legal-terms' && activeScreen !== 'admin-studio' && !(activeScreen === 'feeding' && feedingTrackerTab === 'guide')) {
       return {
         pageTitle: 'Welcome Setup & Account Registration',
-        pageContentSummary: 'User is currently seeing the Welcome to Ama Baby onboarding form collecting User Name / Parent Name, 18+ Guardian Date of Birth, Baby details, and authentication via Email & Password, Google Account, or Guest Sign-In.'
+        pageContentSummary: 'User is currently seeing the Welcome to Ama Baby onboarding form collecting User Name / Parent Name, 18+ Guardian Date of Birth, Baby details, and authentication via Email & Password or Google Account.'
       };
     }
     switch (activeScreen) {
@@ -5187,7 +5160,8 @@ export default function App() {
               fluidMl={fluidMl} 
               fluidTarget={fluidTarget}
               onSetTarget={setFluidTarget}
-              onAddFluid={(amount) => setFluidMl(prev => Math.min(fluidTarget + 500, prev + (amount || 50)))} 
+              onAddFluid={(amount) => setFluidMl(prev => Math.min(fluidTarget + 500, prev + (amount || 50)))}
+              onRemoveFluid={(amount) => setFluidMl(prev => Math.max(0, prev - (amount || 0)))}
               scheduledMeals={scheduledMeals}
               setScheduledMeals={setScheduledMeals}
               onNavigate={handleNavigate}
@@ -5278,6 +5252,7 @@ export default function App() {
           <motion.div key="monitor" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <BabyMonitor 
               onBack={() => setActiveScreen('home')} 
+              onOpenSettings={() => handleNavigate('settings')}
               villageToken={isSuperAdmin ? undefined : (activeVillageToken || localStorage.getItem('ama_village_sync_token') || undefined)}
               babyName={babyName}
               babyAge={babyAge}
@@ -5751,10 +5726,10 @@ export default function App() {
                   {/* QR Image display */}
                   <div className="flex flex-col items-center justify-center space-y-4 p-4 bg-gray-50 rounded-3xl">
                     <div className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100">
-                      <img 
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(getSyncLink())}`}
-                        alt="Sync QR Code"
-                        className="w-48 h-48"
+                      <OfflineQrCode
+                        value={getSyncLink()}
+                        size={192}
+                        alt="Care Village invite QR code"
                       />
                     </div>
                     <span className="text-[10px] font-black uppercase text-gray-400 tracking-wider">Scan with partner&apos;s camera</span>
@@ -6192,7 +6167,17 @@ export default function App() {
           const lastMealDate = loggedMeals[loggedMeals.length - 1].date;
           return lastMealDate ? new Date(lastMealDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '2 hours ago';
         })()}
-        lastSleepStr="1h 30m nap logged"
+        lastSleepStr={(() => {
+          if (sleepLogs.length === 0) return 'No sleep logged today';
+          const last = sleepLogs[0] || sleepLogs[sleepLogs.length - 1];
+          const mins = Number(last?.duration);
+          if (Number.isFinite(mins) && mins > 0) {
+            const hrs = Math.floor(mins / 60);
+            const rem = mins % 60;
+            return hrs > 0 ? `${hrs}h ${rem}m nap logged` : `${rem}m nap logged`;
+          }
+          return last?.start ? `Sleep at ${last.start}` : 'Sleep logged';
+        })()}
         lastDiaperStr={diaperLogs.length > 0 ? `${diaperLogs[diaperLogs.length - 1].type || 'Wet'} diaper` : 'No diaper logged today'}
         isPremium={isPremium}
         onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
@@ -6201,15 +6186,38 @@ export default function App() {
           setLoggedMeals(prev => [...prev, newMeal]);
         }}
         onStartTimer={(side) => {
-          showAppToast(`Starting ${side} breast nursing timer for ${babyName || 'baby'}.`, 'success');
+          const targetSide = side === 'right' ? 'right' : 'left';
+          const prev = readNursingTimerState();
+          const current = computeNursingDisplaySeconds(prev);
+          writeNursingTimerState({
+            leftAccum: current.left,
+            rightAccum: current.right,
+            activeSide: targetSide,
+            startedAtMs: Date.now(),
+          });
+          setFeedingTrackerTab('today');
+          setActiveScreen('feeding');
+          showAppToast(`Started ${targetSide} breast nursing timer for ${babyName || 'baby'}.`, 'success');
         }}
         onAddNote={(note) => {
           const newMood = { id: `d-${Date.now()}`, date: new Date().toISOString(), mood: 'Neutral', notes: note };
           setLoggedMoods(prev => [...prev, newMood]);
         }}
         onLogSleep={(durationMinutes) => {
-          const newMood = { id: `s-${Date.now()}`, date: new Date().toISOString(), mood: 'Sleep', notes: `Logged ${durationMinutes}m nap with Ogoo` };
-          setLoggedMoods(prev => [...prev, newMood]);
+          const mins = Math.max(1, Number(durationMinutes) || 60);
+          const now = new Date();
+          const startDate = new Date(now.getTime() - mins * 60000);
+          const newSleep = {
+            id: `sl-${Date.now()}`,
+            start: startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            end: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            duration: mins,
+            quality: 'Calm',
+            notes: `Logged ${mins}m nap with Ogoo`,
+            date: now.toLocaleDateString(),
+            timestamp: now.toISOString(),
+          };
+          setSleepLogs(prev => [newSleep, ...prev]);
         }}
         onLogDiaper={(type) => {
           const newDiaper = { id: `dp-${Date.now()}`, date: new Date().toISOString(), type: type || 'wet', notes: 'Logged via Ogoo' };

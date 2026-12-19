@@ -29,7 +29,10 @@ const PUBLIC_AD_PATH_PREFIXES = [
 
 function isOnPublicContentPath(): boolean {
   if (typeof window === 'undefined') return false;
-  const pathname = (window.location.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  const rawPath = (window.location.pathname || '/').toLowerCase();
+  let end = rawPath.length;
+  while (end > 0 && rawPath.charCodeAt(end - 1) === 47) end--;
+  const pathname = rawPath.slice(0, end) || '/';
   if (pathname === '/') return true;
   return PUBLIC_AD_PATH_PREFIXES.some(
     (prefix) => prefix !== '/' && (pathname === prefix || pathname.startsWith(`${prefix}/`))
