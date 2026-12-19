@@ -49,16 +49,16 @@ export const LegalTermsScreen = ({
         : 'Privacy Policy, Cookies & Advertising Disclosures | Ama Baby',
     description:
       activeTab === 'terms'
-        ? 'Read the Ama Baby Terms of Service, caregiver role access standards, and operator correspondence details for Oyigbo, Rivers State, Nigeria.'
-        : 'Read the Ama Baby Privacy Policy covering local-first baby care logs, cookies, Google AdSense advertising on public pages only, and opt-out controls.',
+        ? 'Read the Ama Baby Terms of Service, caregiver role access, non-medical disclaimers across cry/diaper/meal/growth tools, and limitation of liability.'
+        : 'Read the Ama Baby Privacy Policy covering NDPA 2023 / NDPR & GDPR compliance, AES-256-GCM encryption, Zero AI model training, Google AdSense cookies, and ad opt-out controls.',
     robots: 'index, follow',
     ogType: 'article',
     ogTitle:
       activeTab === 'terms'
-        ? 'Terms of Service | Ama Baby'
-        : 'Privacy Policy, Cookies & Advertising Disclosures | Ama Baby',
+        ? 'Terms of Service & Non-Medical Disclaimers | Ama Baby'
+        : 'Privacy Policy, NDPR/GDPR & Advertising Disclosures | Ama Baby',
     ogDescription:
-      'Privacy policies, Google AdSense cookie disclosures, opt-out links, and Terms of Service for Ama Baby.',
+      'NDPA 2023 / NDPR & GDPR compliance, Google AdSense cookie disclosures, opt-out links, non-medical disclaimers, and Terms of Service for Ama Baby.',
     publishedTime: '2026-09-19T12:00:00Z',
     author: 'Ama Legal Department',
     canonicalUrl: buildCanonicalUrl(activeTab === 'terms' ? '/terms' : '/privacy'),
@@ -71,12 +71,15 @@ export const LegalTermsScreen = ({
   const privacy1 = getCmsSection(resolved, 'privacy-1');
   const privacy2 = getCmsSection(resolved, 'privacy-2');
   const privacy3 = getCmsSection(resolved, 'privacy-3');
+  const privacy4 = getCmsSection(resolved, 'privacy-4');
   const terms1 = getCmsSection(resolved, 'terms-1');
   const terms2 = getCmsSection(resolved, 'terms-2');
   const terms3 = getCmsSection(resolved, 'terms-3');
   const disclaimer1 = getCmsSection(resolved, 'disclaimer-1');
+  const disclaimerFeatures = getCmsSection(resolved, 'disclaimer-features');
   const disclaimerUrgent = getCmsSection(resolved, 'disclaimer-urgent');
   const compliance1 = getCmsSection(resolved, 'compliance-1');
+  const complianceRights = getCmsSection(resolved, 'compliance-rights');
   const compliance2 = getCmsSection(resolved, 'compliance-2');
   const compliance3 = getCmsSection(resolved, 'compliance-3');
 
@@ -214,6 +217,18 @@ export const LegalTermsScreen = ({
                 </p>
               </div>
             </div>
+
+            {privacy4.heading && (
+              <div className="space-y-3 bg-white p-5 rounded-2xl border border-gray-100">
+                <h3 className="font-bold text-gray-900 text-base flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-primary" />
+                  {privacy4.heading}
+                </h3>
+                <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">
+                  {privacy4.body}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -251,6 +266,15 @@ export const LegalTermsScreen = ({
               </p>
             </div>
 
+            {disclaimerFeatures.heading && (
+              <div className="space-y-3 bg-white p-5 rounded-2xl border border-gray-100">
+                <h3 className="font-bold text-gray-900 text-base">{disclaimerFeatures.heading}</h3>
+                <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">
+                  {disclaimerFeatures.body}
+                </p>
+              </div>
+            )}
+
             <div className="bg-sky-50 border border-sky-100 p-6 rounded-2xl text-sky-900 space-y-3 text-xs">
               <p className="font-bold flex items-center gap-2 text-sky-700">
                 <span>⚠️</span> {disclaimerUrgent.heading}
@@ -272,6 +296,13 @@ export const LegalTermsScreen = ({
                 {compliance1.body}
               </p>
             </div>
+
+            {complianceRights.heading && (
+              <div className="space-y-3 bg-white p-5 rounded-2xl border border-gray-100 text-xs text-gray-600 leading-relaxed">
+                <p className="font-bold text-gray-900 text-sm">{complianceRights.heading}</p>
+                <p className="whitespace-pre-line">{complianceRights.body}</p>
+              </div>
+            )}
 
             <div className="space-y-3 bg-white p-5 rounded-2xl border border-gray-100 text-xs text-gray-600 leading-relaxed">
               <p className="font-bold text-gray-900 text-sm">{compliance2.heading}</p>

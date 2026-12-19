@@ -11,6 +11,7 @@ import {
   type CmsPageId,
   type CmsPageOverride,
 } from "../src/utils/cmsSeeds";
+import { applyCspNonceToHtml } from "./csp";
 
 export const ADSENSE_CLIENT_ID = "ca-pub-5528750606185925";
 
@@ -486,21 +487,24 @@ function renderLegalBody(
     getCmsSection(resolved, "privacy-1"),
     getCmsSection(resolved, "privacy-2"),
     getCmsSection(resolved, "privacy-3"),
-  ];
+    getCmsSection(resolved, "privacy-4"),
+  ].filter((s) => Boolean(s.heading));
   const termsSections = [
     getCmsSection(resolved, "terms-1"),
     getCmsSection(resolved, "terms-2"),
     getCmsSection(resolved, "terms-3"),
-  ];
+  ].filter((s) => Boolean(s.heading));
   const disclaimerSections = [
     getCmsSection(resolved, "disclaimer-1"),
+    getCmsSection(resolved, "disclaimer-features"),
     getCmsSection(resolved, "disclaimer-urgent"),
-  ];
+  ].filter((s) => Boolean(s.heading));
   const complianceSections = [
     getCmsSection(resolved, "compliance-1"),
+    getCmsSection(resolved, "compliance-rights"),
     getCmsSection(resolved, "compliance-2"),
     getCmsSection(resolved, "compliance-3"),
-  ];
+  ].filter((s) => Boolean(s.heading));
 
   const primaryList = mode === "terms" ? termsSections : privacySections;
   const secondaryList = mode === "terms" ? privacySections : termsSections;
@@ -749,8 +753,9 @@ export function renderPublicOrGatedHtml(params: {
   origin: string;
   cmsPages?: Partial<Record<CmsPageId, CmsPageOverride>>;
   cmsArticles?: CmsArticleRecord[];
+  cspNonce?: string;
 }): { html: string; isPublicContentPage: boolean } {
-  const { templateHtml, reqPath, origin, cmsPages = {}, cmsArticles = [] } = params;
+  const { templateHtml, reqPath, origin, cmsPages = {}, cmsArticles = [], cspNonce } = params;
   const route = matchPublicContentRoute(reqPath);
   const cleanOrigin = origin.replace(/\/+$/, "");
 
@@ -768,7 +773,7 @@ export function renderPublicOrGatedHtml(params: {
       "/settings": "Family Settings | Ama Baby",
     };
     const gatedTitle = nonPublicTitleMap[cleanPath] || "Ama Baby App Workspace";
-    const html = upsertHeadMeta(templateHtml, {
+    let html = upsertHeadMeta(templateHtml, {
       title: gatedTitle,
       description: "Private family workspace for Ama Baby Care.",
       canonicalUrl: `${cleanOrigin}/`,
@@ -776,6 +781,9 @@ export function renderPublicOrGatedHtml(params: {
       ogType: "website",
       adsenseHead: "",
     });
+    if (cspNonce) {
+      html = applyCspNonceToHtml(html, cspNonce);
+    }
     return { html, isPublicContentPage: false };
   }
 
@@ -877,5 +885,8 @@ export function renderPublicOrGatedHtml(params: {
   });
 
   html = html.replace('<div id="root"></div>', `<div id="root">${ssrMarkup}</div>`);
+  if (cspNonce) {
+    html = applyCspNonceToHtml(html, cspNonce);
+  }
   return { html, isPublicContentPage: true };
 }

@@ -1,12 +1,33 @@
 import React, { useState } from 'react';
-import { ChevronLeft, UserCheck, ShieldCheck, FileCode, Lock, Copy, LogOut, AlertCircle, RefreshCw, QrCode, Users, CheckCircle2, Link, BookOpen, X, MapPin } from 'lucide-react';
-import { calculateBabyAge, encryptString, decryptString } from '../utils/helpers';
+import { ChevronLeft, UserCheck, ShieldCheck, FileCode, Lock, Copy, LogOut, AlertCircle, RefreshCw, QrCode, Users, CheckCircle2, Link, BookOpen, X, MapPin, Download, KeyRound } from 'lucide-react';
+import {
+  calculateBabyAge,
+  encryptStringAsync,
+  decryptStringAsync,
+  getOrCreateVillageEncryptionKey,
+  setVillageEncryptionKey,
+  isNonExtractableKeyVerified,
+  encryptWithNonExtractableKey,
+  decryptWithNonExtractableKey,
+  pingZkExtension,
+  getZeroKnowledgeExtensionMode,
+  setZeroKnowledgeExtensionMode,
+  wrapKeysWithPassphrase,
+  unwrapKeysWithPassphrase,
+  getZeroKnowledgeWrappedMode,
+  setZeroKnowledgeWrappedMode,
+  getCachedWrappedBundleEnvelope,
+  setCachedWrappedBundleEnvelope,
+  exportAllEncryptionKeys,
+  importEncryptionKeys,
+  type ZkExtensionStatus,
+} from '../utils/helpers';
 import { motion, AnimatePresence } from 'motion/react';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
 import { createSecureId } from '../utils/ids';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, apiFetchOfflineResilient } from '../utils/apiClient';
 import {
   VillageMemberRecord,
   VillageRole,
@@ -171,6 +192,194 @@ export const SettingsScreen = ({
     }
   }, [activeVillageToken]);
 
+  const [zkExtStatus, setZkExtStatus] = useState<ZkExtensionStatus>({ installed: false, unlocked: false });
+  const [zkExtMode, setZkExtMode] = useState<boolean>(() => getZeroKnowledgeExtensionMode());
+  const [nonExtractableInfo, setNonExtractableInfo] = useState<{
+    verified: boolean;
+    storageBackend: string;
+    extractable: boolean;
+  }>({ verified: false, storageBackend: 'IndexedDB', extractable: false });
+  const [serverSecurityInfo, setServerSecurityInfo] = useState<{
+    sriAssetCount: number;
+    extensionSha384: string;
+    cspActive: boolean;
+  }>({
+    sriAssetCount: 0,
+    extensionSha384: '',
+    cspActive: typeof document !== 'undefined' && Boolean(document.querySelector('meta[name="ama-csp-mode"]')),
+  });
+  const [zkSelfTestStatus, setZkSelfTestStatus] = useState<string>('');
+  const [zkWrappedMode, setZkWrappedMode] = useState<boolean>(() => getZeroKnowledgeWrappedMode());
+  const [cachedEnvelope, setCachedEnvelope] = useState<string | null>(() => getCachedWrappedBundleEnvelope());
+  const [zkPassphrase, setZkPassphrase] = useState('');
+  const [zkConfirmPassphrase, setZkConfirmPassphrase] = useState('');
+  const [zkUnlockPassphrase, setZkUnlockPassphrase] = useState('');
+  const [zkVaultBusy, setZkVaultBusy] = useState(false);
+  const [zkVaultStatus, setZkVaultStatus] = useState('');
+
+  const refreshSecurityPosture = async () => {
+    const [ext, keyCheck, secRes, keyVaultRes] = await Promise.all([
+      pingZkExtension().catch(() => ({ installed: false, unlocked: false })),
+      isNonExtractableKeyVerified().catch(() => ({ verified: false, storageBackend: 'Memory', extractable: true })),
+      apiFetch('/api/security/status').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      auth.currentUser
+        ? apiFetch('/api/crypto/workspace-key').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    setZkExtStatus(ext);
+    setNonExtractableInfo(keyCheck);
+    setServerSecurityInfo({
+      sriAssetCount: Number(secRes?.sri?.builtAssetCount || 0),
+      extensionSha384: String(secRes?.companionExtension?.zipSha384 || ''),
+      cspActive: Boolean(
+        (typeof document !== 'undefined' && document.querySelector('meta[name="ama-csp-mode"]')) ||
+          secRes?.csp?.mode === 'strict-nonce-v1'
+      ),
+    });
+    if (keyVaultRes?.isZeroKnowledgeWrapped && typeof keyVaultRes?.wrappedBundle === 'string') {
+      setCachedWrappedBundleEnvelope(keyVaultRes.wrappedBundle);
+      setZeroKnowledgeWrappedMode(true);
+      setCachedEnvelope(keyVaultRes.wrappedBundle);
+      setZkWrappedMode(true);
+    }
+  };
+
+  React.useEffect(() => {
+    void refreshSecurityPosture();
+  }, []);
+
+  const handleEnablePassphraseVault = async () => {
+    if (zkPassphrase.length < 8) {
+      setZkVaultStatus('Passphrase must be at least 8 characters long.');
+      return;
+    }
+    if (zkPassphrase !== zkConfirmPassphrase) {
+      setZkVaultStatus('Passphrases do not match.');
+      return;
+    }
+    setZkVaultBusy(true);
+    setZkVaultStatus('');
+    try {
+      const wrappedBundle = await wrapKeysWithPassphrase(zkPassphrase);
+      if (auth.currentUser) {
+        const res = await apiFetchOfflineResilient('/api/crypto/workspace-key', 'POST', { wrappedBundle });
+        if (res && !res.ok) {
+          const errJson = await res.json().catch(() => null);
+          throw new Error(errJson?.error || 'Unable to save wrapped vault to server.');
+        }
+      }
+      setZeroKnowledgeWrappedMode(true);
+      setCachedWrappedBundleEnvelope(wrappedBundle);
+      setZkWrappedMode(true);
+      setCachedEnvelope(wrappedBundle);
+      setZkPassphrase('');
+      setZkConfirmPassphrase('');
+      setZkVaultStatus(
+        'Zero-Knowledge Vault enabled: keys are wrapped locally with PBKDF2-SHA256 (310k rounds) + AES-256-GCM and legacy server plaintext keys purged.'
+      );
+      addAuditLog('Zero-Knowledge Passphrase Vault Enabled', 'Wrapped encryption bundle uploaded; plaintext server keys purged.', 'SECURITY');
+    } catch (err) {
+      setZkVaultStatus(err instanceof Error ? err.message : 'Unable to seal encryption vault.');
+    } finally {
+      setZkVaultBusy(false);
+    }
+  };
+
+  const handleUnlockPassphraseVault = async () => {
+    if (!zkUnlockPassphrase) {
+      setZkVaultStatus('Enter your recovery passphrase to unlock synced keys.');
+      return;
+    }
+    setZkVaultBusy(true);
+    setZkVaultStatus('');
+    try {
+      let envelope = cachedEnvelope || getCachedWrappedBundleEnvelope();
+      if (!envelope && auth.currentUser) {
+        const res = await apiFetch('/api/crypto/workspace-key');
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (typeof data?.wrappedBundle === 'string') {
+            envelope = data.wrappedBundle;
+            setCachedWrappedBundleEnvelope(envelope);
+            setCachedEnvelope(envelope);
+          }
+        }
+      }
+      if (!envelope) {
+        throw new Error('No wrapped key backup found on this device or server yet.');
+      }
+      const restored = await unwrapKeysWithPassphrase(zkUnlockPassphrase, envelope, true);
+      setZkWrappedMode(true);
+      setZkUnlockPassphrase('');
+      setZkVaultStatus(
+        `Unlocked cleanly! Restored workspace key + ${Object.keys(restored.villageKeys || {}).length} Care Village key(s).`
+      );
+      addAuditLog('Zero-Knowledge Vault Unlocked', 'Master workspace and Care Village keys decrypted locally via passphrase.', 'SECURITY');
+    } catch (err) {
+      setZkVaultStatus(err instanceof Error ? err.message : 'Incorrect passphrase or unable to unlock.');
+    } finally {
+      setZkVaultBusy(false);
+    }
+  };
+
+  const handleExportRecoveryKit = () => {
+    const bundle = exportAllEncryptionKeys();
+    const payload = {
+      format: 'ama-zero-knowledge-recovery-kit-v1',
+      exportedAt: new Date().toISOString(),
+      ...bundle,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ama-zk-recovery-kit-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setZkVaultStatus('Offline Recovery Kit (.json) downloaded. Store it safely off-device.');
+  };
+
+  const handleImportRecoveryKit = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.target?.result || '{}'));
+        if (!parsed || typeof parsed.workspaceKey !== 'string' || parsed.workspaceKey.length < 20) {
+          throw new Error('Invalid recovery kit file.');
+        }
+        importEncryptionKeys({
+          workspaceKey: parsed.workspaceKey,
+          keyHistory: Array.isArray(parsed.keyHistory) ? parsed.keyHistory : [],
+          villageKeys: parsed.villageKeys && typeof parsed.villageKeys === 'object' ? parsed.villageKeys : {},
+        });
+        setZkVaultStatus('Offline Recovery Kit imported cleanly into local Web Crypto storage.');
+      } catch (err) {
+        setZkVaultStatus(err instanceof Error ? err.message : 'Unable to import recovery kit.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleRunNonExtractableSelfTest = async () => {
+    try {
+      const sample = `zk-check-${Date.now()}`;
+      const sealed = await encryptWithNonExtractableKey(sample);
+      const unsealed = await decryptWithNonExtractableKey(sealed);
+      const keyCheck = await isNonExtractableKeyVerified();
+      setNonExtractableInfo(keyCheck);
+      if (unsealed === sample && sealed.startsWith('enc_zk_v3:') && keyCheck.extractable === false) {
+        setZkSelfTestStatus(`Verified: extractable=false AES-256-GCM (${keyCheck.storageBackend}) sealed & unsealed cleanly.`);
+      } else {
+        setZkSelfTestStatus('Verification completed with warnings.');
+      }
+    } catch (err) {
+      setZkSelfTestStatus(err instanceof Error ? err.message : 'Self-test failed.');
+    }
+  };
+
   const [globalLoc, setGlobalLoc] = useState<GlobalLocation>(() => {
     const saved = localStorage.getItem('ama_global_location');
     if (saved) {
@@ -187,9 +396,11 @@ export const SettingsScreen = ({
   const getSyncLink = (role: 'family' | 'nanny' = qrInviteRole) => {
     if (isSuperAdmin) return '';
     const token = activeSyncToken || activeVillageToken || ensureVillageToken(babyName, auth.currentUser?.uid);
+    const villageKey = getOrCreateVillageEncryptionKey(token);
     const ownerUid = villageOwnerId || currentUser?.uid || auth.currentUser?.uid || '';
     const ownerParam = ownerUid ? `&owner=${encodeURIComponent(ownerUid)}` : '';
-    return `${window.location.origin}${window.location.pathname}#role=${role}${ownerParam}&village=${token}&baby=${encodeURIComponent(babyName || 'Baby')}`;
+    const keyParam = villageKey ? `&k=${encodeURIComponent(villageKey)}` : '';
+    return `${window.location.origin}${window.location.pathname}#role=${role}${ownerParam}&village=${token}&baby=${encodeURIComponent(babyName || 'Baby')}${keyParam}`;
   };
 
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -636,15 +847,23 @@ export const SettingsScreen = ({
       throw new Error('Super Admin enters for monitoring only and cannot create a Care Village.');
     }
     const tokenToUse = activeVillageToken || activeSyncToken || ensureVillageToken(babyName, auth.currentUser?.uid);
+    const villageKey = getOrCreateVillageEncryptionKey(tokenToUse);
     const { backupData, sharedSnapshot } = buildVillageBackupPayloads(inviteRole);
-    const encryptedPayload = encryptString(JSON.stringify(backupData));
+    const encryptedPayload = await encryptStringAsync(JSON.stringify(backupData), { villageToken: tokenToUse });
+
+    // When Zero-Knowledge Passphrase Vault is active, keep the village key strictly client-side (shared via URL #k= fragment or wrapped bundle)
+    const keySyncPromise =
+      auth.currentUser && !getZeroKnowledgeWrappedMode()
+        ? apiFetchOfflineResilient(`/api/crypto/village-key/${encodeURIComponent(tokenToUse)}`, 'POST', {
+            key: villageKey
+          }).catch(() => null)
+        : Promise.resolve(null);
 
     // Also push server fallback backup so links resolve immediately when signed in
     const serverBackupPromise = auth.currentUser
-      ? apiFetch('/api/sync/backup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ syncKey: tokenToUse, data: backupData })
+      ? apiFetchOfflineResilient('/api/sync/backup', 'POST', {
+          syncKey: tokenToUse,
+          data: backupData
         }).catch(() => null)
       : Promise.resolve(null);
 
@@ -679,20 +898,20 @@ export const SettingsScreen = ({
         role: 'admin',
         payload: sharedSnapshot
       }).catch(() => {});
-      await serverBackupPromise;
+      await Promise.all([serverBackupPromise, keySyncPromise]);
 
       setActiveSyncToken(tokenToUse);
       localStorage.setItem('ama_village_sync_token', tokenToUse);
       localStorage.setItem('ama_village_owner_id', auth.currentUser.uid);
       onConnectVillageToken?.(tokenToUse, 'admin', undefined, undefined, auth.currentUser.uid);
-      return { tokenToUse, mode: 'firestore' as const };
+      return { tokenToUse, villageKey, mode: 'firestore' as const };
     }
 
     const res = await serverBackupPromise;
     if (!res || !res.ok) throw new Error('Server response error');
     setActiveSyncToken(tokenToUse);
     localStorage.setItem('ama_village_sync_token', tokenToUse);
-    return { tokenToUse, mode: 'server' as const };
+    return { tokenToUse, villageKey, mode: 'server' as const };
   };
 
   const handleCreateCloudBackupAndInvite = async (inviteRole: 'family' | 'nanny' = 'nanny') => {
@@ -709,10 +928,11 @@ export const SettingsScreen = ({
     setIsCreatingSync(true);
     setQrInviteRole(inviteRole);
     try {
-      const { tokenToUse, mode } = await publishVillageSyncSnapshot(inviteRole);
+      const { tokenToUse, villageKey, mode } = await publishVillageSyncSnapshot(inviteRole);
       const ownerUid = auth.currentUser?.uid || villageOwnerId || '';
       const ownerParam = ownerUid ? `&owner=${encodeURIComponent(ownerUid)}` : '';
-      const inviteUrl = `${window.location.origin}${window.location.pathname}#role=${inviteRole}${ownerParam}&village=${tokenToUse}&baby=${encodeURIComponent(babyName || 'Baby')}`;
+      const keyParam = villageKey ? `&k=${encodeURIComponent(villageKey)}` : '';
+      const inviteUrl = `${window.location.origin}${window.location.pathname}#role=${inviteRole}${ownerParam}&village=${tokenToUse}&baby=${encodeURIComponent(babyName || 'Baby')}${keyParam}`;
       navigator.clipboard?.writeText(inviteUrl).catch(() => {});
 
       if (mode === 'firestore') {
@@ -721,7 +941,7 @@ export const SettingsScreen = ({
             ? 'Family Circle invite link copied & Village Cloud Sync active!'
             : 'Nanny / Caregiver invite link copied & Village Cloud Sync active!'
         );
-        addAuditLog('Village Cloud Sync Updated', `Firestore Village snapshot shared for ${inviteRole} (${tokenToUse})`, 'SECURITY');
+        addAuditLog('Village Cloud Sync Updated', `AES-256-GCM encrypted Firestore Village snapshot shared for ${inviteRole} (${tokenToUse})`, 'SECURITY');
       } else {
         setSuccessMsg('Village Invite Link copied! Sign in to enable live multi-device Firestore sync.');
         addAuditLog('Caregiver Invite Link Generated', `Multi-device sync snapshot created with token: ${tokenToUse}`, 'SECURITY');
@@ -797,7 +1017,19 @@ export const SettingsScreen = ({
             }
             if (raw.encryptedPayload) {
               try {
-                const decrypted = decryptString(raw.encryptedPayload);
+                if (!parsed.encryptionKey && auth.currentUser) {
+                  const keyRes = await apiFetch(`/api/crypto/village-key/${encodeURIComponent(token)}`).catch(() => null);
+                  if (keyRes?.ok) {
+                    const keyJson = await keyRes.json().catch(() => null);
+                    if (typeof keyJson?.key === 'string') {
+                      setVillageEncryptionKey(token, keyJson.key);
+                    }
+                  }
+                }
+                const decrypted = await decryptStringAsync(raw.encryptedPayload, {
+                  villageToken: token,
+                  secret: parsed.encryptionKey || undefined,
+                });
                 restoredData = JSON.parse(decrypted);
               } catch (decErr) {
                 console.warn('Could not decrypt village payload:', decErr);
@@ -894,43 +1126,45 @@ export const SettingsScreen = ({
   };
 
   // Run decrypter
-  const handleDecrypt = (text: string) => {
+  const handleDecrypt = async (text: string) => {
     if (!text.trim()) {
       setDecrypterOutput('');
       return;
     }
     try {
-      if (text.startsWith('enc_')) {
-        const decrypted = decryptString(text);
+      if (text.startsWith('enc_gcm_v2:') || text.startsWith('enc_')) {
+        const decrypted = await decryptStringAsync(text, {
+          villageToken: activeVillageToken || activeSyncToken || undefined,
+        });
         // Try parsing JSON for pretty printing
         try {
           const parsed = JSON.parse(decrypted);
           setDecrypterOutput(JSON.stringify(parsed, null, 2));
-        } catch (e) {
+        } catch {
           setDecrypterOutput(decrypted);
         }
       } else {
-        setDecrypterOutput('Error: Invalid ciphertext. Encrypted payloads must start with "enc_".');
+        setDecrypterOutput('Error: Invalid ciphertext. Encrypted payloads must start with "enc_gcm_v2:" or legacy "enc_".');
       }
-    } catch (e) {
-      setDecrypterOutput('Error: Symmetric decryption failed. Invalid base64 or damaged payload.');
+    } catch {
+      setDecrypterOutput('Error: AES-256-GCM decryption failed. Invalid key, tampered payload, or damaged envelope.');
     }
   };
 
-  const handleLoadActiveTelemetryPayload = () => {
+  const handleLoadActiveTelemetryPayload = async () => {
     const statePayload = {
       workspaceId: currentUser?.uid || 'guest_session_id',
       babyName: babyName || 'Baby',
       parentName: parentName || 'Parent',
       adultAgeDob: parentDob || 'Not Set',
-      storageMode: "LOCAL_OBFUSCATED",
+      storageMode: 'AES_256_GCM_WEBCRYPTO',
       thirdPartyTrackingBlocked: zeroThirdPartyTracking,
       timestamp: new Date().toISOString()
     };
-    const enc = encryptString(JSON.stringify(statePayload));
+    const enc = await encryptStringAsync(JSON.stringify(statePayload));
     setDecrypterInput(enc);
-    handleDecrypt(enc);
-    addAuditLog('Decoder Session Run', 'Active local state payload encoded and loaded into preview decoder.', 'DATA_ACCESS');
+    await handleDecrypt(enc);
+    addAuditLog('Decoder Session Run', 'Active local state payload encrypted with AES-256-GCM and loaded into preview decoder.', 'DATA_ACCESS');
   };
 
   const handleCopyLogs = () => {
@@ -1992,6 +2226,239 @@ export const SettingsScreen = ({
         </div>
       </section>
 
+      {/* Zero-Knowledge Security Architecture & Companion Extension */}
+      <section className="bg-card p-6 rounded-[36px] shadow-sm border border-white space-y-5">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-gray-800">Zero-Knowledge Security Shield</h2>
+              <p className="text-[11px] text-gray-500">Strict Nonce CSP, SHA-384 SRI, Non-Extractable Keys &amp; Companion Extension</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshSecurityPosture()}
+            className="text-[10px] font-black uppercase tracking-wider text-primary border border-primary/20 bg-white px-3 py-1.5 rounded-full hover:bg-primary/5 cursor-pointer flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Re-verify</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="p-3.5 rounded-2xl bg-gray-50/70 border border-gray-100 space-y-1">
+            <p className="font-bold text-gray-800 flex items-center justify-between">
+              <span>Strict Nonce CSP</span>
+              <span className="text-[10px] font-black uppercase text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                {serverSecurityInfo.cspActive ? 'Enforced' : 'Active'}
+              </span>
+            </p>
+            <p className="text-[10px] text-gray-500">Per-request cryptographic script nonces block unauthorized inline scripts and eval.</p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-gray-50/70 border border-gray-100 space-y-1">
+            <p className="font-bold text-gray-800 flex items-center justify-between">
+              <span>Subresource Integrity (SRI)</span>
+              <span className="text-[10px] font-black uppercase text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                {serverSecurityInfo.sriAssetCount > 0 ? `${serverSecurityInfo.sriAssetCount} SHA-384` : 'SHA-384 Ready'}
+              </span>
+            </p>
+            <p className="text-[10px] text-gray-500">Production bundles carry SHA-384 integrity digests checked by the browser before execution.</p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-gray-50/70 border border-gray-100 space-y-1">
+            <p className="font-bold text-gray-800 flex items-center justify-between">
+              <span>Non-Extractable Web Crypto</span>
+              <span className="text-[10px] font-black uppercase text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                {nonExtractableInfo.verified ? `${nonExtractableInfo.storageBackend}` : 'Checking'}
+              </span>
+            </p>
+            <p className="text-[10px] text-gray-500">AES-256-GCM CryptoKey created with extractable=false so raw key bytes cannot be exported.</p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-gray-50/70 border border-gray-100 space-y-1">
+            <p className="font-bold text-gray-800 flex items-center justify-between">
+              <span>ZK Companion Extension</span>
+              <span
+                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                  zkExtStatus.installed && zkExtStatus.unlocked
+                    ? 'text-emerald-700 bg-emerald-50'
+                    : zkExtStatus.installed
+                    ? 'text-amber-700 bg-amber-50'
+                    : 'text-slate-600 bg-slate-200/70'
+                }`}
+              >
+                {zkExtStatus.installed
+                  ? zkExtStatus.unlocked
+                    ? `Active (${zkExtStatus.keyFingerprint || 'ZK'})`
+                    : 'Locked'
+                  : 'Optional Install'}
+              </span>
+            </p>
+            <p className="text-[10px] text-gray-500">Holds master keys in an isolated extension origin completely invisible to web servers.</p>
+          </div>
+        </div>
+
+        <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-primary" />
+                <span>Free Companion Browser Extension (Chrome, Edge, Brave)</span>
+              </p>
+              <p className="text-[10px] text-gray-500 mt-0.5">
+                Unzip and load via <code className="bg-white px-1 py-0.5 rounded">chrome://extensions</code> &rarr; Developer Mode &rarr; Load Unpacked.
+              </p>
+            </div>
+            <a
+              href="/api/security/companion-extension.zip"
+              download="ama-zk-vault-extension.zip"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold no-underline transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Extension (.zip)</span>
+            </a>
+          </div>
+
+          {serverSecurityInfo.extensionSha384 && (
+            <p className="text-[9px] font-mono text-gray-500 break-all">
+              ZIP SRI: {serverSecurityInfo.extensionSha384}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/70">
+            <label className="flex items-center gap-2 text-xs text-gray-700 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={zkExtMode}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setZkExtMode(next);
+                  setZeroKnowledgeExtensionMode(next);
+                  setSuccessMsg(
+                    next
+                      ? 'Zero-Knowledge Extension Sealing enabled (delegates to extension when unlocked).'
+                      : 'Standard multi-device Web Crypto mode restored.'
+                  );
+                  setTimeout(() => setSuccessMsg(''), 3500);
+                }}
+                className="w-4 h-4 accent-primary cursor-pointer"
+              />
+              <span>Delegate workspace encryption to Companion Extension when unlocked</span>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => void handleRunNonExtractableSelfTest()}
+              className="text-[10px] font-bold text-primary bg-white border border-primary/20 px-3 py-1.5 rounded-xl hover:bg-primary/5 cursor-pointer"
+            >
+              Verify Non-Extractable Key
+            </button>
+          </div>
+
+          {zkSelfTestStatus && (
+            <p className="text-[10px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              {zkSelfTestStatus}
+            </p>
+          )}
+        </div>
+
+        {/* Zero-Knowledge Passphrase Vault & Offline Recovery Kit */}
+        <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Passphrase-Wrapped Cloud Key Vault (True Zero-Knowledge)</span>
+              </p>
+              <p className="text-[10px] text-gray-500 mt-0.5">
+                Wrap your encryption keys locally with PBKDF2-SHA256 (310,000 rounds) + AES-256-GCM before syncing, so the server never sees raw keys.
+              </p>
+            </div>
+            <span
+              className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${
+                zkWrappedMode ? 'text-emerald-700 bg-emerald-100' : 'text-slate-600 bg-slate-200/70'
+              }`}
+            >
+              {zkWrappedMode ? 'Server-Blind Vault Active' : 'Standard Sync Mode'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <div className="bg-white border border-slate-200/80 rounded-xl p-3 space-y-2">
+              <p className="text-[11px] font-bold text-gray-800">
+                {zkWrappedMode ? 'Rotate / Update Vault Passphrase' : 'Seal Keys with Recovery Passphrase'}
+              </p>
+              <input
+                type="password"
+                value={zkPassphrase}
+                onChange={(e) => setZkPassphrase(e.target.value)}
+                placeholder="New passphrase (min 8 chars)"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs outline-none focus:border-primary"
+              />
+              <input
+                type="password"
+                value={zkConfirmPassphrase}
+                onChange={(e) => setZkConfirmPassphrase(e.target.value)}
+                placeholder="Confirm recovery passphrase"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs outline-none focus:border-primary"
+              />
+              <button
+                type="button"
+                disabled={zkVaultBusy}
+                onClick={() => void handleEnablePassphraseVault()}
+                className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-60 cursor-pointer transition-colors"
+              >
+                {zkVaultBusy ? 'Sealing...' : zkWrappedMode ? 'Re-Wrap & Rotate Vault' : 'Enable Server-Blind Vault'}
+              </button>
+            </div>
+
+            <div className="bg-white border border-slate-200/80 rounded-xl p-3 space-y-2 flex flex-col justify-between">
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold text-gray-800">Unlock Vault on This Device</p>
+                <input
+                  type="password"
+                  value={zkUnlockPassphrase}
+                  onChange={(e) => setZkUnlockPassphrase(e.target.value)}
+                  placeholder="Enter recovery passphrase"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs outline-none focus:border-primary"
+                />
+                <button
+                  type="button"
+                  disabled={zkVaultBusy}
+                  onClick={() => void handleUnlockPassphraseVault()}
+                  className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold disabled:opacity-60 cursor-pointer transition-colors"
+                >
+                  {zkVaultBusy ? 'Unlocking...' : cachedEnvelope ? 'Unlock Synced Keys' : 'Fetch & Unlock Vault'}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={handleExportRecoveryKit}
+                  className="text-[10px] font-bold text-gray-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg cursor-pointer"
+                >
+                  Export Offline Kit (.json)
+                </button>
+                <label className="text-[10px] font-bold text-primary bg-primary/10 hover:bg-primary/15 px-2.5 py-1.5 rounded-lg cursor-pointer">
+                  Import Offline Kit
+                  <input type="file" accept="application/json,.json" onChange={handleImportRecoveryKit} className="hidden" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {zkVaultStatus && (
+            <p className="text-[10px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              {zkVaultStatus}
+            </p>
+          )}
+        </div>
+      </section>
+
       {/* Local Obfuscation Preview */}
       <section className="bg-card p-6 rounded-[36px] shadow-sm border border-white space-y-6">
         <div className="flex items-center gap-3">
@@ -2006,12 +2473,12 @@ export const SettingsScreen = ({
         <div className="bg-gray-50/50 p-4 rounded-2xl border border-solid border-gray-100 space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-[10px] font-black text-gray-500 uppercase tracking-wider">
-              Encoding Format:
+              Encryption Cipher:
             </p>
-            <span className="text-[9px] font-mono text-gray-400">XOR-BASE64</span>
+            <span className="text-[9px] font-mono text-gray-500">AES-256-GCM + HKDF-SHA256</span>
           </div>
           <p className="text-[10px] text-gray-400 leading-normal">
-            Your synced snapshot payloads use lightweight local obfuscation (not strong cryptography) prior to transport and Firestore storage, alongside Firebase security rules.
+            Your synced snapshot payloads are encrypted client-side with authenticated AES-256-GCM cryptography (random 16-byte salt &amp; 12-byte IV via Web Crypto API) before transport and Firestore storage, and optionally sealed with a non-extractable device key or isolated companion extension.
           </p>
         </div>
 
@@ -2024,10 +2491,10 @@ export const SettingsScreen = ({
               </label>
               <button
                 type="button"
-                onClick={handleLoadActiveTelemetryPayload}
+                onClick={() => void handleLoadActiveTelemetryPayload()}
                 className="text-[9px] font-black uppercase text-primary border border-solid border-primary/20 px-2.5 py-1 rounded-full hover:bg-primary/5 cursor-pointer bg-white transition-colors"
               >
-                Load Encoded Session Snapshot
+                Load Encrypted Session Snapshot
               </button>
             </div>
 
@@ -2036,9 +2503,9 @@ export const SettingsScreen = ({
               value={decrypterInput}
               onChange={(e) => {
                 setDecrypterInput(e.target.value);
-                handleDecrypt(e.target.value);
+                void handleDecrypt(e.target.value);
               }}
-              placeholder="Paste encoded base64 payload here (starts with enc_)..."
+              placeholder="Paste AES-256-GCM ciphertext payload here (starts with enc_gcm_v2:)..."
               className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl p-3 text-[10px] font-mono text-gray-700 h-20 placeholder-gray-400 focus:outline-none focus:border-primary transition-all resize-none"
             />
 

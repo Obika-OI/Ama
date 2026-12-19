@@ -3,28 +3,50 @@ import assert from 'node:assert/strict';
 import {
   calculateBabyAge,
   formatCost,
-  encryptString,
-  decryptString,
-  encryptPayload,
-  decryptPayload,
+  encryptStringAsync,
+  decryptStringAsync,
+  encryptPayloadAsync,
+  decryptPayloadAsync,
   safeExternalUrl,
   stripHeavyMemoryImagesForSummary,
   mergeMemoryRecords,
 } from '../src/utils/helpers';
 
-test('encryptString / decryptString round-trip UTF-8 content cleanly', () => {
+test('encryptStringAsync / decryptStringAsync round-trip UTF-8 content with AES-256-GCM and random IVs', async () => {
   const sample = 'Ama Baby — Pap, Plantain & Crayfish 🍲 ₦2,500';
-  const encoded = encryptString(sample);
-  assert.ok(encoded.startsWith('enc_'));
-  assert.notEqual(encoded, sample);
-  assert.equal(decryptString(encoded), sample);
-  assert.equal(decryptString('plain-text'), 'plain-text');
+  const encoded1 = await encryptStringAsync(sample);
+  const encoded2 = await encryptStringAsync(sample);
+  assert.ok(encoded1.startsWith('enc_gcm_v2:'));
+  assert.notEqual(encoded1, sample);
+  assert.notEqual(encoded1, encoded2, 'Each encryption must use a fresh random salt and IV');
+  assert.equal(await decryptStringAsync(encoded1), sample);
+  assert.equal(await decryptStringAsync(encoded2), sample);
+  assert.equal(await decryptStringAsync('plain-text'), 'plain-text');
 });
 
-test('encryptPayload / decryptPayload preserve nested workspace objects', () => {
+test('encryptStringAsync rejects tampered ciphertext and wrong passphrase keys', async () => {
+  const encoded = await encryptStringAsync('Sensitive infant record', { secret: 'secret-alpha' });
+  const parts = encoded.split(':');
+  assert.equal(parts.length, 4);
+  const flippedChar = parts[3][0] === 'A' ? 'B' : 'A';
+  const tamperedCipher = `${flippedChar}${parts[3].slice(1)}`;
+  const tampered = `${parts[0]}:${parts[1]}:${parts[2]}:${tamperedCipher}`;
+
+  await assert.rejects(
+    () => decryptStringAsync(tampered, { secret: 'secret-alpha' }),
+    /AES-256-GCM decryption failed/
+  );
+  await assert.rejects(
+    () => decryptStringAsync(encoded, { secret: 'wrong-secret' }),
+    /AES-256-GCM decryption failed/
+  );
+});
+
+test('encryptPayloadAsync / decryptPayloadAsync preserve nested workspace objects', async () => {
   const payload = { babyName: 'Amara', fluidTarget: 320, logs: [{ id: '1', ml: 120 }] };
-  const encoded = encryptPayload(payload);
-  assert.deepEqual(decryptPayload(encoded), payload);
+  const encoded = await encryptPayloadAsync(payload);
+  assert.ok(encoded.startsWith('enc_gcm_v2:'));
+  assert.deepEqual(await decryptPayloadAsync(encoded), payload);
 });
 
 test('safeExternalUrl accepts http/https and optional data:image while rejecting javascript URIs', () => {

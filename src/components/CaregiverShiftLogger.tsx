@@ -29,7 +29,7 @@ import {
 import { onAuthStateChanged } from 'firebase/auth';
 import { upsertVillageBabyLog, deleteVillageBabyLog } from '../utils/villageSync';
 import { createSecureId } from '../utils/ids';
-import { decryptString } from '../utils/helpers';
+import { decryptStringAsync } from '../utils/helpers';
 
 export interface CaregiverShiftRecord {
   id: string;
@@ -757,23 +757,25 @@ const CaregiverShiftHistoryInner: React.FC<CaregiverShiftHistoryViewProps> = ({
         unsubVillageDoc = onSnapshot(
           doc(db, 'villages', token),
           (vSnap) => {
-            villageDocMap.clear();
-            if (vSnap.exists()) {
-              const vData = vSnap.data();
-              if (typeof vData.encryptedPayload === 'string' && vData.encryptedPayload) {
-                try {
-                  const parsed = JSON.parse(decryptString(vData.encryptedPayload));
-                  if (Array.isArray(parsed?.caregiverShifts)) {
-                    parsed.caregiverShifts.forEach((s: CaregiverShiftRecord) => {
-                      if (s?.id) villageDocMap.set(s.id, s);
-                    });
+            void (async () => {
+              villageDocMap.clear();
+              if (vSnap.exists()) {
+                const vData = vSnap.data();
+                if (typeof vData.encryptedPayload === 'string' && vData.encryptedPayload) {
+                  try {
+                    const parsed = JSON.parse(await decryptStringAsync(vData.encryptedPayload, { villageToken: token }));
+                    if (Array.isArray(parsed?.caregiverShifts)) {
+                      parsed.caregiverShifts.forEach((s: CaregiverShiftRecord) => {
+                        if (s?.id) villageDocMap.set(s.id, s);
+                      });
+                    }
+                  } catch (decryptErr) {
+                    console.warn('Village doc shift decrypt skipped:', decryptErr);
                   }
-                } catch (decryptErr) {
-                  console.warn('Village doc shift decrypt skipped:', decryptErr);
                 }
               }
-            }
-            mergeAndPublish();
+              mergeAndPublish();
+            })();
           },
           (err) => console.warn('Village doc listener warning:', err)
         );

@@ -31,6 +31,16 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../firebase';
 import { apiFetch } from '../utils/apiClient';
 import {
+  deriveNonExtractableMonitorMediaKey,
+  encryptMonitorMediaPayload,
+  decryptMonitorMediaPayload,
+  isEncryptedMonitorMedia,
+  getVillageEncryptionKey,
+  getOrCreateVillageEncryptionKey,
+  setVillageEncryptionKey,
+  getZeroKnowledgeWrappedMode,
+} from '../utils/helpers';
+import {
   listLocalMonitorClips,
   saveLocalMonitorClip,
   getLocalMonitorClipBlob,
@@ -78,12 +88,69 @@ interface VillageNoteEvent {
   timestamp: string;
 }
 
-const ICE_SERVERS: RTCConfiguration = {
+const DEFAULT_ICE_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ],
+  iceCandidatePoolSize: 6,
+  bundlePolicy: 'max-bundle',
+  rtcpMuxPolicy: 'require',
 };
+
+function encodeInt16ToBase64(samples: Int16Array): string {
+  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function decodeBase64ToInt16(b64: string): Int16Array | null {
+  try {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Int16Array(bytes.buffer);
+  } catch {
+    return null;
+  }
+}
+
+function downsampleTo16kInt16(floatSamples: Float32Array, inputRate: number): Int16Array {
+  const targetRate = 16000;
+  if (inputRate <= targetRate) {
+    const out = new Int16Array(floatSamples.length);
+    for (let i = 0; i < floatSamples.length; i++) {
+      const clamped = Math.max(-1, Math.min(1, floatSamples[i]));
+      out[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+    }
+    return out;
+  }
+  const ratio = inputRate / targetRate;
+  const newLength = Math.max(1, Math.floor(floatSamples.length / ratio));
+  const out = new Int16Array(newLength);
+  for (let i = 0; i < newLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(floatSamples.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      sum += floatSamples[j];
+      count++;
+    }
+    const sample = count > 0 ? sum / count : 0;
+    const clamped = Math.max(-1, Math.min(1, sample));
+    out[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+  }
+  return out;
+}
 
 const ROLE_DISPLAY: Record<string, string> = {
   admin: 'Parent',
@@ -182,8 +249,20 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   const pendingBroadcasterCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const peerConnStatusRef = useRef<Map<string, string>>(new Map());
 
+  const iceConfigRef = useRef<RTCConfiguration>(DEFAULT_ICE_CONFIG);
+  const iceRestartCountsRef = useRef<Map<string, number>>(new Map());
+  const monitorMediaKeyRef = useRef<CryptoKey | null>(null);
+  const monitorMediaKeyPromiseRef = useRef<Promise<CryptoKey | null> | null>(null);
+  const lastMediaKeyRefreshAtRef = useRef<number>(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const broadcasterAudioProcRef = useRef<ScriptProcessorNode | null>(null);
+  const broadcasterPcmBufferRef = useRef<number[]>([]);
+  const viewerAudioCtxRef = useRef<AudioContext | null>(null);
+  const viewerAudioGainRef = useRef<GainNode | null>(null);
+  const viewerRelayAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const viewerAudioNextPlayAtRef = useRef<number>(0);
+
   const motionTimerRef = useRef<number | null>(null);
   const relayTimerRef = useRef<number | null>(null);
   const roomCheckHeartbeatTimerRef = useRef<number | null>(null);
@@ -216,6 +295,8 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   viewersRef.current = viewers;
   const isViewerMutedRef = useRef(isViewerMuted);
   isViewerMutedRef.current = isViewerMuted;
+  const isMicMutedRef = useRef(isMicMuted);
+  isMicMutedRef.current = isMicMuted;
   const latestInsight = insights[0] || null;
 
   useEffect(() => {
@@ -288,23 +369,109 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     [relayFrameUrl]
   );
 
-  const pushRelayFrameNow = useCallback(() => {
+  const ensureMonitorMediaKey = useCallback(async (forceRefresh = false): Promise<CryptoKey | null> => {
+    if (!forceRefresh && monitorMediaKeyRef.current) {
+      return monitorMediaKeyRef.current;
+    }
+    if (!normalizedToken) return null;
+    if (!forceRefresh && monitorMediaKeyPromiseRef.current) {
+      return monitorMediaKeyPromiseRef.current;
+    }
+
+    const work = (async () => {
+      try {
+        let keyStr = getVillageEncryptionKey(normalizedToken);
+        if ((!keyStr || forceRefresh) && auth.currentUser) {
+          try {
+            const keyRes = await apiFetch(`/api/crypto/village-key/${encodeURIComponent(normalizedToken)}`);
+            if (keyRes.ok) {
+              const keyJson = await keyRes.json().catch(() => null);
+              if (!keyJson?.isZeroKnowledgeWrapped && typeof keyJson?.key === 'string' && keyJson.key.length >= 20) {
+                setVillageEncryptionKey(normalizedToken, keyJson.key);
+                keyStr = keyJson.key;
+              }
+            }
+          } catch {
+            // Fall through cleanly
+          }
+        }
+        if (!keyStr && modeRef.current === 'camera' && auth.currentUser) {
+          keyStr = getOrCreateVillageEncryptionKey(normalizedToken);
+          if (!getZeroKnowledgeWrappedMode()) {
+            void apiFetch(`/api/crypto/village-key/${encodeURIComponent(normalizedToken)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ key: keyStr }),
+            }).catch(() => {});
+          }
+        }
+        const derived = await deriveNonExtractableMonitorMediaKey(normalizedToken, keyStr || undefined);
+        monitorMediaKeyRef.current = derived;
+        return derived;
+      } catch {
+        return null;
+      } finally {
+        monitorMediaKeyPromiseRef.current = null;
+      }
+    })();
+
+    monitorMediaKeyPromiseRef.current = work;
+    return work;
+  }, [normalizedToken]);
+
+  const decryptMonitorPacketWithRetry = useCallback(
+    async (encryptedMedia: string): Promise<any | null> => {
+      if (!normalizedToken || !isEncryptedMonitorMedia(encryptedMedia)) return null;
+      const key = await ensureMonitorMediaKey(false);
+      if (!key) return null;
+      try {
+        return await decryptMonitorMediaPayload(key, normalizedToken, encryptedMedia);
+      } catch {
+        const now = Date.now();
+        if (now - lastMediaKeyRefreshAtRef.current > 3000) {
+          lastMediaKeyRefreshAtRef.current = now;
+          monitorMediaKeyRef.current = null;
+          const refreshedKey = await ensureMonitorMediaKey(true);
+          if (refreshedKey) {
+            return await decryptMonitorMediaPayload(refreshedKey, normalizedToken, encryptedMedia).catch(() => null);
+          }
+        }
+        return null;
+      }
+    },
+    [ensureMonitorMediaKey, normalizedToken]
+  );
+
+  const pushRelayFrameNow = useCallback(async () => {
     if (modeRef.current !== 'camera' || viewersRef.current.length === 0) return;
     const anyPeerPendingOrFailed =
       forceRelayRef.current ||
       viewersRef.current.some((v) => peerConnStatusRef.current.get(v.peerId) !== 'connected');
     if (!anyPeerPendingOrFailed) return;
 
-    const frame = captureSnapshotFromActiveStage(480, 0.58);
-    if (frame && frame.length < 175_000) {
+    const mediaKey = await ensureMonitorMediaKey(false);
+    if (!mediaKey || !normalizedToken) return;
+
+    let frame = captureSnapshotFromActiveStage(480, 0.6);
+    if (frame && frame.length >= 165_000) {
+      frame = captureSnapshotFromActiveStage(360, 0.44);
+    }
+    if (!frame || frame.length >= 175_000) return;
+
+    const encryptedMedia = await encryptMonitorMediaPayload(mediaKey, normalizedToken, {
+      k: 'v',
+      frameData: frame,
+      motionScore: motionScoreRef.current,
+      audioDb: audioDbRef.current,
+    }).catch(() => '');
+
+    if (encryptedMedia && encryptedMedia.length < 255_000) {
       sendWs({
         type: 'relay-frame',
-        frameData: frame,
-        motionScore: motionScoreRef.current,
-        audioDb: audioDbRef.current,
+        encryptedMedia,
       });
     }
-  }, [captureSnapshotFromActiveStage, sendWs]);
+  }, [captureSnapshotFromActiveStage, ensureMonitorMediaKey, normalizedToken, sendWs]);
 
   const stopRecordingInternal = useCallback(() => {
     if (autoClipStopTimerRef.current) {
@@ -340,10 +507,19 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       if (modeRef.current === 'camera') {
         streamToRecord = localStreamRef.current;
       } else if (modeRef.current === 'monitor') {
-        if (remoteStreamRef.current && remoteStreamRef.current.getTracks().length > 0) {
+        if (remoteStreamRef.current && remoteStreamRef.current.getTracks().length > 0 && !forceRelayRef.current) {
           streamToRecord = remoteStreamRef.current;
         } else if (relayRecordCanvasRef.current) {
-          streamToRecord = relayRecordCanvasRef.current.captureStream(4);
+          const canvasStream = relayRecordCanvasRef.current.captureStream(6);
+          const relayAudioTracks = viewerRelayAudioDestRef.current?.stream?.getAudioTracks() || [];
+          if (relayAudioTracks.length > 0) {
+            streamToRecord = new MediaStream([
+              ...canvasStream.getVideoTracks(),
+              ...relayAudioTracks,
+            ]);
+          } else {
+            streamToRecord = canvasStream;
+          }
         }
       }
 
@@ -624,6 +800,15 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         window.clearInterval(roomCheckHeartbeatTimerRef.current);
         roomCheckHeartbeatTimerRef.current = null;
       }
+      if (broadcasterAudioProcRef.current) {
+        try {
+          broadcasterAudioProcRef.current.disconnect();
+        } catch {
+          // Ignore
+        }
+        broadcasterAudioProcRef.current = null;
+      }
+      broadcasterPcmBufferRef.current = [];
       if (audioCtxRef.current) {
         try {
           await audioCtxRef.current.close();
@@ -633,6 +818,18 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         audioCtxRef.current = null;
         analyserRef.current = null;
       }
+      if (viewerAudioCtxRef.current) {
+        try {
+          await viewerAudioCtxRef.current.close();
+        } catch {
+          // Ignore
+        }
+        viewerAudioCtxRef.current = null;
+        viewerAudioGainRef.current = null;
+        viewerRelayAudioDestRef.current = null;
+        viewerAudioNextPlayAtRef.current = 0;
+      }
+      iceRestartCountsRef.current.clear();
 
       broadcasterPcsRef.current.forEach((pc) => {
         try {
@@ -692,7 +889,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         }
       }
 
-      const pc = new RTCPeerConnection(ICE_SERVERS);
+      const pc = new RTCPeerConnection(iceConfigRef.current);
       broadcasterPcsRef.current.set(viewerPeerId, pc);
       peerConnStatusRef.current.set(viewerPeerId, 'connecting');
 
@@ -711,13 +908,41 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         }
       };
 
+      const attemptIceRestart = async () => {
+        const attempts = iceRestartCountsRef.current.get(viewerPeerId) || 0;
+        if (attempts >= 3 || modeRef.current !== 'camera' || pc.signalingState === 'closed') return;
+        iceRestartCountsRef.current.set(viewerPeerId, attempts + 1);
+        try {
+          if (typeof pc.restartIce === 'function') pc.restartIce();
+          const offer = await pc.createOffer({ iceRestart: true });
+          await pc.setLocalDescription(offer);
+          sendWs({
+            type: 'signal',
+            targetPeerId: viewerPeerId,
+            signalType: 'offer',
+            payload: { type: offer.type, sdp: offer.sdp },
+          });
+        } catch {
+          // Cross-carrier WSS audio+video relay continues uninterrupted
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
+          void attemptIceRestart();
+        } else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          iceRestartCountsRef.current.set(viewerPeerId, 0);
+        }
+      };
+
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState;
         peerConnStatusRef.current.set(viewerPeerId, state);
         if (state === 'connected') {
           setConnectionStatus('connected');
-        } else if (state === 'failed') {
+        } else if (state === 'failed' || state === 'disconnected') {
           setConnectionStatus(forceRelayRef.current ? 'relay' : 'connecting');
+          void attemptIceRestart();
         }
       };
 
@@ -744,60 +969,68 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   const handleOfferFromBroadcaster = useCallback(
     async (fromPeerId: string, sdpPayload: RTCSessionDescriptionInit) => {
       if (modeRef.current !== 'monitor') return;
-      if (viewerPcRef.current) {
-        try {
-          viewerPcRef.current.close();
-        } catch {
-          // Ignore
+      const canRenegotiateExisting =
+        viewerPcRef.current &&
+        viewerTargetBroadcasterRef.current === fromPeerId &&
+        viewerPcRef.current.signalingState !== 'closed';
+
+      const pc = canRenegotiateExisting
+        ? viewerPcRef.current!
+        : new RTCPeerConnection(iceConfigRef.current);
+
+      if (!canRenegotiateExisting) {
+        if (viewerPcRef.current) {
+          try {
+            viewerPcRef.current.close();
+          } catch {
+            // Ignore
+          }
         }
-      }
+        viewerTargetBroadcasterRef.current = fromPeerId;
+        pendingViewerCandidatesRef.current = [];
+        viewerPcRef.current = pc;
 
-      viewerTargetBroadcasterRef.current = fromPeerId;
-      pendingViewerCandidatesRef.current = [];
-
-      const pc = new RTCPeerConnection(ICE_SERVERS);
-      viewerPcRef.current = pc;
-
-      pc.onicecandidate = (ev) => {
-        if (ev.candidate) {
-          sendWs({
-            type: 'signal',
-            targetPeerId: fromPeerId,
-            signalType: 'ice',
-            payload: ev.candidate.toJSON(),
-          });
-        }
-      };
-
-      pc.ontrack = (ev) => {
-        const stream = ev.streams[0] || new MediaStream([ev.track]);
-        if (stream) {
-          remoteStreamRef.current = stream;
-          const el = remoteVideoRef.current;
-          if (el) {
-            if (el.srcObject !== stream) {
-              el.srcObject = stream;
-            }
-            el.muted = isViewerMutedRef.current;
-            el.play().catch(() => {
-              el.muted = true;
-              setIsViewerMuted(true);
-              el.play().catch(() => {});
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) {
+            sendWs({
+              type: 'signal',
+              targetPeerId: fromPeerId,
+              signalType: 'ice',
+              payload: ev.candidate.toJSON(),
             });
           }
-          setIsRemoteVideoReady(true);
-          setConnectionStatus('connected');
-        }
-      };
+        };
 
-      pc.onconnectionstatechange = () => {
-        const state = pc.connectionState;
-        if (state === 'connected') {
-          setConnectionStatus('connected');
-        } else if (state === 'failed' || state === 'disconnected') {
-          setConnectionStatus((prev) => (prev === 'relay' || relayFrameUrl ? 'relay' : 'connecting'));
-        }
-      };
+        pc.ontrack = (ev) => {
+          const stream = ev.streams[0] || new MediaStream([ev.track]);
+          if (stream) {
+            remoteStreamRef.current = stream;
+            const el = remoteVideoRef.current;
+            if (el) {
+              if (el.srcObject !== stream) {
+                el.srcObject = stream;
+              }
+              el.muted = isViewerMutedRef.current;
+              el.play().catch(() => {
+                el.muted = true;
+                setIsViewerMuted(true);
+                el.play().catch(() => {});
+              });
+            }
+            setIsRemoteVideoReady(true);
+            setConnectionStatus('connected');
+          }
+        };
+
+        pc.onconnectionstatechange = () => {
+          const state = pc.connectionState;
+          if (state === 'connected') {
+            setConnectionStatus('connected');
+          } else if (state === 'failed' || state === 'disconnected') {
+            setConnectionStatus((prev) => (prev === 'relay' || relayFrameUrl ? 'relay' : 'connecting'));
+          }
+        };
+      }
 
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(sdpPayload));
@@ -815,7 +1048,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           payload: { type: answer.type, sdp: answer.sdp },
         });
       } catch {
-        // Relay frames will still render seamlessly if P2P negotiation hits firewall
+        // Relay video + audio frames continue seamlessly if P2P hits firewall
       }
     },
     [relayFrameUrl, sendWs]
@@ -837,6 +1070,25 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     const connectWs = async () => {
       if (cancelled || permanentClose || !auth.currentUser) return;
       try {
+        // Fetch zero-config public STUN configuration before opening signaling
+        try {
+          const iceRes = await apiFetch('/api/monitor/ice-config');
+          if (iceRes.ok) {
+            const iceJson = await iceRes.json().catch(() => null);
+            if (Array.isArray(iceJson?.iceServers) && iceJson.iceServers.length > 0) {
+              iceConfigRef.current = {
+                iceServers: iceJson.iceServers,
+                iceCandidatePoolSize: Number(iceJson.iceCandidatePoolSize) || 6,
+                bundlePolicy: 'max-bundle',
+                rtcpMuxPolicy: 'require',
+              };
+            }
+          }
+        } catch {
+          iceConfigRef.current = DEFAULT_ICE_CONFIG;
+        }
+        if (cancelled) return;
+
         const idToken = await auth.currentUser.getIdToken();
         if (cancelled) return;
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -946,7 +1198,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
               await handleOfferRef.current(fromPeerId, data.payload);
             } else if (data.signalType === 'answer' && modeRef.current === 'camera') {
               const pc = broadcasterPcsRef.current.get(fromPeerId);
-              if (pc && !pc.remoteDescription) {
+              if (pc && (pc.signalingState === 'have-local-offer' || !pc.remoteDescription)) {
                 await pc.setRemoteDescription(new RTCSessionDescription(data.payload)).catch(() => {});
                 const queued = pendingBroadcasterCandidatesRef.current.get(fromPeerId) || [];
                 pendingBroadcasterCandidatesRef.current.delete(fromPeerId);
@@ -977,27 +1229,90 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           }
 
           if (data.type === 'relay-frame' && modeRef.current === 'monitor') {
-            if (typeof data.frameData === 'string') {
-              setRelayFrameUrl(data.frameData);
-              if (typeof data.motionScore === 'number') setMotionScore(data.motionScore);
-              if (typeof data.audioDb === 'number') setAudioDb(data.audioDb);
-              setConnectionStatus((prev) => (prev === 'connected' ? 'connected' : 'relay'));
+            if (typeof data.encryptedMedia === 'string') {
+              const decoded = await decryptMonitorPacketWithRetry(data.encryptedMedia);
+              if (
+                decoded &&
+                decoded.k === 'v' &&
+                typeof decoded.frameData === 'string' &&
+                decoded.frameData.startsWith('data:image/jpeg;base64,')
+              ) {
+                setRelayFrameUrl(decoded.frameData);
+                if (typeof decoded.motionScore === 'number') setMotionScore(decoded.motionScore);
+                if (typeof decoded.audioDb === 'number') setAudioDb(decoded.audioDb);
+                setConnectionStatus((prev) => (prev === 'connected' && !forceRelayRef.current ? 'connected' : 'relay'));
 
-              // Draw frame onto hidden relay recording canvas so viewers can record on cross-network relay
-              const recCanvas = relayRecordCanvasRef.current;
-              if (recCanvas) {
-                const img = new Image();
-                img.onload = () => {
-                  const ctx = recCanvas.getContext('2d');
-                  if (ctx) {
-                    recCanvas.width = img.width || 480;
-                    recCanvas.height = img.height || 360;
-                    ctx.drawImage(img, 0, 0, recCanvas.width, recCanvas.height);
-                  }
-                };
-                img.src = data.frameData;
+                // Draw decrypted frame onto hidden relay recording canvas
+                const recCanvas = relayRecordCanvasRef.current;
+                if (recCanvas) {
+                  const img = new Image();
+                  img.onload = () => {
+                    const ctx = recCanvas.getContext('2d');
+                    if (ctx) {
+                      recCanvas.width = img.width || 480;
+                      recCanvas.height = img.height || 360;
+                      ctx.drawImage(img, 0, 0, recCanvas.width, recCanvas.height);
+                    }
+                  };
+                  img.src = decoded.frameData;
+                }
               }
             }
+            return;
+          }
+
+          if (data.type === 'relay-audio' && modeRef.current === 'monitor') {
+            const shouldUseRelayAudio =
+              forceRelayRef.current ||
+              !remoteStreamRef.current ||
+              viewerPcRef.current?.connectionState !== 'connected';
+            if (!shouldUseRelayAudio || typeof data.encryptedMedia !== 'string') return;
+
+            const decoded = await decryptMonitorPacketWithRetry(data.encryptedMedia);
+            if (!decoded || decoded.k !== 'a' || typeof decoded.pcmB64 !== 'string') return;
+
+            const samplesInt16 = decodeBase64ToInt16(decoded.pcmB64);
+            if (!samplesInt16 || samplesInt16.length === 0) return;
+
+            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+            if (!AudioCtx) return;
+
+            if (!viewerAudioCtxRef.current) {
+              const ctx = new AudioCtx();
+              const gain = ctx.createGain();
+              gain.gain.value = isViewerMutedRef.current ? 0 : 1;
+              const recDest = ctx.createMediaStreamDestination();
+              gain.connect(ctx.destination);
+              gain.connect(recDest);
+              viewerAudioCtxRef.current = ctx;
+              viewerAudioGainRef.current = gain;
+              viewerRelayAudioDestRef.current = recDest;
+              viewerAudioNextPlayAtRef.current = ctx.currentTime + 0.05;
+            }
+
+            const ctx = viewerAudioCtxRef.current;
+            const gain = viewerAudioGainRef.current;
+            if (!ctx || !gain) return;
+            if (ctx.state === 'suspended' && !isViewerMutedRef.current) {
+              void ctx.resume().catch(() => {});
+            }
+
+            const sampleRate = Number(decoded.sampleRate) || 16000;
+            const audioBuf = ctx.createBuffer(1, samplesInt16.length, sampleRate);
+            const channel = audioBuf.getChannelData(0);
+            for (let i = 0; i < samplesInt16.length; i++) {
+              channel[i] = samplesInt16[i] / 32768;
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = audioBuf;
+            src.connect(gain);
+
+            const now = ctx.currentTime;
+            if (viewerAudioNextPlayAtRef.current < now || viewerAudioNextPlayAtRef.current > now + 0.45) {
+              viewerAudioNextPlayAtRef.current = now + 0.04;
+            }
+            src.start(viewerAudioNextPlayAtRef.current);
+            viewerAudioNextPlayAtRef.current += audioBuf.duration;
             return;
           }
 
@@ -1177,7 +1492,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       localVideoRef.current.play().catch(() => {});
     }
 
-    // Attach local audio meter
+    // Attach local audio meter + cross-carrier WSS audio streaming pipeline
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (AudioCtx && stream.getAudioTracks().length > 0) {
@@ -1189,8 +1504,57 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
         const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
         source.connect(analyser);
+
+        const proc = audioCtx.createScriptProcessor(2048, 1, 1);
+        const silentSink = audioCtx.createGain();
+        silentSink.gain.value = 0;
+        proc.onaudioprocess = (ev) => {
+          if (modeRef.current !== 'camera' || isMicMutedRef.current || viewersRef.current.length === 0) {
+            return;
+          }
+          const anyNeedsRelay =
+            forceRelayRef.current ||
+            viewersRef.current.some((v) => peerConnStatusRef.current.get(v.peerId) !== 'connected');
+          if (!anyNeedsRelay) return;
+
+          const inputData = ev.inputBuffer.getChannelData(0);
+          const int16Chunk = downsampleTo16kInt16(inputData, audioCtx.sampleRate);
+          for (let i = 0; i < int16Chunk.length; i++) {
+            broadcasterPcmBufferRef.current.push(int16Chunk[i]);
+          }
+          if (broadcasterPcmBufferRef.current.length >= 2000) {
+            const batch = new Int16Array(broadcasterPcmBufferRef.current.splice(0, 2000));
+            const pcmB64 = encodeInt16ToBase64(batch);
+            const activeMediaKey = monitorMediaKeyRef.current;
+            if (pcmB64.length < 24_000 && normalizedToken) {
+              if (activeMediaKey) {
+                void encryptMonitorMediaPayload(activeMediaKey, normalizedToken, {
+                  k: 'a',
+                  pcmB64,
+                  sampleRate: 16000,
+                })
+                  .then((encryptedMedia) => {
+                    if (encryptedMedia.length < 47_000) {
+                      sendWs({
+                        type: 'relay-audio',
+                        encryptedMedia,
+                      });
+                    }
+                  })
+                  .catch(() => {});
+              } else {
+                void ensureMonitorMediaKey(false);
+              }
+            }
+          }
+        };
+        source.connect(proc);
+        proc.connect(silentSink);
+        silentSink.connect(audioCtx.destination);
+
         audioCtxRef.current = audioCtx;
         analyserRef.current = analyser;
+        broadcasterAudioProcRef.current = proc;
       }
     } catch {
       // Audio meter optional
@@ -1248,10 +1612,10 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       }
     }, 1000);
 
-    // Cross-network WebSocket frame relay when viewers aren't connected over P2P HD
+    // Cross-carrier / strict-NAT encrypted WSS frame relay (~5-6 FPS) when peers aren't direct P2P
     relayTimerRef.current = window.setInterval(() => {
       pushRelayFrameNow();
-    }, 420);
+    }, 180);
 
     // Periodic calm room check every 60s when enabled
     roomCheckHeartbeatTimerRef.current = window.setInterval(() => {
@@ -1316,6 +1680,12 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     if (remoteVideoRef.current) {
       remoteVideoRef.current.muted = next;
       remoteVideoRef.current.play().catch(() => {});
+    }
+    if (viewerAudioGainRef.current && viewerAudioCtxRef.current) {
+      viewerAudioGainRef.current.gain.value = next ? 0 : 1;
+      if (!next && viewerAudioCtxRef.current.state === 'suspended') {
+        void viewerAudioCtxRef.current.resume().catch(() => {});
+      }
     }
   };
 
@@ -1444,7 +1814,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
                 {connectionStatus === 'connected'
                   ? 'Live P2P HD'
                   : connectionStatus === 'relay'
-                  ? 'Cross-Network Relay'
+                  ? 'Encrypted Cloud Relay (HD)'
                   : 'Connecting...'}
               </span>
             </div>
@@ -1774,7 +2144,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
                               }`}
                             >
                               <Wifi className="w-4 h-4 text-sky-600" />
-                              <span>{forceRelayMode ? 'Relay Preferred' : 'Auto P2P / Relay'}</span>
+                              <span>{forceRelayMode ? 'Cloud Relay Active' : 'Auto P2P / Cloud Relay'}</span>
                             </button>
                           </>
                         )}

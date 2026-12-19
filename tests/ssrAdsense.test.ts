@@ -89,7 +89,7 @@ test('/contact includes Oyigbo, Rivers State, Nigeria physical address and St Pa
   assert.ok(contactResult.html.includes('support@amababy.care'));
 });
 
-test('/privacy explicitly documents cookies, Google AdSense, DoubleClick cookie, and ad opt-out URLs', () => {
+test('/privacy and /terms explicitly document AdSense opt-outs, NDPA 2023 / NDPR, GDPR, Zero AI Training, and strict feature-specific non-medical disclaimers', () => {
   const privacyResult = renderPublicOrGatedHtml({
     templateHtml,
     reqPath: '/privacy',
@@ -99,6 +99,23 @@ test('/privacy explicitly documents cookies, Google AdSense, DoubleClick cookie,
   assert.ok(privacyResult.html.includes('DoubleClick cookie'));
   assert.ok(privacyResult.html.includes('https://www.google.com/settings/ads'));
   assert.ok(privacyResult.html.includes('https://www.aboutads.info/choices/'));
+  assert.ok(privacyResult.html.includes('NDPA 2023'));
+  assert.ok(privacyResult.html.includes('GDPR'));
+  assert.ok(privacyResult.html.includes('Zero AI Model Training'));
+  assert.ok(privacyResult.html.includes('AES-256-GCM'));
+
+  const termsResult = renderPublicOrGatedHtml({
+    templateHtml,
+    reqPath: '/terms',
+    origin: ORIGIN,
+  });
+  assert.ok(termsResult.html.includes('Acoustic Cry Analysis'));
+  assert.ok(termsResult.html.includes('Stool &amp; Diaper Photo Checks') || termsResult.html.includes('Stool & Diaper Photo Checks'));
+  assert.ok(termsResult.html.includes('Meal Plans &amp; Allergen Tracking') || termsResult.html.includes('Meal Plans & Allergen Tracking'));
+  assert.ok(termsResult.html.includes('Pediatric Growth Projections'));
+  assert.ok(termsResult.html.includes('Live Baby Monitor Video &amp; Audio') || termsResult.html.includes('Live Baby Monitor Video & Audio'));
+  assert.ok(termsResult.html.includes('NAFDAC'));
+  assert.ok(termsResult.html.includes('EU MDR'));
 });
 
 test('gated app workspace and admin routes exclude AdSense tags and emit noindex, nofollow', () => {

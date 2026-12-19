@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express, { type NextFunction, type Request, type Response } from "express";
 import fs from "fs";
 import http from "http";
@@ -10,9 +11,11 @@ import babyNameRoutes from "./server/routes/babyNames";
 import communityRoutes from "./server/routes/community";
 import marketplaceRoutes from "./server/routes/marketplace";
 import omugwoRoutes from "./server/routes/omugwo";
+import securityRoutes from "./server/routes/security";
 import syncRoutes from "./server/routes/sync";
+import { buildStrictCspHeader, generateCspNonce } from "./server/csp";
 import { matchPublicContentRoute, renderPublicOrGatedHtml } from "./server/ssrPublicPages";
-import { liveStore } from "./server/store";
+import { hydratePublicStoreFromFirestore, liveStore } from "./server/store";
 
 const app = express();
 app.disable("x-powered-by");
@@ -69,9 +72,12 @@ app.use((req, res, next) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-DNS-Prefetch-Control", "off");
   res.setHeader("X-Download-Options", "noopen");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()");
 
   if (req.path.startsWith("/api/")) {
     res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
     if (req.method === "OPTIONS") {
       res.status(204).end();
       return;
@@ -248,6 +254,9 @@ app.get("/api/health", (_req: Request, res: Response) => {
     service: "Ama Baby Care Backend",
     timestamp: new Date().toISOString(),
     aiReady: Boolean(process.env.GEMINI_API_KEY),
+    appUrlConfigured: Boolean(process.env.APP_URL),
+    adminSessionSecretEnvConfigured: Boolean(process.env.ADMIN_SESSION_SECRET),
+    mapsApiKeyConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY),
   });
 });
 
@@ -264,8 +273,10 @@ app.use(syncRoutes);
 app.use(babyNameRoutes);
 app.use(omugwoRoutes);
 app.use(adminRoutes);
+app.use(securityRoutes);
 
 async function startServer() {
+  void hydratePublicStoreFromFirestore().catch(() => {});
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -287,13 +298,22 @@ async function startServer() {
         const rawTemplate = fs.readFileSync(indexPath, "utf-8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const origin = resolveCanonicalOrigin(req);
+        const cspNonce = generateCspNonce();
         const rendered = renderPublicOrGatedHtml({
           templateHtml: transformed,
           reqPath: req.path,
           origin,
           cmsPages: liveStore.cmsPages,
           cmsArticles: liveStore.cmsArticles,
+          cspNonce,
         });
+        res.setHeader(
+          "Content-Security-Policy",
+          buildStrictCspHeader({
+            nonce: cspNonce,
+            isPublicContentPage: rendered.isPublicContentPage,
+          })
+        );
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").end(rendered.html);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
@@ -308,13 +328,22 @@ async function startServer() {
     app.use(express.static(distPath, { index: false }));
     app.get("*all", (req: Request, res: Response) => {
       const origin = resolveCanonicalOrigin(req);
+      const cspNonce = generateCspNonce();
       const rendered = renderPublicOrGatedHtml({
         templateHtml: distTemplate,
         reqPath: req.path,
         origin,
         cmsPages: liveStore.cmsPages,
         cmsArticles: liveStore.cmsArticles,
+        cspNonce,
       });
+      res.setHeader(
+        "Content-Security-Policy",
+        buildStrictCspHeader({
+          nonce: cspNonce,
+          isPublicContentPage: rendered.isPublicContentPage,
+        })
+      );
       res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(rendered.html);
     });
   }

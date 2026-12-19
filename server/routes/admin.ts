@@ -17,6 +17,7 @@ import {
   verifyFirebaseIdToken,
   verifyPasswordScrypt,
 } from "../auth";
+import { firestoreRestDeleteDoc, firestoreRestPatchDoc } from "../firestoreRest";
 import { moderateCommunityContent } from "../moderation";
 import {
   type CmsArticleRecord,
@@ -680,6 +681,11 @@ router.post("/api/admin/articles", requireSuperAdmin, (req: AuthenticatedRequest
     }
     savePersistentStore(liveStore);
 
+    const token = extractBearerToken(req);
+    if (token && !token.startsWith("adm.")) {
+      void firestoreRestPatchDoc(`cms_articles/${encodeURIComponent(id)}`, record, token).catch(() => {});
+    }
+
     return res.json({ article: record, articles: liveStore.cmsArticles });
   } catch {
     return res.status(500).json({ error: "Failed to save article." });
@@ -734,6 +740,11 @@ router.put("/api/admin/articles/:id", requireSuperAdmin, (req: AuthenticatedRequ
     }
     savePersistentStore(liveStore);
 
+    const token = extractBearerToken(req);
+    if (token && !token.startsWith("adm.")) {
+      void firestoreRestPatchDoc(`cms_articles/${encodeURIComponent(id)}`, updated, token).catch(() => {});
+    }
+
     return res.json({ article: updated, articles: liveStore.cmsArticles });
   } catch {
     return res.status(500).json({ error: "Failed to update article." });
@@ -747,6 +758,12 @@ router.delete("/api/admin/articles/:id", requireSuperAdmin, (req: AuthenticatedR
   }
   liveStore.cmsArticles = liveStore.cmsArticles.filter((a) => a.id !== id);
   savePersistentStore(liveStore);
+
+  const token = extractBearerToken(req);
+  if (token && !token.startsWith("adm.")) {
+    void firestoreRestDeleteDoc(`cms_articles/${encodeURIComponent(id)}`, token).catch(() => {});
+  }
+
   return res.json({ success: true, articles: liveStore.cmsArticles });
 });
 
@@ -781,6 +798,12 @@ const handleSaveCmsPageRoute = (req: AuthenticatedRequest, res: Response) => {
 
   liveStore.cmsPages[rawPageId] = record;
   savePersistentStore(liveStore);
+
+  const token = extractBearerToken(req);
+  if (token && !token.startsWith("adm.")) {
+    void firestoreRestPatchDoc(`cms_pages/${encodeURIComponent(rawPageId)}`, record, token).catch(() => {});
+  }
+
   return res.json({ page: record, pages: liveStore.cmsPages });
 };
 
@@ -794,6 +817,12 @@ router.delete("/api/admin/pages/:pageId", requireSuperAdmin, (req: Authenticated
   }
   delete liveStore.cmsPages[rawPageId];
   savePersistentStore(liveStore);
+
+  const token = extractBearerToken(req);
+  if (token && !token.startsWith("adm.")) {
+    void firestoreRestDeleteDoc(`cms_pages/${encodeURIComponent(rawPageId)}`, token).catch(() => {});
+  }
+
   return res.json({ success: true, pages: liveStore.cmsPages });
 });
 

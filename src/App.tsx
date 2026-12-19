@@ -7,9 +7,25 @@ import { motion, AnimatePresence } from 'motion/react';
 import { MOCK_MEALS } from './constants';
 import { Meal, Activity, Reminder, PRNDoseLog, PRNSchedule } from './types';
 import { DEFAULT_VACCINE_SCHEDULE, sanitizeVaccineSchedule } from './constants/babyData';
-import { calculateBabyAge, drawThreeRandomQuests, encryptString, decryptString, processCloudData, encodeBase64Utf8, decodeBase64Utf8, stripHeavyMemoryImagesForSummary, mergeMemoryRecords } from './utils/helpers';
+import {
+  calculateBabyAge,
+  drawThreeRandomQuests,
+  encryptStringAsync,
+  decryptStringAsync,
+  processCloudDataAsync,
+  getOrCreateWorkspaceKey,
+  setWorkspaceKey,
+  setVillageEncryptionKey,
+  encodeBase64Utf8,
+  decodeBase64Utf8,
+  stripHeavyMemoryImagesForSummary,
+  mergeMemoryRecords,
+  getZeroKnowledgeWrappedMode,
+  setZeroKnowledgeWrappedMode,
+  setCachedWrappedBundleEnvelope,
+} from './utils/helpers';
 import { saveMemoriesToIdb, loadMemoriesFromIdb, clearMemoriesFromIdb } from './utils/memoryCacheStore';
-import { apiFetch, getAdminDeviceId, getInMemoryAdminToken, setInMemoryAdminToken } from './utils/apiClient';
+import { apiFetch, apiFetchOfflineResilient, flushOfflineMutationQueue, getAdminDeviceId, getInMemoryAdminToken, setInMemoryAdminToken } from './utils/apiClient';
 import { getDueRemindersNow, parseToMinutes, playSynthesizedChime } from './utils/scheduleEngine';
 import { ActiveAlarmModal } from './components/ActiveAlarmModal';
 import { VoiceAssistant } from './components/VoiceAssistant';
@@ -1558,7 +1574,7 @@ export default function App() {
           try {
             const snap = await getDoc(doc(db, 'users', signedUser.uid));
             if (snap.exists()) {
-              const cloudData = processCloudData(snap.data());
+              const cloudData = await processCloudDataAsync(snap.data());
               if (cloudData?.parentDob && calculateAge(cloudData.parentDob) >= 18) {
                 localStorage.setItem('ama_onboarded', 'true');
                 setShowOnboarding(false);
@@ -1627,7 +1643,7 @@ export default function App() {
         try {
           const snap = await getDoc(doc(db, 'users', signedUser.uid));
           if (snap.exists()) {
-            const cloudData = processCloudData(snap.data());
+            const cloudData = await processCloudDataAsync(snap.data());
             if (cloudData?.parentDob && calculateAge(cloudData.parentDob) >= 18) {
               localStorage.setItem('ama_onboarded', 'true');
               setShowOnboarding(false);
@@ -2597,19 +2613,22 @@ export default function App() {
             await deleteDoc(familyStateSnap.ref);
           }
 
-          const blankEncrypted = encryptString(JSON.stringify({
-            babyName,
-            babyDob,
-            babyAge,
-            feedingLogs: [],
-            sleepLogs: [],
-            diaperLogs: [],
-            growthLogs: [],
-            loggedMeals: [],
-            observationLogs: [],
-            loggedMoods: [],
-            memories: []
-          }));
+          const blankEncrypted = await encryptStringAsync(
+            JSON.stringify({
+              babyName,
+              babyDob,
+              babyAge,
+              feedingLogs: [],
+              sleepLogs: [],
+              diaperLogs: [],
+              growthLogs: [],
+              loggedMeals: [],
+              observationLogs: [],
+              loggedMoods: [],
+              memories: []
+            }),
+            { villageToken: activeVillageToken }
+          );
           await setDoc(villageRef, {
             villageToken: activeVillageToken,
             ownerId: uid,
@@ -2733,6 +2752,35 @@ export default function App() {
 
         setIsInitialLoadComplete(false);
         try {
+          // Flush any pending offline mutations once authenticated and online
+          void flushOfflineMutationQueue();
+
+          // Synchronize workspace & village E2EE keys before decrypting cloud snapshots
+          try {
+            const keyRes = await apiFetch('/api/crypto/workspace-key');
+            if (keyRes.ok) {
+              const keyData = await keyRes.json().catch(() => null);
+              if (keyData?.isZeroKnowledgeWrapped && typeof keyData?.wrappedBundle === 'string') {
+                setCachedWrappedBundleEnvelope(keyData.wrappedBundle);
+                setZeroKnowledgeWrappedMode(true);
+              } else if (typeof keyData?.workspaceKey === 'string' && keyData.workspaceKey.length >= 20) {
+                setWorkspaceKey(keyData.workspaceKey);
+              } else if (!getZeroKnowledgeWrappedMode()) {
+                const localKey = getOrCreateWorkspaceKey();
+                void apiFetchOfflineResilient('/api/crypto/workspace-key', 'POST', {
+                  workspaceKey: localKey,
+                }).catch(() => {});
+              }
+              if (keyData?.villageKeys && typeof keyData.villageKeys === 'object') {
+                Object.entries(keyData.villageKeys).forEach(([vt, vk]) => {
+                  if (typeof vk === 'string') setVillageEncryptionKey(vt, vk);
+                });
+              }
+            }
+          } catch {
+            // Continue offline with locally stored Web Crypto keys
+          }
+
           const userDocRef = doc(db, 'users', user.uid);
           let docSnap;
           try {
@@ -2782,7 +2830,7 @@ export default function App() {
 
           if (docSnap.exists()) {
             const rawData = docSnap.data();
-            const data = processCloudData(rawData);
+            const data = await processCloudDataAsync(rawData);
             
             // Conflict Resolution: compare cloud updatedAt with local lastLocalUpdate
             const cloudTime = data.updatedAt ? new Date(data.updatedAt).getTime() : 0;
@@ -2830,7 +2878,7 @@ export default function App() {
               // Local changes are newer: push to cloud to resolve conflict (skip personal child logs if currently viewing another baby's village)
               if (!isJoinedRemoteVillage) {
                 const statePayload = buildCloudStatePayload();
-                const encryptedPayload = encryptString(JSON.stringify(statePayload));
+                const encryptedPayload = await encryptStringAsync(JSON.stringify(statePayload));
                 const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
                 try {
                   await setDoc(userDocRef, {
@@ -2856,7 +2904,7 @@ export default function App() {
             const localSaved = localStorage.getItem('lastLocalUpdate');
             const localTime = localSaved ? Number.parseInt(localSaved, 10) : Date.now();
             const statePayload = buildCloudStatePayload();
-            const encryptedPayload = encryptString(JSON.stringify(statePayload));
+            const encryptedPayload = await encryptStringAsync(JSON.stringify(statePayload));
             const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
             try {
               await setDoc(userDocRef, {
@@ -2954,88 +3002,91 @@ export default function App() {
       userDocRef, 
       (docSnap) => {
         if (docSnap.exists()) {
-          const rawCloudData = docSnap.data();
-          const cloudData = processCloudData(rawCloudData);
-          const cloudTime = cloudData.updatedAt ? new Date(cloudData.updatedAt).getTime() : 0;
-          
-          setLastLocalUpdate(currentLocalTime => {
-            if (cloudTime > currentLocalTime) {
-              setIsSyncing(true);
-              if (cloudData.parentName !== undefined) setParentName(cloudData.parentName);
-              if (cloudData.parentDob !== undefined) setParentDob(cloudData.parentDob);
-              if (rawCloudData?.villageIndex && typeof rawCloudData.villageIndex === 'object') {
-                const localConns = loadVillageConnections();
-                const mergedMap = new Map<string, VillageConnectionEntry>();
-                localConns.forEach((c) => mergedMap.set(c.villageToken, c));
-                Object.values(rawCloudData.villageIndex as Record<string, Partial<UserVillageIndexEntry>>).forEach((entry) => {
-                  if (entry?.villageToken && isValidFirestoreDocId(entry.villageToken) && !mergedMap.has(entry.villageToken)) {
-                    mergedMap.set(entry.villageToken, {
-                      villageToken: entry.villageToken,
-                      villageOwnerId: entry.villageOwnerId || (entry.isOwnChild ? currentUser.uid : ''),
-                      babyName: entry.babyName || 'Baby',
-                      role: entry.role || (entry.isOwnChild ? 'admin' : 'family'),
-                      isOwnChild: Boolean(entry.isOwnChild || entry.role === 'admin'),
-                      addedAt: entry.updatedAt || new Date().toISOString(),
-                      lastSyncedAt: entry.updatedAt
+          void (async () => {
+            const rawCloudData = docSnap.data();
+            const cloudData = await processCloudDataAsync(rawCloudData);
+            if (cloudData?.decryptionError) return;
+            const cloudTime = cloudData.updatedAt ? new Date(cloudData.updatedAt).getTime() : 0;
+
+            setLastLocalUpdate(currentLocalTime => {
+              if (cloudTime > currentLocalTime) {
+                setIsSyncing(true);
+                if (cloudData.parentName !== undefined) setParentName(cloudData.parentName);
+                if (cloudData.parentDob !== undefined) setParentDob(cloudData.parentDob);
+                if (rawCloudData?.villageIndex && typeof rawCloudData.villageIndex === 'object') {
+                  const localConns = loadVillageConnections();
+                  const mergedMap = new Map<string, VillageConnectionEntry>();
+                  localConns.forEach((c) => mergedMap.set(c.villageToken, c));
+                  Object.values(rawCloudData.villageIndex as Record<string, Partial<UserVillageIndexEntry>>).forEach((entry) => {
+                    if (entry?.villageToken && isValidFirestoreDocId(entry.villageToken) && !mergedMap.has(entry.villageToken)) {
+                      mergedMap.set(entry.villageToken, {
+                        villageToken: entry.villageToken,
+                        villageOwnerId: entry.villageOwnerId || (entry.isOwnChild ? currentUser.uid : ''),
+                        babyName: entry.babyName || 'Baby',
+                        role: entry.role || (entry.isOwnChild ? 'admin' : 'family'),
+                        isOwnChild: Boolean(entry.isOwnChild || entry.role === 'admin'),
+                        addedAt: entry.updatedAt || new Date().toISOString(),
+                        lastSyncedAt: entry.updatedAt
+                      });
+                    }
+                  });
+                  if (Array.isArray(cloudData.villageConnections)) {
+                    cloudData.villageConnections.forEach((c: VillageConnectionEntry) => {
+                      if (c?.villageToken && !mergedMap.has(c.villageToken)) mergedMap.set(c.villageToken, c);
                     });
                   }
-                });
-                if (Array.isArray(cloudData.villageConnections)) {
+                  const mergedList = Array.from(mergedMap.values());
+                  saveVillageConnections(mergedList);
+                  setVillageConnections(mergedList);
+                } else if (Array.isArray(cloudData.villageConnections) && cloudData.villageConnections.length > 0) {
+                  const localConns = loadVillageConnections();
+                  const mergedMap = new Map<string, VillageConnectionEntry>();
+                  localConns.forEach((c) => mergedMap.set(c.villageToken, c));
                   cloudData.villageConnections.forEach((c: VillageConnectionEntry) => {
                     if (c?.villageToken && !mergedMap.has(c.villageToken)) mergedMap.set(c.villageToken, c);
                   });
+                  const mergedList = Array.from(mergedMap.values());
+                  saveVillageConnections(mergedList);
+                  setVillageConnections(mergedList);
                 }
-                const mergedList = Array.from(mergedMap.values());
-                saveVillageConnections(mergedList);
-                setVillageConnections(mergedList);
-              } else if (Array.isArray(cloudData.villageConnections) && cloudData.villageConnections.length > 0) {
-                const localConns = loadVillageConnections();
-                const mergedMap = new Map<string, VillageConnectionEntry>();
-                localConns.forEach((c) => mergedMap.set(c.villageToken, c));
-                cloudData.villageConnections.forEach((c: VillageConnectionEntry) => {
-                  if (c?.villageToken && !mergedMap.has(c.villageToken)) mergedMap.set(c.villageToken, c);
-                });
-                const mergedList = Array.from(mergedMap.values());
-                saveVillageConnections(mergedList);
-                setVillageConnections(mergedList);
-              }
-              if (!isViewingRemoteVillage) {
-                if (cloudData.babyName !== undefined) setBabyName(cloudData.babyName);
-                if (cloudData.allergenMatrix !== undefined) setAllergenMatrix(cloudData.allergenMatrix);
-                if (cloudData.weeklyPlan !== undefined) setWeeklyPlan(cloudData.weeklyPlan);
-                if (cloudData.groceryChecked !== undefined) setGroceryChecked(cloudData.groceryChecked);
-                if (cloudData.diaperLogs !== undefined) setDiaperLogs(cloudData.diaperLogs);
-                if (cloudData.notifications !== undefined) setNotifications(cloudData.notifications);
-                if (cloudData.growthLogs !== undefined) setGrowthLogs(cloudData.growthLogs);
-                if (cloudData.allTimePoints !== undefined) setAllTimePoints(cloudData.allTimePoints);
-                if (cloudData.dailyStreak !== undefined) setDailyStreak(cloudData.dailyStreak);
-                if (cloudData.lastQuestDate !== undefined) setLastQuestDate(cloudData.lastQuestDate);
-                if (cloudData.lastStreakDate !== undefined) setLastStreakDate(cloudData.lastStreakDate);
-                if (cloudData.activities !== undefined) setActivities(cloudData.activities);
-                if (cloudData.fluidMl !== undefined) setFluidMl(cloudData.fluidMl);
-                if (cloudData.fluidTarget !== undefined) setFluidTarget(cloudData.fluidTarget);
-                if (cloudData.loggedMeals !== undefined) setLoggedMeals(cloudData.loggedMeals);
-                if (cloudData.observationLogs !== undefined) setObservationLogs(cloudData.observationLogs);
-                if (cloudData.loggedMoods !== undefined) setLoggedMoods(cloudData.loggedMoods);
-                if (cloudData.personalRecipes !== undefined) setPersonalRecipes(cloudData.personalRecipes);
-                if (cloudData.scheduledMeals !== undefined) setScheduledMeals(cloudData.scheduledMeals);
-                if (cloudData.scheduledActivities !== undefined) setScheduledActivities(cloudData.scheduledActivities);
-                if (cloudData.scheduledMeds !== undefined) setScheduledMeds(cloudData.scheduledMeds);
-                if (cloudData.reminders !== undefined) setReminders(cloudData.reminders);
-                if (cloudData.vaccineSchedule !== undefined) setVaccineSchedule(sanitizeVaccineSchedule(cloudData.vaccineSchedule));
-                if (cloudData.userRole === 'admin' && !activeVillageToken) setUserRole('admin');
-                if (Array.isArray(cloudData.memories)) {
-                  setMemories((prev) => mergeMemoryRecords(prev, cloudData.memories));
+                if (!isViewingRemoteVillage) {
+                  if (cloudData.babyName !== undefined) setBabyName(cloudData.babyName);
+                  if (cloudData.allergenMatrix !== undefined) setAllergenMatrix(cloudData.allergenMatrix);
+                  if (cloudData.weeklyPlan !== undefined) setWeeklyPlan(cloudData.weeklyPlan);
+                  if (cloudData.groceryChecked !== undefined) setGroceryChecked(cloudData.groceryChecked);
+                  if (cloudData.diaperLogs !== undefined) setDiaperLogs(cloudData.diaperLogs);
+                  if (cloudData.notifications !== undefined) setNotifications(cloudData.notifications);
+                  if (cloudData.growthLogs !== undefined) setGrowthLogs(cloudData.growthLogs);
+                  if (cloudData.allTimePoints !== undefined) setAllTimePoints(cloudData.allTimePoints);
+                  if (cloudData.dailyStreak !== undefined) setDailyStreak(cloudData.dailyStreak);
+                  if (cloudData.lastQuestDate !== undefined) setLastQuestDate(cloudData.lastQuestDate);
+                  if (cloudData.lastStreakDate !== undefined) setLastStreakDate(cloudData.lastStreakDate);
+                  if (cloudData.activities !== undefined) setActivities(cloudData.activities);
+                  if (cloudData.fluidMl !== undefined) setFluidMl(cloudData.fluidMl);
+                  if (cloudData.fluidTarget !== undefined) setFluidTarget(cloudData.fluidTarget);
+                  if (cloudData.loggedMeals !== undefined) setLoggedMeals(cloudData.loggedMeals);
+                  if (cloudData.observationLogs !== undefined) setObservationLogs(cloudData.observationLogs);
+                  if (cloudData.loggedMoods !== undefined) setLoggedMoods(cloudData.loggedMoods);
+                  if (cloudData.personalRecipes !== undefined) setPersonalRecipes(cloudData.personalRecipes);
+                  if (cloudData.scheduledMeals !== undefined) setScheduledMeals(cloudData.scheduledMeals);
+                  if (cloudData.scheduledActivities !== undefined) setScheduledActivities(cloudData.scheduledActivities);
+                  if (cloudData.scheduledMeds !== undefined) setScheduledMeds(cloudData.scheduledMeds);
+                  if (cloudData.reminders !== undefined) setReminders(cloudData.reminders);
+                  if (cloudData.vaccineSchedule !== undefined) setVaccineSchedule(sanitizeVaccineSchedule(cloudData.vaccineSchedule));
+                  if (cloudData.userRole === 'admin' && !activeVillageToken) setUserRole('admin');
+                  if (Array.isArray(cloudData.memories)) {
+                    setMemories((prev) => mergeMemoryRecords(prev, cloudData.memories));
+                  }
                 }
+
+                localStorage.setItem('lastLocalUpdate', cloudTime.toString());
+
+                setTimeout(() => setIsSyncing(false), 500);
+                return cloudTime;
               }
-              
-              localStorage.setItem('lastLocalUpdate', cloudTime.toString());
-              
-              setTimeout(() => setIsSyncing(false), 500);
-              return cloudTime;
-            }
-            return currentLocalTime;
-          });
+              return currentLocalTime;
+            });
+          })();
         }
       },
       (error) => {
@@ -3078,11 +3129,11 @@ export default function App() {
         let proceedWithWrite = true;
         if (docSnap.exists()) {
           const rawCloudData = docSnap.data();
-          const cloudData = processCloudData(rawCloudData);
+          const cloudData = await processCloudDataAsync(rawCloudData);
           const cloudTime = cloudData.updatedAt ? new Date(cloudData.updatedAt).getTime() : 0;
           const localTime = lastLocalUpdate;
 
-          if (cloudTime > localTime) {
+          if (!cloudData.decryptionError && cloudTime > localTime) {
             // Cloud is newer: apply cloud state to resolve conflicts
             proceedWithWrite = false;
             if (cloudData.babyName !== undefined) setBabyName(cloudData.babyName);
@@ -3098,7 +3149,7 @@ export default function App() {
 
         if (proceedWithWrite) {
           const statePayload = buildCloudStatePayload();
-          const encryptedPayload = encryptString(JSON.stringify(statePayload));
+          const encryptedPayload = await encryptStringAsync(JSON.stringify(statePayload));
           const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
           try {
             await setDoc(userDocRef, {
@@ -3206,7 +3257,7 @@ export default function App() {
           );
           return;
         }
-        const minimalPayload = encryptString(
+        const minimalPayload = await encryptStringAsync(
           JSON.stringify({ parentName, parentDob, userRole, villageConnections })
         );
         await setDoc(
@@ -3416,7 +3467,14 @@ export default function App() {
           }
           if (village.encryptedPayload) {
             try {
-              const dec = JSON.parse(decryptString(village.encryptedPayload));
+              const keyRes = await apiFetch(`/api/crypto/village-key/${encodeURIComponent(resolvedToken)}`).catch(() => null);
+              if (keyRes?.ok) {
+                const keyJson = await keyRes.json().catch(() => null);
+                if (!keyJson?.isZeroKnowledgeWrapped && typeof keyJson?.key === 'string') {
+                  setVillageEncryptionKey(resolvedToken, keyJson.key);
+                }
+              }
+              const dec = JSON.parse(await decryptStringAsync(village.encryptedPayload, { villageToken: resolvedToken }));
               if (Array.isArray(dec.sleepLogs)) {
                 setSleepLogs((prev) => mergeLogArraysByIdentity(prev, dec.sleepLogs.map((p: any, i: number) => ({ docId: p.id || `vs_${i}`, payload: p }))));
               }

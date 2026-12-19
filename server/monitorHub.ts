@@ -1,11 +1,20 @@
 import crypto from "crypto";
+import path from "path";
 import type { IncomingMessage, Server as HttpServer } from "http";
 import { WebSocket, WebSocketServer } from "ws";
-import { FIRESTORE_DATABASE_ID, firebaseConfig } from "../src/firebaseConfig";
 import { isSuperAdminEmail, verifyFirebaseIdToken } from "./auth";
+import { verifyVillageMembershipViaFirestore } from "./firestoreRest";
+import {
+  getServerDataDir,
+  readAtomicJsonFile,
+  writeAtomicJsonFile,
+} from "./store";
 
 const VALID_VILLAGE_TOKEN = /^[a-zA-Z0-9_-]{1,128}$/;
-const MAX_RELAY_FRAME_BYTES = 180_000;
+const MAX_RELAY_FRAME_BYTES = 260_000;
+const MAX_RELAY_AUDIO_BYTES = 48_000;
+const ENCRYPTED_MEDIA_PREFIX = "enc_zk_media_v1:";
+const INSIGHTS_FILE = path.join(getServerDataDir(), "ama_monitor_insights.json");
 
 export interface MonitorInsightEvent {
   id: string;
@@ -30,7 +39,8 @@ interface MonitorPeer {
   mode: "idle" | "broadcaster" | "viewer";
   villageToken: string;
   socket: WebSocket;
-  lastRelayAt: number;
+  lastFrameRelayAt: number;
+  lastAudioRelayAt: number;
   isAlive: boolean;
 }
 
@@ -39,12 +49,23 @@ interface MonitorRoom {
   recentInsights: MonitorInsightEvent[];
 }
 
+const persistedInsightsByVillage = readAtomicJsonFile<Record<string, MonitorInsightEvent[]>>(
+  INSIGHTS_FILE,
+  {}
+);
 const rooms = new Map<string, MonitorRoom>();
+
+function savePersistedInsights(): void {
+  writeAtomicJsonFile(INSIGHTS_FILE, persistedInsightsByVillage, 0o600);
+}
 
 function getOrCreateRoom(villageToken: string): MonitorRoom {
   let room = rooms.get(villageToken);
   if (!room) {
-    room = { peers: new Map(), recentInsights: [] };
+    const saved = Array.isArray(persistedInsightsByVillage[villageToken])
+      ? persistedInsightsByVillage[villageToken].slice(0, 20)
+      : [];
+    room = { peers: new Map(), recentInsights: saved };
     rooms.set(villageToken, room);
   }
   return room;
@@ -59,7 +80,12 @@ function sendJson(socket: WebSocket, payload: Record<string, unknown>): void {
 function serializeRoomState(villageToken: string) {
   const room = rooms.get(villageToken);
   if (!room) {
-    return { broadcasters: [], viewers: [], onlineCount: 0, recentInsights: [] };
+    return {
+      broadcasters: [],
+      viewers: [],
+      onlineCount: 0,
+      recentInsights: persistedInsightsByVillage[villageToken] || [],
+    };
   }
   const broadcasters: Array<{ peerId: string; displayName: string; userRole: string }> = [];
   const viewers: Array<{ peerId: string; displayName: string; userRole: string }> = [];
@@ -101,70 +127,28 @@ function broadcastRoomState(villageToken: string): void {
   });
 }
 
-function extractStringArray(field: any): string[] {
-  const values = field?.arrayValue?.values;
-  if (!Array.isArray(values)) return [];
-  return values
-    .map((entry: any) => (typeof entry?.stringValue === "string" ? entry.stringValue : ""))
-    .filter(Boolean);
-}
-
 async function verifyVillageMembership(
   villageToken: string,
   uid: string,
   idToken: string
 ): Promise<{ allowed: boolean; reason?: string }> {
-  const projectId = String(firebaseConfig.projectId || "");
-  if (!projectId) {
-    return { allowed: false, reason: "Firebase project is not configured." };
+  const res = await verifyVillageMembershipViaFirestore(villageToken, uid, idToken);
+  if (res.allowed) {
+    return { allowed: true };
   }
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    projectId
-  )}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/villages/${encodeURIComponent(villageToken)}`;
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
-    const response = await fetch(url, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${idToken}` },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (response.status === 200) {
-      const doc = (await response.json()) as { fields?: Record<string, any> };
-      const fields = doc?.fields || {};
-      const ownerId = typeof fields.ownerId?.stringValue === "string" ? fields.ownerId.stringValue : "";
-      const memberUids = extractStringArray(fields.memberUids);
-      const familyUids = extractStringArray(fields.familyUids);
-      if (ownerId === uid || memberUids.includes(uid) || familyUids.includes(uid)) {
-        return { allowed: true };
-      }
-      return { allowed: false, reason: "You are not an authorized member of this Care Village." };
+  if (res.notFound) {
+    // Allow same-account multi-device connection before initial village doc flush,
+    // while blocking cross-account access until the village membership doc exists.
+    const existingRoom = rooms.get(villageToken);
+    const hasOtherUser = existingRoom
+      ? Array.from(existingRoom.peers.values()).some((peer) => peer.uid !== uid)
+      : false;
+    if (hasOtherUser) {
+      return { allowed: false, reason: "Care Village record not found for multi-user streaming." };
     }
-
-    if (response.status === 403) {
-      return { allowed: false, reason: "Care Village access denied." };
-    }
-
-    if (response.status === 404) {
-      // Allow same-account multi-device connection before initial village doc flush,
-      // while blocking cross-account access until the village membership doc exists.
-      const existingRoom = rooms.get(villageToken);
-      const hasOtherUser = existingRoom
-        ? Array.from(existingRoom.peers.values()).some((peer) => peer.uid !== uid)
-        : false;
-      if (hasOtherUser) {
-        return { allowed: false, reason: "Care Village record not found for multi-user streaming." };
-      }
-      return { allowed: true };
-    }
-
-    return { allowed: false, reason: "Unable to verify Care Village membership right now." };
-  } catch {
-    return { allowed: false, reason: "Care Village membership verification timed out." };
+    return { allowed: true };
   }
+  return { allowed: false, reason: res.reason || "Unable to verify Care Village membership right now." };
 }
 
 function removePeer(peer: MonitorPeer): void {
@@ -189,7 +173,7 @@ function removePeer(peer: MonitorPeer): void {
 export function attachBabyMonitorWebSocket(server: HttpServer): WebSocketServer {
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: 300 * 1024,
+    maxPayload: 512 * 1024,
   });
 
   server.on("upgrade", (req: IncomingMessage, socket, head) => {
@@ -306,7 +290,8 @@ export function attachBabyMonitorWebSocket(server: HttpServer): WebSocketServer 
             mode,
             villageToken,
             socket: ws,
-            lastRelayAt: 0,
+            lastFrameRelayAt: 0,
+            lastAudioRelayAt: 0,
             isAlive: true,
           };
           authedPeer = peer;
@@ -368,23 +353,51 @@ export function attachBabyMonitorWebSocket(server: HttpServer): WebSocketServer 
       if (msg.type === "relay-frame") {
         if (authedPeer.mode !== "broadcaster") return;
         const now = Date.now();
-        if (now - authedPeer.lastRelayAt < 350) {
+        if (now - authedPeer.lastFrameRelayAt < 140) {
           return;
         }
-        const frameData = String(msg.frameData || "");
-        if (!frameData.startsWith("data:image/jpeg;base64,") || frameData.length > MAX_RELAY_FRAME_BYTES) {
+        const encryptedMedia = String(msg.encryptedMedia || "");
+        if (
+          !encryptedMedia.startsWith(ENCRYPTED_MEDIA_PREFIX) ||
+          encryptedMedia.length > MAX_RELAY_FRAME_BYTES
+        ) {
           return;
         }
-        authedPeer.lastRelayAt = now;
+        authedPeer.lastFrameRelayAt = now;
         broadcastRoom(
           authedPeer.villageToken,
           {
             type: "relay-frame",
             fromPeerId: authedPeer.peerId,
             fromName: authedPeer.displayName,
-            frameData,
-            motionScore: typeof msg.motionScore === "number" ? Math.round(msg.motionScore) : 0,
-            audioDb: typeof msg.audioDb === "number" ? Math.round(msg.audioDb) : 0,
+            encryptedMedia,
+            timestamp: now,
+          },
+          authedPeer.peerId
+        );
+        return;
+      }
+
+      if (msg.type === "relay-audio") {
+        if (authedPeer.mode !== "broadcaster") return;
+        const now = Date.now();
+        if (now - authedPeer.lastAudioRelayAt < 65) {
+          return;
+        }
+        const encryptedMedia = String(msg.encryptedMedia || "");
+        if (
+          !encryptedMedia.startsWith(ENCRYPTED_MEDIA_PREFIX) ||
+          encryptedMedia.length > MAX_RELAY_AUDIO_BYTES
+        ) {
+          return;
+        }
+        authedPeer.lastAudioRelayAt = now;
+        broadcastRoom(
+          authedPeer.villageToken,
+          {
+            type: "relay-audio",
+            fromPeerId: authedPeer.peerId,
+            encryptedMedia,
             timestamp: now,
           },
           authedPeer.peerId
@@ -410,7 +423,9 @@ export function attachBabyMonitorWebSocket(server: HttpServer): WebSocketServer 
           motionScore: typeof raw.motionScore === "number" ? Math.round(raw.motionScore) : undefined,
           audioDb: typeof raw.audioDb === "number" ? Math.round(raw.audioDb) : undefined,
         };
-        room.recentInsights = [event, ...room.recentInsights].slice(0, 15);
+        room.recentInsights = [event, ...room.recentInsights].slice(0, 20);
+        persistedInsightsByVillage[authedPeer.villageToken] = room.recentInsights;
+        savePersistedInsights();
         broadcastRoom(authedPeer.villageToken, {
           type: "ai-insight",
           insight: event,

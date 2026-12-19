@@ -11,6 +11,10 @@ import {
   WisdomJournalEntry,
   GenerationalCaptureEntry,
 } from "../src/constants/omugwoData";
+import {
+  firestoreRestListPublicCollection,
+  firestoreRestQueryPublicCollection,
+} from "./firestoreRest";
 
 export interface CommunityReply {
   id: string;
@@ -395,6 +399,54 @@ export interface PersistentAppStore {
 const DATA_DIR = path.join(process.cwd(), "server_data");
 const STORE_FILE = path.join(DATA_DIR, "ama_live_store.json");
 
+export function getServerDataDir(): string {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  return DATA_DIR;
+}
+
+export function writeAtomicJsonFile(filePath: string, data: unknown, mode = 0o600): void {
+  try {
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const serialized = JSON.stringify(data, null, 2);
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    const bakPath = `${filePath}.bak`;
+
+    fs.writeFileSync(tmpPath, serialized, { encoding: "utf-8", mode });
+    if (fs.existsSync(filePath)) {
+      try {
+        fs.copyFileSync(filePath, bakPath);
+      } catch {
+        // Backup copy best-effort
+      }
+    }
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    console.error(`Failed atomic JSON write for ${path.basename(filePath)}:`, err);
+  }
+}
+
+export function readAtomicJsonFile<T>(filePath: string, fallback: T): T {
+  const candidates = [filePath, `${filePath}.bak`];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const raw = fs.readFileSync(candidate, "utf-8");
+        if (raw.trim()) {
+          return JSON.parse(raw) as T;
+        }
+      }
+    } catch {
+      // Try .bak fallback on corruption
+    }
+  }
+  return fallback;
+}
+
 function getDefaultOmugwoState(): OmugwoPersistentData {
   return {
     nourishmentLogs: [],
@@ -425,11 +477,9 @@ function getEnvSeededAdminCredential(): AdminCredentialRecord | undefined {
 
 function loadPersistentStore(): PersistentAppStore {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (fs.existsSync(STORE_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(STORE_FILE, "utf-8"));
+    getServerDataDir();
+    const parsed = readAtomicJsonFile<Record<string, any> | null>(STORE_FILE, null);
+    if (parsed && typeof parsed === "object") {
       const rawOmugwo = parsed.omugwo || {};
 
       const existingPosts = Array.isArray(parsed.communityPosts) ? parsed.communityPosts : [];
@@ -508,14 +558,7 @@ function loadPersistentStore(): PersistentAppStore {
 }
 
 export function savePersistentStore(store: PersistentAppStore): void {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(STORE_FILE, JSON.stringify(store, null, 2), "utf-8");
-  } catch (err) {
-    console.error("Failed to write store file:", err);
-  }
+  writeAtomicJsonFile(STORE_FILE, store, 0o600);
 }
 
 export function sanitizeExternalUrl(value: unknown, allowImageData = false): string | undefined {
@@ -560,3 +603,98 @@ export function redactBanForPublic(ban: MarketplaceBanRecord, viewerUid?: string
 }
 
 export const liveStore = loadPersistentStore();
+
+const VALID_CMS_PAGE_SET = new Set<CmsPageId>([
+  "landing",
+  "about",
+  "contact",
+  "user-guide",
+  "safety-guide",
+  "food-safety",
+  "legal-terms",
+]);
+
+export async function hydratePublicStoreFromFirestore(): Promise<{
+  cmsArticlesMerged: number;
+  cmsPagesMerged: number;
+  babyNamesMerged: number;
+}> {
+  const stats = { cmsArticlesMerged: 0, cmsPagesMerged: 0, babyNamesMerged: 0 };
+  try {
+    const [remoteArticles, remotePages, remoteNames] = await Promise.all([
+      firestoreRestQueryPublicCollection("cms_articles", "status", "published", 100),
+      firestoreRestListPublicCollection("cms_pages", 30),
+      firestoreRestQueryPublicCollection("baby_names", "isPublic", true, 300),
+    ]);
+
+    let dirty = false;
+
+    if (remoteArticles.length > 0) {
+      const byId = new Map(liveStore.cmsArticles.map((a) => [a.id, a]));
+      for (const raw of remoteArticles) {
+        if (!raw?.id || !raw?.title || !Array.isArray(raw?.content)) continue;
+        const incoming = raw as CmsArticleRecord;
+        const current = byId.get(incoming.id);
+        const currentTs = current ? new Date(current.updatedAt || 0).getTime() : 0;
+        const incomingTs = new Date(incoming.updatedAt || 0).getTime();
+        if (!current || incomingTs > currentTs) {
+          byId.set(incoming.id, incoming);
+          stats.cmsArticlesMerged += 1;
+          dirty = true;
+        }
+      }
+      if (stats.cmsArticlesMerged > 0) {
+        liveStore.cmsArticles = Array.from(byId.values()).sort(
+          (a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()
+        );
+      }
+    }
+
+    if (remotePages.length > 0) {
+      for (const raw of remotePages) {
+        const pageId = String(raw?.pageId || raw?.id || "") as CmsPageId;
+        if (!VALID_CMS_PAGE_SET.has(pageId) || !raw?.heroTitle) continue;
+        const incoming = { ...raw, pageId } as CmsPageOverride;
+        const current = liveStore.cmsPages[pageId];
+        const currentTs = current ? new Date(current.updatedAt || 0).getTime() : 0;
+        const incomingTs = new Date(incoming.updatedAt || 0).getTime();
+        if (!current || incomingTs > currentTs) {
+          liveStore.cmsPages[pageId] = incoming;
+          stats.cmsPagesMerged += 1;
+          dirty = true;
+        }
+      }
+    }
+
+    if (remoteNames.length > 0) {
+      const seenIds = new Set(liveStore.babyNames.map((n) => n.id));
+      for (const raw of remoteNames) {
+        if (!raw?.id || !raw?.name || !raw?.meaning || seenIds.has(raw.id)) continue;
+        seenIds.add(raw.id);
+        liveStore.babyNames.unshift({
+          id: String(raw.id),
+          name: String(raw.name),
+          meaning: String(raw.meaning),
+          significance: String(raw.significance || raw.meaning),
+          gender: raw.gender === "Male" || raw.gender === "Female" ? raw.gender : "Unisex",
+          origin: String(raw.origin || "Global"),
+          language: String(raw.language || "Universal"),
+          pronunciation: String(raw.pronunciation || ""),
+          contributedBy: String(raw.contributedBy || "Community"),
+          ...(raw.authorId ? { authorId: String(raw.authorId) } : {}),
+          createdAt: String(raw.createdAt || new Date().toISOString()),
+        });
+        stats.babyNamesMerged += 1;
+        dirty = true;
+      }
+    }
+
+    if (dirty) {
+      savePersistentStore(liveStore);
+    }
+  } catch (err) {
+    console.warn("Firestore public hydration warning:", err);
+  }
+  return stats;
+}
+

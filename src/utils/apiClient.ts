@@ -3,7 +3,16 @@ import { auth } from '../firebase';
 let inMemoryAdminToken: string | null = null;
 
 const ADMIN_DEVICE_STORAGE_KEY = 'ama_admin_device_id';
+const OFFLINE_QUEUE_STORAGE_KEY = 'ama_offline_api_queue_v1';
 let fallbackInMemoryDeviceId: string | null = null;
+
+export interface QueuedOfflineMutation {
+  id: string;
+  url: string;
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: string;
+  createdAt: string;
+}
 
 export function getAdminDeviceId(): string {
   const validPattern = /^[a-zA-Z0-9_-]{8,128}$/;
@@ -109,4 +118,117 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
 
   const headers = await getAuthHeaders(baseHeaders, input);
   return fetch(input, { ...init, headers });
+}
+
+export function loadOfflineMutationQueue(): QueuedOfflineMutation[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOfflineMutationQueue(queue: QueuedOfflineMutation[]): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(queue.slice(-100)));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function enqueueOfflineMutation(
+  url: string,
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  body?: unknown
+): void {
+  const existing = loadOfflineMutationQueue();
+  const serializedBody = typeof body === 'string' ? body : body !== undefined ? JSON.stringify(body) : undefined;
+  // Deduplicate identical URL+method sync snapshots so only the latest state replays
+  const filtered = url.startsWith('/api/sync/backup') || url.startsWith('/api/crypto/')
+    ? existing.filter((item) => !(item.url === url && item.method === method))
+    : existing;
+
+  filtered.push({
+    id: `mut-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    url,
+    method,
+    body: serializedBody,
+    createdAt: new Date().toISOString(),
+  });
+  saveOfflineMutationQueue(filtered);
+}
+
+let isFlushingOfflineQueue = false;
+
+export async function flushOfflineMutationQueue(): Promise<number> {
+  if (isFlushingOfflineQueue) return 0;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+
+  const queue = loadOfflineMutationQueue();
+  if (queue.length === 0) return 0;
+
+  isFlushingOfflineQueue = true;
+  let flushedCount = 0;
+  const remaining: QueuedOfflineMutation[] = [];
+
+  try {
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      try {
+        const res = await apiFetch(item.url, {
+          method: item.method,
+          ...(item.body !== undefined ? { body: item.body } : {}),
+        });
+        if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 429)) {
+          flushedCount++;
+        } else {
+          remaining.push(item);
+        }
+      } catch {
+        remaining.push(...queue.slice(i));
+        break;
+      }
+    }
+    saveOfflineMutationQueue(remaining);
+    return flushedCount;
+  } finally {
+    isFlushingOfflineQueue = false;
+  }
+}
+
+export async function apiFetchOfflineResilient(
+  url: string,
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  body?: unknown
+): Promise<Response | null> {
+  const serializedBody = typeof body === 'string' ? body : body !== undefined ? JSON.stringify(body) : undefined;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    enqueueOfflineMutation(url, method, serializedBody);
+    return null;
+  }
+  try {
+    const res = await apiFetch(url, {
+      method,
+      ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+    });
+    if (!res.ok && res.status >= 500) {
+      enqueueOfflineMutation(url, method, serializedBody);
+    }
+    return res;
+  } catch {
+    enqueueOfflineMutation(url, method, serializedBody);
+    return null;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void flushOfflineMutationQueue();
+  });
 }

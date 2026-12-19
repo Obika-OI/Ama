@@ -1,8 +1,9 @@
 import crypto from "crypto";
 import { Router, type Request, type Response } from "express";
 import type { BabyNameEntry } from "../../src/constants/babyNamesData";
-import { createRateLimiter, requireAuth } from "../auth";
+import { createRateLimiter, extractBearerToken, requireAuth } from "../auth";
 import { extractAndParseJson, generateContentWithFallback, getGenAI } from "../ai";
+import { firestoreRestDeleteDoc, firestoreRestPatchDoc } from "../firestoreRest";
 import { liveStore, savePersistentStore } from "../store";
 
 const nameRateLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000, scope: "baby-names" });
@@ -74,6 +75,16 @@ router.post("/api/baby-names", requireAuth, nameRateLimiter, (req: Request, res:
 
     liveStore.babyNames.unshift(newEntry);
     savePersistentStore(liveStore);
+
+    const token = extractBearerToken(req);
+    if (token && !token.startsWith("adm.") && authReq.authUid) {
+      void firestoreRestPatchDoc(
+        `baby_names/${encodeURIComponent(newEntry.id)}`,
+        { ...newEntry, authorId: authReq.authUid, isPublic: true },
+        token
+      ).catch(() => {});
+    }
+
     return res.json({ entry: newEntry, names: liveStore.babyNames });
   } catch {
     return res.status(500).json({ error: "Failed to add baby name." });
@@ -119,6 +130,16 @@ router.put("/api/baby-names/:id", requireAuth, nameRateLimiter, (req: Request, r
 
     liveStore.babyNames[idx] = updated;
     savePersistentStore(liveStore);
+
+    const token = extractBearerToken(req);
+    if (token && !token.startsWith("adm.") && updated.authorId) {
+      void firestoreRestPatchDoc(
+        `baby_names/${encodeURIComponent(updated.id)}`,
+        { ...updated, isPublic: true },
+        token
+      ).catch(() => {});
+    }
+
     return res.json({ entry: updated, names: liveStore.babyNames });
   } catch {
     return res.status(500).json({ error: "Failed to update baby name." });
@@ -141,6 +162,12 @@ router.delete("/api/baby-names/:id", requireAuth, (req: Request, res: Response) 
   }
   liveStore.babyNames.splice(idx, 1);
   savePersistentStore(liveStore);
+
+  const token = extractBearerToken(req);
+  if (token && !token.startsWith("adm.")) {
+    void firestoreRestDeleteDoc(`baby_names/${encodeURIComponent(id)}`, token).catch(() => {});
+  }
+
   return res.json({ success: true, names: liveStore.babyNames });
 });
 

@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Ama Baby Zero-Knowledge Vault",
+  "version": "1.0.0",
+  "description": "True zero-knowledge encryption vault with non-extractable Web Crypto keys for Ama Baby Care.",
+  "permissions": [
+    "storage"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none';"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Ama Zero-Knowledge Vault"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://amababycare.com/*",
+        "https://*.amababycare.com/*",
+        "https://*.run.app/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

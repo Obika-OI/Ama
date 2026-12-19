@@ -57,13 +57,13 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
               <div className="flex items-start gap-3">
                 <Lock className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                 <p className="text-xs text-gray-600 leading-relaxed">
-                  <strong className="text-gray-800 font-bold">Free & Private:</strong> Core tracking is free (supported by standard Google AdSense). Your private health and infant care records are never sold.
+                  <strong className="text-gray-800 font-bold">NDPR & GDPR Protected:</strong> Client-side AES-256-GCM encryption protects synced records. Child audio, photos, and care logs are never sold or used to train AI models.
                 </p>
               </div>
               <div className="flex items-start gap-3">
                 <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                 <p className="text-xs text-gray-600 leading-relaxed">
-                  <strong className="text-gray-800 font-bold">Ogoo AI Companion:</strong> Built for soothing and daily guidance. Ogoo does not diagnose medical conditions.
+                  <strong className="text-gray-800 font-bold">Strictly Non-Medical Tools:</strong> Cry analysis, diaper photo checks, meal plans, growth projections, and monitor alerts are educational aids only—never medical advice or diagnosis.
                 </p>
               </div>
             </div>
@@ -109,7 +109,7 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                   className="w-4 h-4 rounded mt-0.5 text-primary accent-primary cursor-pointer"
                 />
                 <span className="text-xs text-gray-700 leading-snug">
-                  I agree to the{' '}
+                  I am 18+ and agree to the{' '}
                   <button
                     type="button"
                     onClick={(e) => {
@@ -120,8 +120,8 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                     className="text-primary font-bold underline cursor-pointer bg-transparent border-none p-0 inline"
                   >
                     Terms of Use
-                  </button>
-                  .
+                  </button>{' '}
+                  &amp; Non-Medical Disclaimers (cry analysis, diaper checks, meal plans, growth charts, and monitor alerts).
                 </span>
               </label>
 
@@ -137,7 +137,7 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                   className="w-4 h-4 rounded mt-0.5 text-primary accent-primary cursor-pointer"
                 />
                 <span className="text-xs text-gray-700 leading-snug">
-                  I agree to the{' '}
+                  I give explicit parental/guardian consent under the{' '}
                   <button
                     type="button"
                     onClick={(e) => {
@@ -148,8 +148,8 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                     className="text-primary font-bold underline cursor-pointer bg-transparent border-none p-0 inline"
                   >
                     Privacy Policy
-                  </button>
-                  .
+                  </button>{' '}
+                  (NDPA 2023 / NDPR &amp; GDPR) to process household child logs.
                 </span>
               </label>
             </div>
@@ -211,80 +211,60 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                 {activeDocView === 'privacy' ? (
                   <>
                     <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">1. Commitment to Privacy</h4>
+                      <h4 className="font-bold text-gray-900 text-sm">1. Controller, NDPA 2023 / NDPR &amp; GDPR Governance</h4>
                       <p>
-                        Ama Baby ("Ama", "we", "us") is dedicated to protecting the sensitive personal information of infants, parents, and caregivers. We operate under strict data minimization principles.
+                        Data Controller: Ama Baby Care Initiative, Oyigbo, Rivers State, Nigeria (contact: support@amababy.care). Processing follows the Nigeria Data Protection Act 2023 (NDPA), NDPR, EU/UK GDPR (Articles 5, 6, 7, 8, 9, and 15–22), and US COPPA.
                       </p>
                     </section>
 
                     <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">2. Free Access & Google AdSense Disclosures</h4>
+                      <h4 className="font-bold text-gray-900 text-sm">2. Google AdSense Boundary (Public Pages Only)</h4>
                       <p>
-                        To help keep essential infant tracking, solid food guides, and growth logs free for all families, the app may display standard Google AdSense advertising.
+                        Google AdSense runs strictly on public informational pages and NEVER inside logged-in family workspaces or baby monitors. Your baby's feeds, diaper observations, sleep logs, audio samples, and photos are never sold or shared with advertisers. Manage preferences at https://www.google.com/settings/ads or https://www.aboutads.info/choices/.
                       </p>
+                    </section>
+
+                    <section className="space-y-2">
+                      <h4 className="font-bold text-gray-900 text-sm">3. AES-256-GCM Security &amp; Zero AI Model Training</h4>
                       <ul className="list-disc pl-5 space-y-1 text-gray-600">
-                        <li><strong>Ad Cookies & Identifiers:</strong> Third-party vendors, including Google, may use cookies or device identifiers to serve non-intrusive ads. Users can manage or opt out of personalized ads via Google Ad Settings.</li>
-                        <li><strong>Health & Meal Data Never Shared:</strong> Your baby's meal logs, diaper observations, sleep times, weight records, and photos are never sold, rented, or shared with advertisers or third-party data brokers.</li>
+                        <li><strong>Client-Side Cryptography:</strong> Synced workspace snapshots and Care Village backups use AES-256-GCM encryption with HKDF-SHA256 derived keys.</li>
+                        <li><strong>Zero AI Model Training:</strong> Cry audio samples, stool/diaper photos, meal queries, and live monitor streams are processed ephemerally over TLS and are NEVER used to train external AI models.</li>
+                        <li><strong>No Server Video Archival:</strong> Live Baby Monitor video/audio uses DTLS-SRTP WebRTC or short-lived TLS relay without server recording.</li>
                       </ul>
                     </section>
 
                     <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">3. Data Collection & Local Storage</h4>
+                      <h4 className="font-bold text-gray-900 text-sm">4. Rights Under NDPA 2023 &amp; GDPR (30-Day SLA)</h4>
                       <p>
-                        The application stores information solely to facilitate child care tracking:
-                      </p>
-                      <ul className="list-disc pl-5 space-y-1 text-gray-600">
-                        <li><strong>Child Profile:</strong> Baby name, developmental age, milestones, and tooth emergence.</li>
-                        <li><strong>Feeding & Nutrition:</strong> Solid foods introduced, breastfeeding/bottle logs, hydration, and allergen reaction history.</li>
-                        <li><strong>Care & Health Logs:</strong> Diaper observations, sleep intervals, immunization checklists, and medication schedules.</li>
-                        <li><strong>Ogoo AI Processing:</strong> Acoustic cry audio samples and text queries are processed ephemerally solely for real-time comforting suggestions and are not stored.</li>
-                      </ul>
-                    </section>
-
-                    <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">4. Data Ownership & Record Deletion</h4>
-                      <p>
-                        You retain full ownership of all records. You may export your care activity log at any time and delete stored local or cloud records via Settings.
+                        You retain rights of access, rectification, erasure, restriction, structured JSON portability, and consent withdrawal at any time inside Settings or via support@amababy.care, plus the right to complain to NDPC, your EU Supervisory Authority, or the UK ICO.
                       </p>
                     </section>
                   </>
                 ) : (
                   <>
                     <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">1. Acceptance of Terms</h4>
+                      <h4 className="font-bold text-gray-900 text-sm">1. Adult Guardian Eligibility</h4>
                       <p>
-                        By creating an account, accessing, or using the Ama Baby application, you agree to be bound by these Terms of Use.
+                        Child tracking profiles may only be operated by an adult parent, legal guardian, or explicitly authorized caregiver aged 18+. Non-waivable statutory consumer rights remain preserved worldwide.
                       </p>
                     </section>
 
                     <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">2. Adult Guardian Eligibility</h4>
-                      <p>
-                        Child tracking profiles must be operated by an adult parent, guardian, or authorized caregiver.
-                      </p>
-                    </section>
-
-                    <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">3. Educational & Informational Disclaimer : AI Does Not Diagnose</h4>
-                      <p>
-                        Ama Baby, including the <strong>Ogoo AI Care Assistant</strong>, Baby Cry Acoustic Analyzer, and meal planning tools, is designed solely for educational, organizational, comforting, and routine care tracking purposes.
-                      </p>
-                      <div className="p-3 bg-primary/5 rounded-xl border border-primary/20 text-gray-800 font-medium">
-                        <strong>Important:</strong> Ogoo AI and Ama tools are <strong>NOT medical devices and DO NOT diagnose any illness, medical condition, or health condition. No baby is diagnosed by the AI.</strong> Never disregard professional medical advice or delay seeking care because of information provided by this application.
+                      <h4 className="font-bold text-gray-900 text-sm">2. Strict Non-Medical Disclaimer Across Every Feature</h4>
+                      <div className="p-3 bg-primary/5 rounded-xl border border-primary/20 text-gray-800 space-y-1.5">
+                        <p>
+                          <strong>NOT A MEDICAL DEVICE:</strong> Ama Baby is NOT approved or cleared by NAFDAC, FDA, EU MDR, or UK MHRA and creates no doctor-patient or hospital-patient relationship.
+                        </p>
+                        <p>
+                          Covers <strong>Acoustic Cry Analysis</strong>, <strong>Stool/Diaper Photo Checks</strong>, <strong>Meal Plans &amp; Allergen Tracking</strong>, <strong>Pediatric Growth Projections</strong>, and <strong>Live Baby Monitor Video/Audio</strong>: none diagnose disease, test stools microscopically, clear allergens, assess bone age, or replace clinical pulse oximetry or direct adult supervision. Call emergency services immediately for urgent symptoms.
+                        </p>
                       </div>
                     </section>
 
                     <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">4. Open Access & Usage Notice</h4>
+                      <h4 className="font-bold text-gray-900 text-sm">3. Role Access &amp; Limitation of Liability</h4>
                       <p>
-                        Ama Baby currently provides free, open access to feeding, diaper, sleep, immunization, meal planning, and cry-soothing support tools with optional local data export.
-                      </p>
-                    </section>
-
-                    <section className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-sm">5. Role-Based Access Control</h4>
-                      <p>
-                        Workspace owners (Admin) may invite Family Members and Nannies. When Nanny/Caregiver mode is active, privacy restrictions are enforced to safeguard family archives.
+                        Parents control Admin, Family, and Caregiver/Nanny permissions. To the maximum extent permitted by applicable law, all informational utilities and live network streams are provided &quot;AS IS&quot; and &quot;AS AVAILABLE&quot;.
                       </p>
                     </section>
                   </>

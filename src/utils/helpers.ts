@@ -1,20 +1,51 @@
 import type { Activity } from '../types';
 import { QUEST_POOL } from '../constants';
 import { secureShuffle } from './ids';
+export {
+  encryptStringAsync,
+  decryptStringAsync,
+  encryptPayloadAsync,
+  decryptPayloadAsync,
+  processCloudDataAsync,
+  getOrCreateWorkspaceKey,
+  setWorkspaceKey,
+  getVillageEncryptionKey,
+  setVillageEncryptionKey,
+  getOrCreateVillageEncryptionKey,
+  exportAllEncryptionKeys,
+  importEncryptionKeys,
+  clearEncryptionKeys,
+  isEncryptedV2,
+  getOrCreateNonExtractableDeviceKey,
+  rotateNonExtractableDeviceKey,
+  isNonExtractableKeyVerified,
+  encryptWithNonExtractableKey,
+  decryptWithNonExtractableKey,
+  deriveNonExtractableMonitorMediaKey,
+  encryptMonitorMediaPayload,
+  decryptMonitorMediaPayload,
+  isEncryptedMonitorMedia,
+  wrapKeysWithPassphrase,
+  unwrapKeysWithPassphrase,
+  isWrappedKeyEnvelope,
+  getZeroKnowledgeWrappedMode,
+  setZeroKnowledgeWrappedMode,
+  getCachedWrappedBundleEnvelope,
+  setCachedWrappedBundleEnvelope,
+  type EncryptionKeyBundle,
+  type CryptoOptions,
+} from './crypto';
+export {
+  pingZkExtension,
+  encryptWithZkExtension,
+  decryptWithZkExtension,
+  rotateZkExtensionKey,
+  getZeroKnowledgeExtensionMode,
+  setZeroKnowledgeExtensionMode,
+  isExtensionEncryptedV4,
+  type ZkExtensionStatus,
+} from './zkExtensionBridge';
 
-const LEGACY_MASK_BYTES = [
-  65, 109, 97, 66, 97, 98, 121, 67, 97, 114, 101, 83,
-  101, 99, 117, 114, 101, 75, 101, 121, 95, 118, 49,
-];
-
-function xorTransform(input: string): string {
-  let result = '';
-  for (let i = 0; i < input.length; i++) {
-    const maskByte = LEGACY_MASK_BYTES[i % LEGACY_MASK_BYTES.length];
-    result += String.fromCharCode(input.charCodeAt(i) ^ maskByte);
-  }
-  return result;
-}
 
 export function encodeBase64Utf8(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -137,47 +168,6 @@ export const getIngredientImage = (name: string): string => {
   return 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=150&q=80';
 };
 
-export const encryptString = (text: string): string => {
-  if (!text) return '';
-  try {
-    return `enc_${encodeBase64Utf8(xorTransform(text))}`;
-  } catch {
-    return text;
-  }
-};
-
-export const decryptString = (cipherText: string): string => {
-  if (!cipherText || !cipherText.startsWith('enc_')) return cipherText;
-  try {
-    const rawCipher = decodeBase64Utf8(cipherText.slice(4));
-    return xorTransform(rawCipher);
-  } catch {
-    return cipherText;
-  }
-};
-
-export const encryptPayload = (payload: unknown): string => {
-  return encryptString(JSON.stringify(payload));
-};
-
-export const decryptPayload = (cipherText: string): any => {
-  const decryptedStr = decryptString(cipherText);
-  try {
-    return JSON.parse(decryptedStr);
-  } catch {
-    return null;
-  }
-};
-
-export const processCloudData = (docData: any) => {
-  if (docData?.encryptedPayload) {
-    const decrypted = decryptPayload(docData.encryptedPayload);
-    if (decrypted) {
-      return { ...decrypted, updatedAt: docData.updatedAt };
-    }
-  }
-  return docData;
-};
 
 export const calculateBabyAge = (dobString: string): string => {
   if (!dobString) return '';

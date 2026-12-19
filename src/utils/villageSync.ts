@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { setVillageEncryptionKey } from './crypto';
 import { stripHeavyMemoryImagesForSummary } from './helpers';
 import { secureRandomToken } from './ids';
 
@@ -113,6 +114,7 @@ export interface SharedCareLogsPayload {
 }
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const VALID_KEY_RE = /^[a-zA-Z0-9_-]{20,128}$/;
 
 export function isValidFirestoreId(val: unknown): val is string {
   return typeof val === 'string' && VALID_ID_RE.test(val);
@@ -132,9 +134,10 @@ export function extractVillageInviteFromInput(rawInput: string): {
   role: 'family' | 'nanny' | null;
   babyName: string | null;
   ownerId: string | null;
+  encryptionKey: string | null;
 } {
   const input = String(rawInput || '').trim();
-  if (!input) return { villageToken: null, role: null, babyName: null, ownerId: null };
+  if (!input) return { villageToken: null, role: null, babyName: null, ownerId: null, encryptionKey: null };
 
   const queryOrHashMatch = input.match(/[#?]([^#\s]+)$/);
   if (queryOrHashMatch || input.includes('village=')) {
@@ -144,26 +147,38 @@ export function extractVillageInviteFromInput(rawInput: string): {
     const r = params.get('role');
     const b = params.get('baby');
     const o = params.get('owner');
+    const k = params.get('k');
     const role: 'family' | 'nanny' | null = r === 'family' || r === 'nanny' ? r : null;
     if (t && isValidFirestoreId(t)) {
+      const validKey = k && VALID_KEY_RE.test(k) ? k : null;
+      if (validKey) {
+        setVillageEncryptionKey(t, validKey);
+      }
       return {
         villageToken: t,
         role,
         babyName: b ? b.slice(0, 80) : null,
-        ownerId: o && isValidFirestoreId(o) ? o : null
+        ownerId: o && isValidFirestoreId(o) ? o : null,
+        encryptionKey: validKey
       };
     }
     const tokenRegexMatch = input.match(/village=([a-zA-Z0-9_-]+)/i);
     const roleRegexMatch = input.match(/role=(family|nanny)/i);
     const ownerRegexMatch = input.match(/owner=([a-zA-Z0-9_-]+)/i);
+    const keyRegexMatch = input.match(/(?:^|[?&#])k=([a-zA-Z0-9_-]+)/i);
     if (tokenRegexMatch?.[1] && isValidFirestoreId(tokenRegexMatch[1])) {
       const parsedRole = roleRegexMatch?.[1]?.toLowerCase();
       const parsedOwner = ownerRegexMatch?.[1];
+      const parsedKey = keyRegexMatch?.[1] && VALID_KEY_RE.test(keyRegexMatch[1]) ? keyRegexMatch[1] : null;
+      if (parsedKey) {
+        setVillageEncryptionKey(tokenRegexMatch[1], parsedKey);
+      }
       return {
         villageToken: tokenRegexMatch[1],
         role: parsedRole === 'family' || parsedRole === 'nanny' ? parsedRole : null,
         babyName: null,
-        ownerId: parsedOwner && isValidFirestoreId(parsedOwner) ? parsedOwner : null
+        ownerId: parsedOwner && isValidFirestoreId(parsedOwner) ? parsedOwner : null,
+        encryptionKey: parsedKey
       };
     }
   }
@@ -172,7 +187,8 @@ export function extractVillageInviteFromInput(rawInput: string): {
     villageToken: isValidFirestoreId(input) ? input : null,
     role: null,
     babyName: null,
-    ownerId: null
+    ownerId: null,
+    encryptionKey: null
   };
 }
 
@@ -181,8 +197,11 @@ export function parseVillageInviteFromUrl(): {
   role: 'family' | 'nanny' | null;
   babyName: string | null;
   ownerId: string | null;
+  encryptionKey: string | null;
 } {
-  if (typeof window === 'undefined') return { villageToken: null, role: null, babyName: null, ownerId: null };
+  if (typeof window === 'undefined') {
+    return { villageToken: null, role: null, babyName: null, ownerId: null, encryptionKey: null };
+  }
   const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
   const hashParams = new URLSearchParams(rawHash);
   const searchParams = new URLSearchParams(window.location.search);
@@ -191,6 +210,7 @@ export function parseVillageInviteFromUrl(): {
   const rawRole = hashParams.get('role') || searchParams.get('role');
   const baby = hashParams.get('baby') || searchParams.get('baby');
   const owner = hashParams.get('owner') || searchParams.get('owner');
+  const encKey = hashParams.get('k') || searchParams.get('k');
 
   const role: 'family' | 'nanny' | null =
     rawRole === 'family' || rawRole === 'nanny' ? rawRole : null;
@@ -204,11 +224,18 @@ export function parseVillageInviteFromUrl(): {
     }
   }
 
+  const validToken = token && isValidFirestoreId(token) ? token : null;
+  const validKey = encKey && VALID_KEY_RE.test(encKey) ? encKey : null;
+  if (validToken && validKey) {
+    setVillageEncryptionKey(validToken, validKey);
+  }
+
   return {
-    villageToken: token && isValidFirestoreId(token) ? token : null,
+    villageToken: validToken,
     role,
     babyName: decodedBaby,
-    ownerId: owner && isValidFirestoreId(owner) ? owner : null
+    ownerId: owner && isValidFirestoreId(owner) ? owner : null,
+    encryptionKey: validKey
   };
 }
 
@@ -222,16 +249,23 @@ export function clearVillageInviteFromUrl(): void {
       url.searchParams.has('village') ||
       url.searchParams.has('role') ||
       url.searchParams.has('baby') ||
-      url.searchParams.has('owner')
+      url.searchParams.has('owner') ||
+      url.searchParams.has('k')
     ) {
       url.searchParams.delete('village');
       url.searchParams.delete('role');
       url.searchParams.delete('baby');
       url.searchParams.delete('owner');
+      url.searchParams.delete('k');
       changed = true;
     }
 
-    if (url.hash.includes('village=') || url.hash.includes('role=') || url.hash.includes('owner=')) {
+    if (
+      url.hash.includes('village=') ||
+      url.hash.includes('role=') ||
+      url.hash.includes('owner=') ||
+      url.hash.includes('k=')
+    ) {
       url.hash = '';
       changed = true;
     }
