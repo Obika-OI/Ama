@@ -26,11 +26,15 @@ import {
   type CmsPageOverride,
   type CmsPageSection,
   type MarketplaceBanRecord,
-  clearAdminAlerts,
+  clearAdminAlertsAsync,
+  clearAdminLockoutRecords,
   ensurePublicStoreHydrated,
+  getAdminLockoutRecords,
+  hydrateAdminAlertsFromFirestore,
   liveStore,
-  markAdminAlertRead,
+  markAdminAlertReadAsync,
   mirrorDocToFirestore,
+  recordFailedAdminLockoutAttempts,
   savePersistentStore,
 } from "../store";
 
@@ -169,37 +173,15 @@ function resolveAdminDeviceKeys(req: Request): string[] {
   return keys;
 }
 
-function getLockoutStore() {
-  if (!liveStore.adminLockouts || typeof liveStore.adminLockouts !== "object") {
-    liveStore.adminLockouts = {};
-  }
-  return liveStore.adminLockouts;
-}
-
-function pruneLockoutStore(storeMap: Record<string, { lastAttemptAt?: string; lastUnlockedAt?: string; locked?: boolean }>) {
-  const entries = Object.entries(storeMap);
-  if (entries.length <= 500) return;
-  entries.sort((a, b) => {
-    const lockedDiff = Number(Boolean(a[1].locked)) - Number(Boolean(b[1].locked));
-    if (lockedDiff !== 0) return lockedDiff;
-    const aTime = new Date(a[1].lastAttemptAt || a[1].lastUnlockedAt || 0).getTime();
-    const bTime = new Date(b[1].lastAttemptAt || b[1].lastUnlockedAt || 0).getTime();
-    return aTime - bTime;
-  });
-  for (let i = 0; i < entries.length - 400; i += 1) {
-    delete storeMap[entries[i][0]];
-  }
-}
-
-export function getDeviceLockoutStatus(req: Request): {
+export async function getDeviceLockoutStatus(req: Request): Promise<{
   locked: boolean;
   failedAttempts: number;
   remainingAttempts: number;
   maxAttempts: number;
   lockedAt: string | null;
-} {
-  const storeMap = getLockoutStore();
+}> {
   const keys = resolveAdminDeviceKeys(req);
+  const storeMap = await getAdminLockoutRecords(keys);
   let maxFailed = 0;
   let isLocked = false;
   let lockedAt: string | null = null;
@@ -225,63 +207,14 @@ export function getDeviceLockoutStatus(req: Request): {
   };
 }
 
-function recordFailedAdminLoginAttempt(req: Request) {
-  const storeMap = getLockoutStore();
+async function recordFailedAdminLoginAttempt(req: Request) {
   const keys = resolveAdminDeviceKeys(req);
-  const now = new Date().toISOString();
-  let maxFailed = 0;
-  let isLocked = false;
-  let lockedAt: string | null = null;
-
-  for (const key of keys) {
-    const existing = storeMap[key] || {
-      deviceKey: key,
-      failedAttempts: 0,
-      locked: false,
-    };
-    const nextAttempts = Math.min(MAX_ADMIN_LOGIN_ATTEMPTS, (existing.failedAttempts || 0) + 1);
-    const shouldLock = nextAttempts >= MAX_ADMIN_LOGIN_ATTEMPTS;
-    storeMap[key] = {
-      ...existing,
-      deviceKey: key,
-      failedAttempts: nextAttempts,
-      locked: shouldLock,
-      lockedAt: shouldLock ? existing.lockedAt || now : undefined,
-      lastAttemptAt: now,
-    };
-    if (nextAttempts > maxFailed) maxFailed = nextAttempts;
-    if (shouldLock) {
-      isLocked = true;
-      lockedAt = storeMap[key].lockedAt || now;
-    }
-  }
-
-  pruneLockoutStore(storeMap);
-  savePersistentStore(liveStore);
-
-  return {
-    locked: isLocked,
-    failedAttempts: maxFailed,
-    remainingAttempts: isLocked ? 0 : Math.max(0, MAX_ADMIN_LOGIN_ATTEMPTS - maxFailed),
-    maxAttempts: MAX_ADMIN_LOGIN_ATTEMPTS,
-    lockedAt,
-  };
+  return recordFailedAdminLockoutAttempts(keys, MAX_ADMIN_LOGIN_ATTEMPTS);
 }
 
-function clearDeviceLockout(req: Request) {
-  const storeMap = getLockoutStore();
+async function clearDeviceLockout(req: Request): Promise<void> {
   const keys = resolveAdminDeviceKeys(req);
-  const now = new Date().toISOString();
-
-  for (const key of keys) {
-    storeMap[key] = {
-      deviceKey: key,
-      failedAttempts: 0,
-      locked: false,
-      lastUnlockedAt: now,
-    };
-  }
-  savePersistentStore(liveStore);
+  await clearAdminLockoutRecords(keys);
 }
 
 router.get("/api/admin/status", async (req: AuthenticatedRequest, res: Response) => {
@@ -314,7 +247,7 @@ router.get("/api/admin/status", async (req: AuthenticatedRequest, res: Response)
     }
   }
 
-  const lockout = getDeviceLockoutStatus(req);
+  const lockout = await getDeviceLockoutStatus(req);
 
   res.json({
     needsFirstRunSetup: !hasClaimedPassword && isVerifiedFirebaseSuperAdminSession,
@@ -417,7 +350,7 @@ router.post("/api/admin/firebase-session", adminAuthRateLimiter, async (req: Req
     if (!verified || !isVerifiedFirebaseSuperAdmin(verified.email, verified.emailVerified)) {
       return res.status(403).json({ error: "Verified Super Admin account required." });
     }
-    clearDeviceLockout(req);
+    await clearDeviceLockout(req);
     const session = issueAdminSessionToken(verified.email);
     return res.json({
       token: session.token,
@@ -445,7 +378,7 @@ router.post("/api/admin/unlock-device", adminAuthRateLimiter, async (req: Reques
       });
     }
 
-    clearDeviceLockout(req);
+    await clearDeviceLockout(req);
     return res.json({
       unlocked: true,
       deviceLocked: false,
@@ -461,7 +394,7 @@ router.post("/api/admin/unlock-device", adminAuthRateLimiter, async (req: Reques
 });
 
 router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: Response) => {
-  const lockoutBefore = getDeviceLockoutStatus(req);
+  const lockoutBefore = await getDeviceLockoutStatus(req);
   if (lockoutBefore.locked) {
     return res.status(423).json({
       error: `This device is locked after ${MAX_ADMIN_LOGIN_ATTEMPTS} failed admin password attempts. Verify your Super Admin identity before trying again.`,
@@ -482,7 +415,7 @@ router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: 
   if (liveStore.adminCredential?.hash && liveStore.adminCredential?.salt) {
     const valid = verifyPasswordScrypt(password, liveStore.adminCredential.salt, liveStore.adminCredential.hash);
     if (valid) {
-      clearDeviceLockout(req);
+      await clearDeviceLockout(req);
       const sessionEmail = getConfiguredSuperAdminEmails()[0] || "";
       const session = issueAdminSessionToken(sessionEmail);
       return res.json({
@@ -495,7 +428,7 @@ router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: 
 
   const verifiedFirebaseEmail = await verifyFirebaseSuperAdminPassword(password);
   if (verifiedFirebaseEmail) {
-    clearDeviceLockout(req);
+    await clearDeviceLockout(req);
     const session = issueAdminSessionToken(verifiedFirebaseEmail);
     return res.json({
       token: session.token,
@@ -504,7 +437,7 @@ router.post("/api/admin/login", adminAuthRateLimiter, async (req: Request, res: 
     });
   }
 
-  const nextLockout = recordFailedAdminLoginAttempt(req);
+  const nextLockout = await recordFailedAdminLoginAttempt(req);
   if (nextLockout.locked) {
     return res.status(423).json({
       error: `Device locked after ${MAX_ADMIN_LOGIN_ATTEMPTS} failed admin password attempts. Verify your Super Admin identity before trying again.`,
@@ -563,7 +496,7 @@ router.post("/api/auth/super-admin-verify", adminAuthRateLimiter, async (req: Re
     return res.status(401).json({ matched: false, error: "Invalid credentials." });
   }
 
-  const lockoutBefore = getDeviceLockoutStatus(req);
+  const lockoutBefore = await getDeviceLockoutStatus(req);
   if (lockoutBefore.locked) {
     return res.status(423).json({
       matched: false,
@@ -590,7 +523,7 @@ router.post("/api/auth/super-admin-verify", adminAuthRateLimiter, async (req: Re
   }
 
   if (!verified) {
-    const nextLockout = recordFailedAdminLoginAttempt(req);
+    const nextLockout = await recordFailedAdminLoginAttempt(req);
     if (nextLockout.locked) {
       return res.status(423).json({
         matched: false,
@@ -613,7 +546,7 @@ router.post("/api/auth/super-admin-verify", adminAuthRateLimiter, async (req: Re
     });
   }
 
-  clearDeviceLockout(req);
+  await clearDeviceLockout(req);
   const session = issueAdminSessionToken(email);
   return res.json({
     matched: true,
@@ -832,7 +765,11 @@ router.delete("/api/admin/pages/:pageId", requireSuperAdmin, (req: Authenticated
 });
 
 router.get("/api/admin/overview", requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-  await ensurePublicStoreHydrated(extractBearerToken(req), req.authUid, true);
+  const callerToken = extractBearerToken(req);
+  await Promise.all([
+    ensurePublicStoreHydrated(callerToken, req.authUid, true),
+    hydrateAdminAlertsFromFirestore(100, callerToken),
+  ]);
   const safeMembers = liveStore.communityMembers.map((m) => ({
     id: m.id,
     name: m.name,
@@ -868,17 +805,17 @@ router.get("/api/admin/overview", requireSuperAdmin, async (req: AuthenticatedRe
   });
 });
 
-router.patch("/api/admin/alerts/:alertId/read", requireSuperAdmin, (req: AuthenticatedRequest, res: Response) => {
+router.patch("/api/admin/alerts/:alertId/read", requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   const alertId = String(req.params.alertId || "").trim();
   if (!VALID_ID_PATTERN.test(alertId)) {
     return res.status(400).json({ error: "Invalid alert ID." });
   }
-  markAdminAlertRead(alertId);
+  await markAdminAlertReadAsync(alertId, extractBearerToken(req));
   return res.json({ success: true, alerts: liveStore.adminAlerts || [] });
 });
 
-router.delete("/api/admin/alerts", requireSuperAdmin, (_req: AuthenticatedRequest, res: Response) => {
-  clearAdminAlerts();
+router.delete("/api/admin/alerts", requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  await clearAdminAlertsAsync(extractBearerToken(req));
   return res.json({ success: true, alerts: [] });
 });
 

@@ -929,6 +929,60 @@
   "contactMessages": [],
   "adminAlerts": [
     {
+      "id": "alt-1797694472533-344cc4",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797694472533",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:34:32.533Z"
+    },
+    {
+      "id": "alt-1797694262468-039892",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797694262468",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:31:02.468Z"
+    },
+    {
+      "id": "alt-1797694215881-9affc2",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797694215881",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:30:15.881Z"
+    },
+    {
+      "id": "alt-1797693125622-6065e8",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797693125622",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:12:05.622Z"
+    },
+    {
+      "id": "alt-1797692991530-12d085",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797692991530",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:09:51.530Z"
+    },
+    {
+      "id": "alt-1797692984735-005ddd",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797692984735",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:09:44.735Z"
+    },
+    {
       "id": "alt-1797691900345-ad5644",
       "severity": "info",
       "category": "support",
@@ -939,10 +993,10 @@
     }
   ],
   "adminCredential": {
-    "salt": "cc9af4307f35da3c28c12829c956aeae",
-    "hash": "e3c0913775996bc8182abc87b321cf2c48e7bc2822500556172d4dd4d178a68461e1415114ab00ef0217fdbb25d59b9ad44318a0b52ff85dc6af6475047b9e1f",
+    "salt": "2a792420b803e2095862a0a077361ba4",
+    "hash": "6809da0bd6d6490a2c7ec2667e1522ad683cd53ec55c085cd69eaf8bd2d5b23bc1b19896507e0bf08ba8f6923fd546dac599d151314551c86bf71d91d20b8014",
     "isCustomPassword": true,
-    "updatedAt": "2026-12-19T14:47:41.497Z"
+    "updatedAt": "2026-12-19T15:33:42.541Z"
   },
   "adminLockouts": {}
 }

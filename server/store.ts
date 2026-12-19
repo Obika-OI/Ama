@@ -17,6 +17,11 @@ import {
   firestoreRestPatchDoc,
   firestoreRestQueryPublicCollection,
 } from "./firestoreRest";
+import {
+  getAdminFirestoreStatus,
+  runWithAdminFirestore,
+  sanitizeFirestoreDocId,
+} from "./firebaseAdmin";
 import { logger } from "./logger";
 
 import type {
@@ -470,7 +475,11 @@ function mergeByIdNewest<T extends { id: string }>(
   return { list: Array.from(byId.values()), merged };
 }
 
-interface PendingMirrorOp {
+const ADMIN_ALERTS_COLLECTION = "admin_alerts";
+const ADMIN_LOCKOUTS_COLLECTION = "admin_lockouts";
+const MIRROR_RETRY_QUEUE_COLLECTION = "mirror_retry_queue";
+
+export interface PendingMirrorOp {
   op: "patch" | "delete";
   collection: string;
   id: string;
@@ -482,10 +491,77 @@ interface PendingMirrorOp {
 }
 
 const pendingMirrorQueue = new Map<string, PendingMirrorOp>();
+const pendingAlertWrites = new Set<string>();
 const MAX_PENDING_MIRROR_ITEMS = 200;
 let lastMirrorFailureAt: string | null = null;
 let lastMirrorSuccessAt: string | null = null;
 let lastHydratedAt: string | null = null;
+
+function retryKeyToFirestoreDocId(key: string): string {
+  return sanitizeFirestoreDocId(key.replaceAll("/", "__"));
+}
+
+async function persistRetryOpToFirestore(key: string, entry: PendingMirrorOp): Promise<void> {
+  const docId = retryKeyToFirestoreDocId(key);
+  await runWithAdminFirestore("persistRetryOp", async (db) => {
+    await db
+      .collection(MIRROR_RETRY_QUEUE_COLLECTION)
+      .doc(docId)
+      .set({
+        id: docId,
+        key,
+        op: entry.op,
+        collection: entry.collection,
+        targetId: entry.id,
+        data: entry.data ?? null,
+        updateMaskFields: Array.isArray(entry.updateMaskFields) ? entry.updateMaskFields : [],
+        attempts: entry.attempts,
+        lastError: entry.lastError,
+        enqueuedAt: entry.enqueuedAt,
+        updatedAt: new Date().toISOString(),
+      });
+  });
+}
+
+async function deleteRetryOpFromFirestore(key: string): Promise<void> {
+  const docId = retryKeyToFirestoreDocId(key);
+  await runWithAdminFirestore("deleteRetryOp", async (db) => {
+    await db.collection(MIRROR_RETRY_QUEUE_COLLECTION).doc(docId).delete();
+  });
+}
+
+export async function hydrateRetryQueueFromFirestore(maxItems = 100): Promise<number> {
+  const result = await runWithAdminFirestore("hydrateRetryQueue", async (db) => {
+    const snap = await db.collection(MIRROR_RETRY_QUEUE_COLLECTION).limit(maxItems).get();
+    let loaded = 0;
+    for (const docSnap of snap.docs) {
+      const raw = docSnap.data() || {};
+      const op = raw.op === "delete" ? "delete" : raw.op === "patch" ? "patch" : null;
+      const collection = typeof raw.collection === "string" ? raw.collection : "";
+      const targetId = typeof raw.targetId === "string" ? raw.targetId : "";
+      if (!op || !collection || !targetId) continue;
+      const key = `${op}:${collection}/${targetId}`;
+      if (!pendingMirrorQueue.has(key)) {
+        pendingMirrorQueue.set(key, {
+          op,
+          collection,
+          id: targetId,
+          data: raw.data && typeof raw.data === "object" ? raw.data : undefined,
+          updateMaskFields:
+            Array.isArray(raw.updateMaskFields) && raw.updateMaskFields.length > 0
+              ? raw.updateMaskFields.map(String)
+              : undefined,
+          attempts: Number(raw.attempts || 1),
+          lastError: String(raw.lastError || "queued"),
+          enqueuedAt: String(raw.enqueuedAt || new Date().toISOString()),
+        });
+        loaded += 1;
+      }
+    }
+    return loaded;
+  });
+  return result.ok ? result.value : 0;
+}
 
 function enqueueMirrorOp(entry: PendingMirrorOp): void {
   const key = `${entry.op}:${entry.collection}/${entry.id}`;
@@ -495,6 +571,94 @@ function enqueueMirrorOp(entry: PendingMirrorOp): void {
   }
   pendingMirrorQueue.set(key, entry);
   lastMirrorFailureAt = new Date().toISOString();
+  void persistRetryOpToFirestore(key, entry);
+}
+
+async function persistAdminAlertToFirestore(record: AdminAlertRecord): Promise<void> {
+  try {
+    await runWithAdminFirestore("persistAdminAlert", async (db) => {
+      await db
+        .collection(ADMIN_ALERTS_COLLECTION)
+        .doc(sanitizeFirestoreDocId(record.id))
+        .set({
+          ...record,
+          updatedAt: record.createdAt,
+        });
+    });
+  } finally {
+    pendingAlertWrites.delete(record.id);
+  }
+}
+
+export async function hydrateAdminAlertsFromFirestore(
+  limitCount = 100,
+  idToken?: string | null
+): Promise<number> {
+  const applyRemoteAlerts = (rawDocs: Array<Record<string, any>>) => {
+    const remoteAlerts: AdminAlertRecord[] = [];
+    const seenIds = new Set<string>();
+    for (const raw of rawDocs) {
+      const id = String(raw?.id || "");
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+      remoteAlerts.push({
+        id,
+        severity: raw.severity === "critical" || raw.severity === "warning" ? raw.severity : "info",
+        category:
+          raw.category === "support" ||
+          raw.category === "dispute" ||
+          raw.category === "server_error" ||
+          raw.category === "persistence"
+            ? raw.category
+            : "server_error",
+        title: String(raw.title || "System Alert"),
+        message: String(raw.message || ""),
+        read: Boolean(raw.read),
+        createdAt: String(raw.createdAt || new Date().toISOString()),
+      });
+    }
+
+    const inFlightLocal = (liveStore.adminAlerts || []).filter(
+      (a) => pendingAlertWrites.has(a.id) && !seenIds.has(a.id)
+    );
+    liveStore.adminAlerts = [...inFlightLocal, ...remoteAlerts]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, limitCount);
+    savePersistentStore(liveStore);
+    return remoteAlerts.length;
+  };
+
+  const result = await runWithAdminFirestore("hydrateAdminAlerts", async (db) => {
+    const snap = await db
+      .collection(ADMIN_ALERTS_COLLECTION)
+      .orderBy("createdAt", "desc")
+      .limit(limitCount)
+      .get();
+
+    const rawDocs = snap.docs.map((docSnap) => ({
+      ...(docSnap.data() || {}),
+      id: String((docSnap.data() || {}).id || docSnap.id),
+    }));
+    return applyRemoteAlerts(rawDocs);
+  });
+
+  if (result.ok) {
+    return result.value;
+  }
+
+  if (idToken && !idToken.startsWith("adm.")) {
+    const restDocs = await firestoreRestListPublicCollection(
+      ADMIN_ALERTS_COLLECTION,
+      limitCount,
+      4500,
+      idToken
+    );
+    if (restDocs.length > 0) {
+      return applyRemoteAlerts(restDocs);
+    }
+  }
+
+  return 0;
 }
 
 export function recordAdminAlert(
@@ -530,11 +694,45 @@ export function recordAdminAlert(
     if (liveStore.adminAlerts.length > 100) {
       liveStore.adminAlerts = liveStore.adminAlerts.slice(0, 100);
     }
+    pendingAlertWrites.add(record.id);
     savePersistentStore(liveStore);
+    void persistAdminAlertToFirestore(record);
     return record;
   } catch {
     return null;
   }
+}
+
+export async function markAdminAlertReadAsync(
+  alertId: string,
+  idToken?: string | null
+): Promise<boolean> {
+  if (!Array.isArray(liveStore.adminAlerts)) {
+    liveStore.adminAlerts = [];
+  }
+  const target = liveStore.adminAlerts.find((a) => a.id === alertId);
+  if (target) {
+    target.read = true;
+    savePersistentStore(liveStore);
+  }
+  const now = new Date().toISOString();
+  const res = await runWithAdminFirestore("markAdminAlertRead", async (db) => {
+    const docRef = db.collection(ADMIN_ALERTS_COLLECTION).doc(sanitizeFirestoreDocId(alertId));
+    const snap = await docRef.get();
+    if (!snap.exists) return false;
+    await docRef.set({ read: true, updatedAt: now }, { merge: true });
+    return true;
+  });
+  if (!res.ok && idToken && !idToken.startsWith("adm.")) {
+    const restOk = await firestoreRestPatchDoc(
+      `${ADMIN_ALERTS_COLLECTION}/${encodeURIComponent(sanitizeFirestoreDocId(alertId))}`,
+      { read: true, updatedAt: now },
+      idToken,
+      ["read", "updatedAt"]
+    );
+    return Boolean(target) || restOk;
+  }
+  return Boolean(target) || (res.ok && res.value);
 }
 
 export function markAdminAlertRead(alertId: string): boolean {
@@ -543,12 +741,289 @@ export function markAdminAlertRead(alertId: string): boolean {
   if (!target) return false;
   target.read = true;
   savePersistentStore(liveStore);
+  void runWithAdminFirestore("markAdminAlertRead", async (db) => {
+    await db
+      .collection(ADMIN_ALERTS_COLLECTION)
+      .doc(sanitizeFirestoreDocId(alertId))
+      .set({ read: true, updatedAt: new Date().toISOString() }, { merge: true });
+  });
   return true;
 }
 
-export function clearAdminAlerts(): void {
+export async function clearAdminAlertsAsync(idToken?: string | null): Promise<void> {
   liveStore.adminAlerts = [];
+  pendingAlertWrites.clear();
   savePersistentStore(liveStore);
+  const res = await runWithAdminFirestore("clearAdminAlerts", async (db) => {
+    const snap = await db.collection(ADMIN_ALERTS_COLLECTION).limit(200).get();
+    if (snap.empty) return;
+    const batch = db.batch();
+    for (const docSnap of snap.docs) {
+      batch.delete(docSnap.ref);
+    }
+    await batch.commit();
+  });
+  if (!res.ok && idToken && !idToken.startsWith("adm.")) {
+    const restDocs = await firestoreRestListPublicCollection(ADMIN_ALERTS_COLLECTION, 100, 4500, idToken);
+    await Promise.all(
+      restDocs
+        .map((d) => String(d?.id || "").trim())
+        .filter(Boolean)
+        .map((id) =>
+          firestoreRestDeleteDoc(`${ADMIN_ALERTS_COLLECTION}/${encodeURIComponent(id)}`, idToken)
+        )
+    );
+  }
+}
+
+export function clearAdminAlerts(): void {
+  void clearAdminAlertsAsync();
+}
+
+function getLocalLockoutStore(): Record<string, AdminDeviceLockoutRecord> {
+  if (!liveStore.adminLockouts || typeof liveStore.adminLockouts !== "object") {
+    liveStore.adminLockouts = {};
+  }
+  return liveStore.adminLockouts;
+}
+
+function pruneLocalLockoutStore(storeMap: Record<string, AdminDeviceLockoutRecord>): void {
+  const entries = Object.entries(storeMap);
+  if (entries.length <= 500) return;
+  entries.sort((a, b) => {
+    const lockedDiff = Number(Boolean(a[1].locked)) - Number(Boolean(b[1].locked));
+    if (lockedDiff !== 0) return lockedDiff;
+    const aTime = new Date(a[1].lastAttemptAt || a[1].lastUnlockedAt || 0).getTime();
+    const bTime = new Date(b[1].lastAttemptAt || b[1].lastUnlockedAt || 0).getTime();
+    return aTime - bTime;
+  });
+  for (let i = 0; i < entries.length - 400; i += 1) {
+    delete storeMap[entries[i][0]];
+  }
+}
+
+function normalizeRemoteLockoutDoc(
+  key: string,
+  raw: Record<string, any> | undefined
+): AdminDeviceLockoutRecord | null {
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    deviceKey: String(raw.deviceKey || key),
+    failedAttempts: Number(raw.failedAttempts || 0),
+    locked: Boolean(raw.locked),
+    ...(typeof raw.lockedAt === "string" && raw.lockedAt ? { lockedAt: raw.lockedAt } : {}),
+    ...(typeof raw.lastAttemptAt === "string" && raw.lastAttemptAt ? { lastAttemptAt: raw.lastAttemptAt } : {}),
+    ...(typeof raw.lastUnlockedAt === "string" && raw.lastUnlockedAt ? { lastUnlockedAt: raw.lastUnlockedAt } : {}),
+  };
+}
+
+function pickFresherLockoutRecord(
+  local: AdminDeviceLockoutRecord | undefined,
+  remote: AdminDeviceLockoutRecord | null
+): AdminDeviceLockoutRecord | undefined {
+  if (!remote) return local;
+  if (!local) return remote;
+  const localTs = Math.max(
+    new Date(local.lastAttemptAt || 0).getTime(),
+    new Date(local.lastUnlockedAt || 0).getTime(),
+    new Date(local.lockedAt || 0).getTime()
+  );
+  const remoteTs = Math.max(
+    new Date(remote.lastAttemptAt || 0).getTime(),
+    new Date(remote.lastUnlockedAt || 0).getTime(),
+    new Date(remote.lockedAt || 0).getTime()
+  );
+  return remoteTs >= localTs ? remote : local;
+}
+
+export async function getAdminLockoutRecords(
+  keys: string[]
+): Promise<Record<string, AdminDeviceLockoutRecord>> {
+  const localStore = getLocalLockoutStore();
+  const out: Record<string, AdminDeviceLockoutRecord> = {};
+  for (const key of keys) {
+    if (localStore[key]) {
+      out[key] = localStore[key];
+    }
+  }
+
+  const remoteRes = await runWithAdminFirestore("getAdminLockoutRecords", async (db) => {
+    const snaps = await Promise.all(
+      keys.map((key) => db.collection(ADMIN_LOCKOUTS_COLLECTION).doc(sanitizeFirestoreDocId(key)).get())
+    );
+    const records: Record<string, AdminDeviceLockoutRecord> = {};
+    let dirty = false;
+    keys.forEach((key, idx) => {
+      const snap = snaps[idx];
+      const remoteRec = snap.exists ? normalizeRemoteLockoutDoc(key, snap.data()) : null;
+      const merged = pickFresherLockoutRecord(localStore[key], remoteRec);
+      if (merged) {
+        records[key] = merged;
+        if (JSON.stringify(localStore[key]) !== JSON.stringify(merged)) {
+          localStore[key] = merged;
+          dirty = true;
+        }
+      }
+    });
+    if (dirty) {
+      pruneLocalLockoutStore(localStore);
+      savePersistentStore(liveStore);
+    }
+    return records;
+  });
+
+  if (remoteRes.ok) {
+    return remoteRes.value;
+  }
+  return out;
+}
+
+export async function recordFailedAdminLockoutAttempts(
+  keys: string[],
+  maxAttempts: number
+): Promise<{
+  locked: boolean;
+  failedAttempts: number;
+  remainingAttempts: number;
+  maxAttempts: number;
+  lockedAt: string | null;
+}> {
+  const localStore = getLocalLockoutStore();
+  const now = new Date().toISOString();
+
+  const txResult = await runWithAdminFirestore("recordFailedAdminLockoutAttempts", async (db) => {
+    return db.runTransaction(async (tx) => {
+      const refs = keys.map((key) =>
+        db.collection(ADMIN_LOCKOUTS_COLLECTION).doc(sanitizeFirestoreDocId(key))
+      );
+      const snaps = await Promise.all(refs.map((ref) => tx.get(ref)));
+
+      let maxFailed = 0;
+      let isLocked = false;
+      let lockedAt: string | null = null;
+      const updatedRecords: Record<string, AdminDeviceLockoutRecord> = {};
+
+      keys.forEach((key, idx) => {
+        const snap = snaps[idx];
+        const remoteRec = snap.exists ? normalizeRemoteLockoutDoc(key, snap.data()) : null;
+        const base = pickFresherLockoutRecord(localStore[key], remoteRec) || {
+          deviceKey: key,
+          failedAttempts: 0,
+          locked: false,
+        };
+        const nextAttempts = Math.min(maxAttempts, (base.failedAttempts || 0) + 1);
+        const shouldLock = nextAttempts >= maxAttempts;
+        const nextRecord: AdminDeviceLockoutRecord = {
+          ...base,
+          deviceKey: key,
+          failedAttempts: nextAttempts,
+          locked: shouldLock,
+          lockedAt: shouldLock ? base.lockedAt || now : undefined,
+          lastAttemptAt: now,
+        };
+        updatedRecords[key] = nextRecord;
+        tx.set(refs[idx], {
+          deviceKey: key,
+          failedAttempts: nextAttempts,
+          locked: shouldLock,
+          lockedAt: nextRecord.lockedAt ?? null,
+          lastAttemptAt: now,
+          lastUnlockedAt: base.lastUnlockedAt ?? null,
+          updatedAt: now,
+        });
+
+        if (nextAttempts > maxFailed) maxFailed = nextAttempts;
+        if (shouldLock) {
+          isLocked = true;
+          lockedAt = nextRecord.lockedAt || now;
+        }
+      });
+
+      return {
+        updatedRecords,
+        summary: {
+          locked: isLocked,
+          failedAttempts: maxFailed,
+          remainingAttempts: isLocked ? 0 : Math.max(0, maxAttempts - maxFailed),
+          maxAttempts,
+          lockedAt,
+        },
+      };
+    });
+  });
+
+  if (txResult.ok) {
+    Object.assign(localStore, txResult.value.updatedRecords);
+    pruneLocalLockoutStore(localStore);
+    savePersistentStore(liveStore);
+    return txResult.value.summary;
+  }
+
+  let maxFailed = 0;
+  let isLocked = false;
+  let lockedAt: string | null = null;
+  for (const key of keys) {
+    const existing = localStore[key] || {
+      deviceKey: key,
+      failedAttempts: 0,
+      locked: false,
+    };
+    const nextAttempts = Math.min(maxAttempts, (existing.failedAttempts || 0) + 1);
+    const shouldLock = nextAttempts >= maxAttempts;
+    localStore[key] = {
+      ...existing,
+      deviceKey: key,
+      failedAttempts: nextAttempts,
+      locked: shouldLock,
+      lockedAt: shouldLock ? existing.lockedAt || now : undefined,
+      lastAttemptAt: now,
+    };
+    if (nextAttempts > maxFailed) maxFailed = nextAttempts;
+    if (shouldLock) {
+      isLocked = true;
+      lockedAt = localStore[key].lockedAt || now;
+    }
+  }
+  pruneLocalLockoutStore(localStore);
+  savePersistentStore(liveStore);
+
+  return {
+    locked: isLocked,
+    failedAttempts: maxFailed,
+    remainingAttempts: isLocked ? 0 : Math.max(0, maxAttempts - maxFailed),
+    maxAttempts,
+    lockedAt,
+  };
+}
+
+export async function clearAdminLockoutRecords(keys: string[]): Promise<void> {
+  const localStore = getLocalLockoutStore();
+  const now = new Date().toISOString();
+  for (const key of keys) {
+    localStore[key] = {
+      deviceKey: key,
+      failedAttempts: 0,
+      locked: false,
+      lastUnlockedAt: now,
+    };
+  }
+  savePersistentStore(liveStore);
+
+  await runWithAdminFirestore("clearAdminLockoutRecords", async (db) => {
+    const batch = db.batch();
+    for (const key of keys) {
+      const ref = db.collection(ADMIN_LOCKOUTS_COLLECTION).doc(sanitizeFirestoreDocId(key));
+      batch.set(ref, {
+        deviceKey: key,
+        failedAttempts: 0,
+        locked: false,
+        lockedAt: null,
+        lastUnlockedAt: now,
+        updatedAt: now,
+      });
+    }
+    await batch.commit();
+  });
 }
 
 export function getPersistenceStatus() {
@@ -557,6 +1032,7 @@ export function getPersistenceStatus() {
     lastMirrorSuccessAt,
     lastMirrorFailureAt,
     pendingMirrorRetries: pendingMirrorQueue.size,
+    adminFirestore: getAdminFirestoreStatus(),
   };
 }
 
@@ -570,11 +1046,13 @@ export async function mirrorDocToFirestoreReliable(
 ): Promise<boolean> {
   if (!idToken || idToken.startsWith("adm.") || !collection || !id) return false;
   const docPath = `${collection}/${encodeURIComponent(id)}`;
+  const queueKey = `patch:${collection}/${id}`;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const ok = await firestoreRestPatchDoc(docPath, data, idToken, updateMaskFields);
       if (ok) {
-        pendingMirrorQueue.delete(`patch:${collection}/${id}`);
+        pendingMirrorQueue.delete(queueKey);
+        void deleteRetryOpFromFirestore(queueKey);
         lastMirrorSuccessAt = new Date().toISOString();
         return true;
       }
@@ -611,11 +1089,13 @@ export async function deleteDocFromFirestoreReliable(
 ): Promise<boolean> {
   if (!idToken || idToken.startsWith("adm.") || !collection || !id) return false;
   const docPath = `${collection}/${encodeURIComponent(id)}`;
+  const queueKey = `delete:${collection}/${id}`;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const ok = await firestoreRestDeleteDoc(docPath, idToken);
       if (ok) {
-        pendingMirrorQueue.delete(`delete:${collection}/${id}`);
+        pendingMirrorQueue.delete(queueKey);
+        void deleteRetryOpFromFirestore(queueKey);
         lastMirrorSuccessAt = new Date().toISOString();
         return true;
       }
@@ -663,21 +1143,44 @@ export function deleteDocFromFirestore(
 }
 
 export async function flushPendingMirrorRetries(idToken?: string | null, maxItems = 10): Promise<number> {
-  if (!idToken || idToken.startsWith("adm.") || pendingMirrorQueue.size === 0) return 0;
+  await hydrateRetryQueueFromFirestore(maxItems);
+  if (pendingMirrorQueue.size === 0) return 0;
+
+  const canUseCallerToken = Boolean(idToken && !idToken.startsWith("adm."));
   let flushed = 0;
   const snapshot = Array.from(pendingMirrorQueue.entries()).slice(0, maxItems);
   for (const [key, item] of snapshot) {
-    const ok =
-      item.op === "delete"
-        ? await firestoreRestDeleteDoc(`${item.collection}/${encodeURIComponent(item.id)}`, idToken)
-        : await firestoreRestPatchDoc(
-            `${item.collection}/${encodeURIComponent(item.id)}`,
-            item.data || {},
-            idToken,
-            item.updateMaskFields
-          );
+    let ok = false;
+    if (canUseCallerToken && idToken) {
+      ok =
+        item.op === "delete"
+          ? await firestoreRestDeleteDoc(`${item.collection}/${encodeURIComponent(item.id)}`, idToken)
+          : await firestoreRestPatchDoc(
+              `${item.collection}/${encodeURIComponent(item.id)}`,
+              item.data || {},
+              idToken,
+              item.updateMaskFields
+            );
+    }
+
+    if (!ok) {
+      const adminFlush = await runWithAdminFirestore("flushRetryItem", async (db) => {
+        const safeTargetId = String(item.id || "").replaceAll("/", "_");
+        if (!safeTargetId) return false;
+        const ref = db.collection(item.collection).doc(safeTargetId);
+        if (item.op === "delete") {
+          await ref.delete();
+        } else {
+          await ref.set(item.data || {}, { merge: true });
+        }
+        return true;
+      });
+      ok = adminFlush.ok && adminFlush.value;
+    }
+
     if (ok) {
       pendingMirrorQueue.delete(key);
+      await deleteRetryOpFromFirestore(key);
       lastMirrorSuccessAt = new Date().toISOString();
       flushed += 1;
     }
@@ -690,9 +1193,7 @@ export async function ensurePublicStoreHydrated(
   viewerUid?: string,
   isSuperAdmin = false
 ): Promise<void> {
-  if (pendingMirrorQueue.size > 0 && idToken && !idToken.startsWith("adm.")) {
-    void flushPendingMirrorRetries(idToken);
-  }
+  void flushPendingMirrorRetries(idToken);
   if (Date.now() - lastPublicHydrateAt < PUBLIC_HYDRATE_TTL_MS) return;
   await hydratePublicStoreFromFirestore(idToken, viewerUid, isSuperAdmin);
 }
@@ -801,6 +1302,8 @@ export async function hydratePublicStoreFromFirestore(
       authToken && isSuperAdmin
         ? firestoreRestListPublicCollection("contact_messages", 150, 4500, authToken)
         : Promise.resolve([]),
+      hydrateAdminAlertsFromFirestore(),
+      hydrateRetryQueueFromFirestore(),
     ]);
 
     let dirty = false;

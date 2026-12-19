@@ -6,6 +6,7 @@ import type http from 'node:http';
 import express from 'express';
 const TEST_ADMIN_EMAIL = 'admin-lockout-test@example.com';
 process.env.SUPER_ADMIN_EMAILS = TEST_ADMIN_EMAIL;
+process.env.AMA_DISABLE_ADMIN_FIRESTORE = '1';
 
 import adminRouter from '../server/routes/admin';
 import { hashPasswordScrypt } from '../server/auth';

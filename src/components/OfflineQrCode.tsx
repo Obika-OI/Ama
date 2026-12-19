@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
+import React, { useMemo } from 'react';
+import { renderQrDataUrl } from '../utils/qrCodeGenerator';
 
 interface OfflineQrCodeProps {
   value: string;
@@ -9,7 +9,7 @@ interface OfflineQrCodeProps {
 }
 
 /**
- * Generates a QR code entirely inside the browser (offline-first).
+ * Generates a QR code entirely inside the browser (offline-first, zero external dependencies).
  * Prevents Care Village invite links and `#k=` encryption keys from ever
  * being sent to third-party image APIs such as api.qrserver.com.
  */
@@ -19,43 +19,21 @@ export const OfflineQrCode: React.FC<OfflineQrCodeProps> = ({
   className = '',
   alt = 'Care Village invite QR code',
 }) => {
-  const [dataUrl, setDataUrl] = useState<string>('');
-  const [hasError, setHasError] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-
+  const { dataUrl, hasError } = useMemo(() => {
     if (!value || !value.trim()) {
-      setDataUrl('');
-      setHasError(false);
-      return;
+      return { dataUrl: '', hasError: false };
     }
-
-    QRCode.toDataURL(value, {
-      width: size,
-      margin: 1,
-      errorCorrectionLevel: 'M',
-      color: {
+    try {
+      const url = renderQrDataUrl(value, {
+        size,
+        margin: 1,
         dark: '#26231F',
         light: '#FFFFFF',
-      },
-    })
-      .then((url) => {
-        if (!cancelled) {
-          setDataUrl(url);
-          setHasError(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setDataUrl('');
-          setHasError(true);
-        }
       });
-
-    return () => {
-      cancelled = true;
-    };
+      return { dataUrl: url, hasError: false };
+    } catch {
+      return { dataUrl: '', hasError: true };
+    }
   }, [value, size]);
 
   if (!value || !value.trim()) {
@@ -69,7 +47,7 @@ export const OfflineQrCode: React.FC<OfflineQrCodeProps> = ({
     );
   }
 
-  if (hasError) {
+  if (hasError || !dataUrl) {
     return (
       <div
         className={`flex items-center justify-center rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 text-center p-3 ${className}`}
@@ -77,16 +55,6 @@ export const OfflineQrCode: React.FC<OfflineQrCodeProps> = ({
       >
         Could not render QR code. Please copy the invite link instead.
       </div>
-    );
-  }
-
-  if (!dataUrl) {
-    return (
-      <div
-        className={`animate-pulse rounded-xl bg-stone-100 ${className}`}
-        style={{ width: size, height: size }}
-        aria-label="Generating QR code"
-      />
     );
   }
 

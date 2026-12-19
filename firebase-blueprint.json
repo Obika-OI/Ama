@@ -596,6 +596,56 @@
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["id", "name", "email", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "AdminLockout": {
+      "title": "Admin Brute-Force Device Lockout",
+      "description": "Server-managed failed login counter and lockout record for /api/admin/login and /api/auth/super-admin-verify.",
+      "type": "object",
+      "properties": {
+        "deviceKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "failedAttempts": { "type": "number" },
+        "locked": { "type": "boolean" },
+        "lockedAt": { "type": "string", "maxLength": 64 },
+        "lastAttemptAt": { "type": "string", "maxLength": 64 },
+        "lastUnlockedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["deviceKey", "failedAttempts", "locked", "updatedAt"]
+    },
+    "AdminAlert": {
+      "title": "Super Admin System Alert",
+      "description": "In-app operations, error, support, and dispute alert persisted in Firestore for multi-instance Super Admin triage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "category": { "type": "string", "enum": ["support", "dispute", "server_error", "persistence"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 600 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "severity", "category", "title", "message", "read", "createdAt", "updatedAt"]
+    },
+    "MirrorRetryOp": {
+      "title": "Firestore Mirror Retry Queue Item",
+      "description": "Server-managed transient write/delete retry entry shared across backend containers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "key": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "op": { "type": "string", "enum": ["patch", "delete"] },
+        "collection": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "data": { "type": "object" },
+        "updateMaskFields": { "type": "array", "maxItems": 40 },
+        "attempts": { "type": "number" },
+        "lastError": { "type": "string", "maxLength": 200 },
+        "enqueuedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "key", "op", "collection", "targetId", "attempts", "lastError", "enqueuedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -698,6 +748,18 @@
     "/contact_messages/{messageId}": {
       "schema": "ContactMessage",
       "description": "Support inquiries persisted for Super Admin triage."
+    },
+    "/admin_lockouts/{lockoutId}": {
+      "schema": "AdminLockout",
+      "description": "Server-only brute-force device/fingerprint lockout state shared across backend instances."
+    },
+    "/admin_alerts/{alertId}": {
+      "schema": "AdminAlert",
+      "description": "Cross-instance Super Admin operational alerts created by backend Admin SDK and triaged by Super Admin."
+    },
+    "/mirror_retry_queue/{opId}": {
+      "schema": "MirrorRetryOp",
+      "description": "Server-only transient Firestore mirror retry queue flushed across backend instances."
     }
   }
 }

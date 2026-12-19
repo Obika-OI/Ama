@@ -526,6 +526,20 @@ service cloud.firestore {
         && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
     }
 
+    function isValidAdminAlert(data, alertId) {
+      return data.keys().hasAll(['id', 'severity', 'category', 'title', 'message', 'read', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'severity', 'category', 'title', 'message', 'read', 'createdAt', 'updatedAt'])
+        && data.id == alertId
+        && isValidId(data.id)
+        && data.severity in ['info', 'warning', 'critical']
+        && data.category in ['support', 'dispute', 'server_error', 'persistence']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.message is string && data.message.size() <= 600
+        && data.read is bool
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
     // 5. Hub Rules (/users/{userId} + Owner-Scoped Subcollections)
 
     match /users/{userId} {
@@ -1080,6 +1094,33 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
       allow delete: if isSuperAdmin() && isValidId(messageId);
+    }
+
+    // Backend-only Admin Lockout state (Managed exclusively via Firebase Admin SDK)
+    match /admin_lockouts/{lockoutId} {
+      allow read, write: if false;
+    }
+
+    // Backend-only Cross-Instance Mirror Retry Queue (Managed exclusively via Firebase Admin SDK)
+    match /mirror_retry_queue/{opId} {
+      allow read, write: if false;
+    }
+
+    // In-App Super Admin Alerts (Created exclusively via Firebase Admin SDK; Super Admin can triage/clear)
+    match /admin_alerts/{alertId} {
+      allow get: if isSuperAdmin() && isValidId(alertId);
+      allow list: if isSuperAdmin();
+      allow create: if false;
+      allow update: if isSuperAdmin() && isValidId(alertId)
+        && isValidAdminAlert(incoming(), alertId)
+        && incoming().id == existing().id
+        && incoming().severity == existing().severity
+        && incoming().category == existing().category
+        && incoming().title == existing().title
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(alertId);
     }
 
     // Internal signed-in health ping doc
