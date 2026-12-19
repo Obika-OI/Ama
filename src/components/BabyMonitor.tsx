@@ -29,7 +29,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth, db, doc, getDoc, onSnapshot, setDoc } from '../firebase';
+import { auth, collection, db, doc, getDoc, onSnapshot, setDoc } from '../firebase';
 import { apiFetch } from '../utils/apiClient';
 import { upsertVillageBabyLog } from '../utils/villageSync';
 import {
@@ -172,8 +172,16 @@ function getSupportedRecorderMimeType(): string {
   return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
 }
 
-function triggerPermanentClipDownload(blob: Blob, babyName: string, clipId: string, mimeType: string): void {
-  if (typeof document === 'undefined' || !blob || blob.size === 0) return;
+function isIosSafariBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua);
+  const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+  return isIos && isSafari;
+}
+
+function triggerPermanentClipDownload(blob: Blob, babyName: string, clipId: string, mimeType: string): boolean {
+  if (typeof document === 'undefined' || !blob || blob.size === 0) return false;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -186,6 +194,7 @@ function triggerPermanentClipDownload(blob: Blob, babyName: string, clipId: stri
   a.click();
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return isIosSafariBrowser();
 }
 
 export const BabyMonitor: React.FC<BabyMonitorProps> = ({
@@ -272,6 +281,18 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   const pendingViewerCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const pendingBroadcasterCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const peerConnStatusRef = useRef<Map<string, string>>(new Map());
+
+  // Cross-instance Firestore WebRTC fallback signaling (works without REDIS_URL)
+  const firestoreCameraPcRef = useRef<RTCPeerConnection | null>(null);
+  const firestoreViewerPcRef = useRef<RTCPeerConnection | null>(null);
+  const firestoreHandshakeTimerRef = useRef<number | null>(null);
+  const firestoreOfferHandledRef = useRef<string>('');
+  const firestoreAnswerHandledRef = useRef<string>('');
+  const pendingFsCameraCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const pendingFsViewerCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const seenFsCandidateIdsRef = useRef<Set<string>>(new Set());
+  const fsSessionStartMsRef = useRef<number>(Date.now());
+  const initiateFirestoreViewerHandshakeRef = useRef<() => void>(() => {});
 
   const iceConfigRef = useRef<RTCConfiguration>(DEFAULT_ICE_CONFIG);
   const iceRestartCountsRef = useRef<Map<string, number>>(new Map());
@@ -904,6 +925,31 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       pendingBroadcasterCandidatesRef.current.clear();
       peerConnStatusRef.current.clear();
 
+      if (firestoreHandshakeTimerRef.current) {
+        window.clearTimeout(firestoreHandshakeTimerRef.current);
+        firestoreHandshakeTimerRef.current = null;
+      }
+      if (firestoreCameraPcRef.current) {
+        try {
+          firestoreCameraPcRef.current.close();
+        } catch {
+          // Ignore
+        }
+        firestoreCameraPcRef.current = null;
+      }
+      if (firestoreViewerPcRef.current) {
+        try {
+          firestoreViewerPcRef.current.close();
+        } catch {
+          // Ignore
+        }
+        firestoreViewerPcRef.current = null;
+      }
+      pendingFsCameraCandidatesRef.current = [];
+      pendingFsViewerCandidatesRef.current = [];
+      firestoreOfferHandledRef.current = '';
+      firestoreAnswerHandledRef.current = '';
+
       if (viewerPcRef.current) {
         try {
           viewerPcRef.current.close();
@@ -1445,7 +1491,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     };
   }, [authUid, closeBroadcasterPeer, hasValidVillageToken, isSuperAdmin, normalizedToken, pushRelayFrameNow, resolvedDisplayName, sendWs, userRole]);
 
-  // Cross-instance Firestore signaling presence & Care Village metadata cache
+  // Cross-instance Firestore signaling presence, SDP offer/answer & ICE candidate exchange (zero-config, no REDIS_URL needed)
   useEffect(() => {
     if (isSuperAdmin || !hasValidVillageToken || !authUid || !auth.currentUser || auth.currentUser.isAnonymous) {
       villageMetaRef.current = null;
@@ -1454,6 +1500,183 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     }
 
     let cancelled = false;
+    seenFsCandidateIdsRef.current.clear();
+
+    const writeFsCandidate = async (from: 'camera' | 'viewer', cand: RTCIceCandidate) => {
+      if (cancelled || !cand.candidate || cand.candidate.length >= 4096) return;
+      const json = cand.toJSON();
+      await setDoc(
+        doc(db, 'monitors', normalizedToken, 'candidates', createSecureId('cand')),
+        {
+          candidate: cand.candidate,
+          from,
+          timestamp: Date.now(),
+          ...(json.sdpMid !== undefined ? { sdpMid: json.sdpMid } : {}),
+          ...(json.sdpMLineIndex !== undefined ? { sdpMLineIndex: json.sdpMLineIndex } : {}),
+          ...(json.usernameFragment !== undefined ? { usernameFragment: json.usernameFragment } : {}),
+        }
+      ).catch(() => {});
+    };
+
+    const handleCameraFirestoreOffer = async (offer: { type?: string; sdp?: string }) => {
+      if (cancelled || modeRef.current !== 'camera' || !localStreamRef.current) return;
+      if (!offer?.sdp || offer.sdp.length >= 16384 || offer.sdp === firestoreOfferHandledRef.current) return;
+      firestoreOfferHandledRef.current = offer.sdp;
+
+      if (firestoreCameraPcRef.current) {
+        try {
+          firestoreCameraPcRef.current.close();
+        } catch {
+          // Ignore
+        }
+      }
+
+      const pc = new RTCPeerConnection(iceConfigRef.current);
+      firestoreCameraPcRef.current = pc;
+      pendingFsCameraCandidatesRef.current = [];
+
+      localStreamRef.current.getTracks().forEach((track) => {
+        pc.addTrack(track, localStreamRef.current!);
+      });
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          void writeFsCandidate('camera', ev.candidate);
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setConnectionStatus('connected');
+        }
+      };
+
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: (offer.type as RTCSdpType) || 'offer', sdp: offer.sdp }));
+        const queued = [...pendingFsCameraCandidatesRef.current];
+        pendingFsCameraCandidatesRef.current = [];
+        for (const cand of queued) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        if (answer.sdp && answer.sdp.length < 16384) {
+          const meta = villageMetaRef.current;
+          await setDoc(
+            doc(db, 'monitors', normalizedToken),
+            {
+              villageToken: normalizedToken,
+              ...(meta?.ownerId ? { ownerId: meta.ownerId } : {}),
+              updatedBy: authUid,
+              updatedAt: Date.now(),
+              answer: { type: String(answer.type), sdp: answer.sdp },
+            },
+            { merge: true }
+          ).catch(() => {});
+        }
+      } catch {
+        // Ignore transient Firestore SDP errors
+      }
+    };
+
+    const handleViewerFirestoreAnswer = async (answer: { type?: string; sdp?: string }) => {
+      if (cancelled || modeRef.current !== 'monitor' || !firestoreViewerPcRef.current) return;
+      if (!answer?.sdp || answer.sdp === firestoreAnswerHandledRef.current) return;
+      const pc = firestoreViewerPcRef.current;
+      if (pc.signalingState !== 'have-local-offer') return;
+      firestoreAnswerHandledRef.current = answer.sdp;
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: (answer.type as RTCSdpType) || 'answer', sdp: answer.sdp }));
+        const queued = [...pendingFsViewerCandidatesRef.current];
+        pendingFsViewerCandidatesRef.current = [];
+        for (const cand of queued) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+      } catch {
+        // Ignore transient answer application errors
+      }
+    };
+
+    initiateFirestoreViewerHandshakeRef.current = () => {
+      if (cancelled || modeRef.current !== 'monitor') return;
+      if (viewerPcRef.current?.connectionState === 'connected') return;
+      if (firestoreViewerPcRef.current && firestoreViewerPcRef.current.connectionState !== 'failed' && firestoreViewerPcRef.current.connectionState !== 'closed') {
+        return;
+      }
+
+      fsSessionStartMsRef.current = Date.now() - 2000;
+      firestoreAnswerHandledRef.current = '';
+      pendingFsViewerCandidatesRef.current = [];
+      const bufferedOutgoing: RTCIceCandidate[] = [];
+      let offerDocPersisted = false;
+
+      const pc = new RTCPeerConnection(iceConfigRef.current);
+      firestoreViewerPcRef.current = pc;
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+
+      pc.ontrack = (ev) => {
+        const stream = ev.streams[0] || new MediaStream([ev.track]);
+        if (stream) {
+          remoteStreamRef.current = stream;
+          const el = remoteVideoRef.current;
+          if (el) {
+            if (el.srcObject !== stream) {
+              el.srcObject = stream;
+            }
+            el.muted = isViewerMutedRef.current;
+            el.play().catch(() => {
+              el.muted = true;
+              setIsViewerMuted(true);
+              el.play().catch(() => {});
+            });
+          }
+          setIsRemoteVideoReady(true);
+          setConnectionStatus('connected');
+        }
+      };
+
+      pc.onicecandidate = (ev) => {
+        if (!ev.candidate) return;
+        if (offerDocPersisted) {
+          void writeFsCandidate('viewer', ev.candidate);
+        } else {
+          bufferedOutgoing.push(ev.candidate);
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setConnectionStatus('connected');
+        }
+      };
+
+      void pc
+        .createOffer()
+        .then(async (offer) => {
+          if (cancelled || modeRef.current !== 'monitor') return;
+          await pc.setLocalDescription(offer);
+          if (!offer.sdp || offer.sdp.length >= 16384) return;
+          const meta = villageMetaRef.current;
+          await setDoc(
+            doc(db, 'monitors', normalizedToken),
+            {
+              villageToken: normalizedToken,
+              ...(meta?.ownerId ? { ownerId: meta.ownerId } : {}),
+              updatedBy: authUid,
+              updatedAt: Date.now(),
+              offer: { type: String(offer.type), sdp: offer.sdp },
+            },
+            { merge: true }
+          );
+          offerDocPersisted = true;
+          for (const c of bufferedOutgoing) {
+            void writeFsCandidate('viewer', c);
+          }
+        })
+        .catch(() => {});
+    };
+
     void getDoc(doc(db, 'villages', normalizedToken))
       .then((snap) => {
         if (cancelled || !snap.exists()) return;
@@ -1473,14 +1696,71 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           setRemoteMonitorActive(false);
           return;
         }
-        const mData = snap.data() as { updatedAt?: number; updatedBy?: string };
+        const mData = snap.data() as {
+          updatedAt?: number;
+          updatedBy?: string;
+          offer?: { type?: string; sdp?: string };
+          answer?: { type?: string; sdp?: string };
+        };
         const fresh = typeof mData.updatedAt === 'number' && Date.now() - mData.updatedAt < 90_000;
-        const fromAnotherDevice = mData.updatedBy !== authUid;
-        setRemoteMonitorActive(Boolean(fresh && fromAnotherDevice));
+        const otherDeviceStreaming = modeRef.current !== 'camera';
+        setRemoteMonitorActive(Boolean(fresh && otherDeviceStreaming));
+
+        if (fresh && mData.offer?.sdp && modeRef.current === 'camera') {
+          void handleCameraFirestoreOffer(mData.offer);
+        }
+        if (fresh && mData.answer?.sdp && modeRef.current === 'monitor') {
+          void handleViewerFirestoreAnswer(mData.answer);
+        }
       },
       () => {
         setRemoteMonitorActive(false);
       }
+    );
+
+    const unsubCandidates = onSnapshot(
+      collection(db, 'monitors', normalizedToken, 'candidates'),
+      (snap) => {
+        if (cancelled) return;
+        snap.docChanges().forEach((change) => {
+          if (change.type !== 'added') return;
+          if (seenFsCandidateIdsRef.current.has(change.doc.id)) return;
+          seenFsCandidateIdsRef.current.add(change.doc.id);
+          const cData = change.doc.data() as {
+            candidate?: string;
+            from?: 'camera' | 'viewer';
+            timestamp?: number;
+            sdpMid?: string | null;
+            sdpMLineIndex?: number | null;
+            usernameFragment?: string | null;
+          };
+          if (!cData?.candidate || typeof cData.timestamp !== 'number') return;
+          if (cData.timestamp < fsSessionStartMsRef.current - 10_000) return;
+          const init: RTCIceCandidateInit = {
+            candidate: cData.candidate,
+            ...(cData.sdpMid !== undefined ? { sdpMid: cData.sdpMid } : {}),
+            ...(cData.sdpMLineIndex !== undefined ? { sdpMLineIndex: cData.sdpMLineIndex } : {}),
+            ...(cData.usernameFragment !== undefined ? { usernameFragment: cData.usernameFragment } : {}),
+          };
+
+          if (cData.from === 'viewer' && modeRef.current === 'camera') {
+            const pc = firestoreCameraPcRef.current;
+            if (pc?.remoteDescription) {
+              void pc.addIceCandidate(new RTCIceCandidate(init)).catch(() => {});
+            } else {
+              pendingFsCameraCandidatesRef.current.push(init);
+            }
+          } else if (cData.from === 'camera' && modeRef.current === 'monitor') {
+            const pc = firestoreViewerPcRef.current;
+            if (pc?.remoteDescription) {
+              void pc.addIceCandidate(new RTCIceCandidate(init)).catch(() => {});
+            } else {
+              pendingFsViewerCandidatesRef.current.push(init);
+            }
+          }
+        });
+      },
+      () => {}
     );
 
     const publishPresence = () => {
@@ -1498,10 +1778,11 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       ).catch(() => {});
     };
 
-    const heartbeat = window.setInterval(publishPresence, 30_000);
+    const heartbeat = window.setInterval(publishPresence, 15_000);
     return () => {
       cancelled = true;
       window.clearInterval(heartbeat);
+      unsubCandidates();
       unsubMonitor();
     };
   }, [authUid, hasValidVillageToken, isSuperAdmin, normalizedToken]);
@@ -1747,7 +2028,19 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       }
     }, 15_000);
 
-    // Announce camera online to Care Village room & send offers to waiting viewers
+    // Announce camera online to Care Village room & Firestore presence immediately
+    fsSessionStartMsRef.current = Date.now() - 2000;
+    const meta = villageMetaRef.current;
+    void setDoc(
+      doc(db, 'monitors', normalizedToken),
+      {
+        villageToken: normalizedToken,
+        ...(meta?.ownerId ? { ownerId: meta.ownerId } : {}),
+        updatedBy: authUid,
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    ).catch(() => {});
     sendWs({ type: 'set-mode', mode: 'broadcaster' });
     viewersRef.current.forEach((v) => {
       if (v.peerId !== myPeerIdRef.current) {
@@ -1776,6 +2069,17 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     setIsActive(true);
     setConnectionStatus('connecting');
     sendWs({ type: 'set-mode', mode: 'viewer' });
+
+    // If broadcaster is on another server instance (no local WS offer within 1.5s), use Firestore WebRTC signaling automatically
+    firestoreHandshakeTimerRef.current = window.setTimeout(() => {
+      if (
+        modeRef.current === 'monitor' &&
+        viewerPcRef.current?.connectionState !== 'connected' &&
+        broadcastersRef.current.length === 0
+      ) {
+        initiateFirestoreViewerHandshakeRef.current();
+      }
+    }, 1500);
   };
 
   const handleToggleCameraFacing = async () => {
@@ -1864,7 +2168,25 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   const handleDownloadLocalClip = async (meta: LocalMonitorClipMeta) => {
     const loaded = await getLocalMonitorClipBlob(meta.id);
     if (!loaded) return;
-    triggerPermanentClipDownload(loaded.blob, meta.babyName || 'baby', meta.id, meta.mimeType);
+    const ext = meta.mimeType.includes('mp4') ? 'mp4' : 'webm';
+    const safeName = (meta.babyName || 'baby').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'baby';
+    const fileName = `${safeName}_${meta.id}.${ext}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined' && isIosSafariBrowser()) {
+      try {
+        const file = new File([loaded.blob], fileName, { type: meta.mimeType || 'video/mp4' });
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: meta.aiTitle || `${meta.babyName || 'Baby'} Recording` });
+          showToast('Opened Share sheet — tap Save Video or Save to Files.');
+          return;
+        }
+      } catch {
+        // Fall through to standard anchor download if user dismisses or share unavailable
+      }
+    }
+    const isIos = triggerPermanentClipDownload(loaded.blob, meta.babyName || 'baby', meta.id, meta.mimeType);
+    if (isIos) {
+      showToast('If Safari did not start the download, tap Play and choose Download/Share to save permanently.');
+    }
   };
 
   const handleDeleteLocalClip = async (id: string) => {
@@ -2709,6 +3031,19 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
                 {playingClip.meta.aiSummary}
               </p>
             )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <p className="text-[11px] text-amber-800 font-medium">
+                Keep a permanent copy saved on your device (Safari users: tap Save / Download below).
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleDownloadLocalClip(playingClip.meta)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold border-none cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Save / Download Permanently</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -17,6 +17,18 @@ console.error = (...args: unknown[]) => {
   }
 };
 
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason instanceof Error ? event.reason.message : String(event.reason || 'Unhandled promise rejection');
+  if (reason.includes('ResizeObserver') || reason.includes('WebSocket')) return;
+  console.warn('[Ama Runtime] Unhandled rejection:', reason.slice(0, 240));
+});
+
+window.addEventListener('error', (event) => {
+  const msg = String(event.message || '');
+  if (msg.includes('ResizeObserver')) return;
+  console.warn('[Ama Runtime] Error:', msg.slice(0, 240));
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
@@ -24,4 +36,3 @@ createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </StrictMode>,
 );
-

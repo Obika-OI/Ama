@@ -252,6 +252,16 @@ interface AdminContactMessageRow {
   updatedAt: string;
 }
 
+interface AdminAlertRow {
+  id: string;
+  severity: 'info' | 'warning' | 'critical';
+  category: 'support' | 'dispute' | 'server_error' | 'persistence';
+  title: string;
+  message: string;
+  read: boolean;
+  createdAt: string;
+}
+
 type StudioTab = 'analytics' | 'disputes' | 'moderation' | 'inbox';
 type ModerationSubTab = 'posts' | 'chat' | 'directories' | 'members' | 'bans';
 
@@ -423,9 +433,12 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     babyNames: [],
     contactMessages: [],
   });
-  const [expressData, setExpressData] = useState<AdminModerationDataset & { specialists: AdminSpecialistRow[] }>({
+  const [expressData, setExpressData] = useState<
+    AdminModerationDataset & { specialists: AdminSpecialistRow[]; alerts: AdminAlertRow[] }
+  >({
     ...createEmptyDataset(),
     specialists: [],
+    alerts: [],
   });
   const [firestoreData, setFirestoreData] = useState<AdminModerationDataset>(createEmptyDataset());
 
@@ -507,6 +520,17 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
   const openInboxCount = useMemo(
     () => contactMessages.filter((m) => m.status !== 'resolved').length,
     [contactMessages]
+  );
+  const adminAlerts = useMemo(
+    () =>
+      [...(expressData.alerts || [])].sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      ),
+    [expressData.alerts]
+  );
+  const unreadAlertsCount = useMemo(
+    () => adminAlerts.filter((a) => !a.read).length,
+    [adminAlerts]
   );
 
   // Track which doc IDs live in Firestore so we accurately report permissions errors if Firestore deletion is blocked
@@ -641,6 +665,7 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
           babyNames: Array.isArray(data.babyNames) ? data.babyNames : [],
           specialists: Array.isArray(data.specialists) ? data.specialists : [],
           contactMessages: Array.isArray(data.contactMessages) ? data.contactMessages : [],
+          alerts: Array.isArray(data.alerts) ? data.alerts : [],
         });
       }
     } catch {
@@ -1660,6 +1685,37 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
     });
   };
 
+  const handleMarkAlertRead = async (alertId: string) => {
+    try {
+      const res = await adminFetch(`/api/admin/alerts/${encodeURIComponent(alertId)}/read`, {
+        method: 'PATCH',
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        setExpressData((prev) => ({
+          ...prev,
+          alerts: Array.isArray(data?.alerts)
+            ? data.alerts
+            : prev.alerts.map((a) => (a.id === alertId ? { ...a, read: true } : a)),
+        }));
+      }
+    } catch {
+      notify('error', 'Unable to update alert status.');
+    }
+  };
+
+  const handleClearAlerts = async () => {
+    try {
+      const res = await adminFetch('/api/admin/alerts', { method: 'DELETE' });
+      if (res.ok) {
+        setExpressData((prev) => ({ ...prev, alerts: [] }));
+        notify('success', 'Built-in alerts cleared.');
+      }
+    } catch {
+      notify('error', 'Unable to clear alerts.');
+    }
+  };
+
   const handleDeletePost = (post: AdminPostRow) => {
     requestConfirm({
       title: 'Delete Community Post',
@@ -2234,10 +2290,10 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
             }`}
           >
             <Mail className="w-3.5 h-3.5" />
-            <span>Support Inbox</span>
-            {openInboxCount > 0 && (
+            <span>Inbox &amp; Alerts</span>
+            {openInboxCount + unreadAlertsCount > 0 && (
               <span className={`tabular-nums font-black ${activeTab === 'inbox' ? 'text-white/90' : 'text-primary'}`}>
-                ({openInboxCount})
+                ({openInboxCount + unreadAlertsCount})
               </span>
             )}
           </button>
@@ -3593,7 +3649,75 @@ export const SuperAdminStudio: React.FC<SuperAdminStudioProps> = ({
           })()}
 
         {activeTab === 'inbox' && (
-          <section className="space-y-4">
+          <section className="space-y-6">
+            <div className="bg-white rounded-3xl border border-white shadow-2xs p-5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-serif font-black text-slate-900">
+                    Operations &amp; Escalation Alerts ({adminAlerts.length})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Automatic in-app alerts for new support inquiries, marketplace dispute escalations, and persistence retries.
+                  </p>
+                </div>
+                {adminAlerts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClearAlerts()}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 border-none cursor-pointer"
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+
+              {adminAlerts.length === 0 ? (
+                <p className="text-xs text-slate-500 py-3">
+                  No unread alerts — all systems are running smoothly.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {adminAlerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      className={`rounded-2xl border p-3.5 flex items-start justify-between gap-3 ${
+                        alert.read
+                          ? 'bg-slate-50/70 border-slate-100'
+                          : alert.severity === 'warning' || alert.severity === 'critical'
+                            ? 'bg-amber-50/80 border-amber-200'
+                            : 'bg-sky-50/70 border-sky-200'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">
+                            {alert.category.replace('_', ' ')}
+                          </span>
+                          <h3 className="text-xs font-bold text-slate-900 truncate">{alert.title}</h3>
+                          {!alert.read && (
+                            <span className="text-[10px] font-bold text-primary uppercase">New</span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-700 whitespace-pre-wrap break-words">{alert.message}</p>
+                        <p className="text-[10px] text-slate-400">
+                          {new Date(alert.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                      {!alert.read && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkAlertRead(alert.id)}
+                          className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-[11px] font-bold text-slate-700 cursor-pointer"
+                        >
+                          Mark Read
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="flex items-center justify-between px-1">
               <h2 className="text-base font-serif font-black text-slate-900">
                 Support &amp; Contact Inbox ({contactMessages.length})

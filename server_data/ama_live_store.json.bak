@@ -927,11 +927,12 @@
   "cmsArticles": [],
   "cmsPages": {},
   "contactMessages": [],
+  "adminAlerts": [],
   "adminCredential": {
-    "salt": "31c392cffc38d1e06eb4d9ef181a44fb",
-    "hash": "63f6cd4f0b2cc32d54b04b36db4fd8925d9a3223a1e9112c8c9e52f9be3abe622a80955a2d390b970bfacb20afdc9c4376d66675ce8ab239e053ed3e8760e3ae",
+    "salt": "cc9af4307f35da3c28c12829c956aeae",
+    "hash": "e3c0913775996bc8182abc87b321cf2c48e7bc2822500556172d4dd4d178a68461e1415114ab00ef0217fdbb25d59b9ad44318a0b52ff85dc6af6475047b9e1f",
     "isCustomPassword": true,
-    "updatedAt": "2026-12-19T14:12:21.413Z"
+    "updatedAt": "2026-12-19T14:47:41.497Z"
   },
   "adminLockouts": {}
 }

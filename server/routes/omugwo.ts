@@ -9,7 +9,7 @@ import type {
 } from "../../src/constants/omugwoData";
 import { type AuthenticatedRequest, createRateLimiter, extractBearerToken, optionalAuth, requireAuth } from "../auth";
 import { extractAndParseJson, generateContentWithFallback, getGenAI } from "../ai";
-import { liveStore, mirrorDocToFirestore, sanitizeExternalUrl, savePersistentStore } from "../store";
+import { hydrateOmugwoLogsFromFirestore, liveStore, mirrorDocToFirestore, sanitizeExternalUrl, savePersistentStore } from "../store";
 
 const omugwoRateLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000, scope: "omugwo" });
 const router = Router();
@@ -111,7 +111,10 @@ function filterOwnedItems<T>(items: T[], ownerUid?: string): T[] {
   return items.filter((item) => (item as { ownerUid?: string }).ownerUid === ownerUid);
 }
 
-router.get("/api/omugwo/state", optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+router.get("/api/omugwo/state", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (req.authUid) {
+    await hydrateOmugwoLogsFromFirestore(req.authUid, extractBearerToken(req));
+  }
   res.json({
     nourishmentLogs: filterOwnedItems(liveStore.omugwo.nourishmentLogs, req.authUid),
     wisdomEntries: filterOwnedItems(liveStore.omugwo.wisdomEntries, req.authUid),

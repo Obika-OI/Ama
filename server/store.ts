@@ -17,6 +17,7 @@ import {
   firestoreRestPatchDoc,
   firestoreRestQueryPublicCollection,
 } from "./firestoreRest";
+import { logger } from "./logger";
 
 import type {
   CommunityReply,
@@ -194,6 +195,16 @@ export interface AdminDeviceLockoutRecord {
   lastUnlockedAt?: string;
 }
 
+export interface AdminAlertRecord {
+  id: string;
+  severity: "info" | "warning" | "critical";
+  category: "support" | "dispute" | "server_error" | "persistence";
+  title: string;
+  message: string;
+  read: boolean;
+  createdAt: string;
+}
+
 export interface PersistentAppStore {
   communityPosts: CommunityPost[];
   communityMembers: CommunityMember[];
@@ -211,6 +222,7 @@ export interface PersistentAppStore {
   cmsArticles: CmsArticleRecord[];
   cmsPages: Partial<Record<CmsPageId, CmsPageOverride>>;
   contactMessages: ContactMessageRecord[];
+  adminAlerts: AdminAlertRecord[];
   adminCredential?: AdminCredentialRecord;
   adminLockouts?: Record<string, AdminDeviceLockoutRecord>;
 }
@@ -331,6 +343,7 @@ function loadPersistentStore(): PersistentAppStore {
         cmsArticles: Array.isArray(parsed.cmsArticles) ? parsed.cmsArticles : [],
         cmsPages: parsed.cmsPages && typeof parsed.cmsPages === "object" ? parsed.cmsPages : {},
         contactMessages: Array.isArray(parsed.contactMessages) ? parsed.contactMessages : [],
+        adminAlerts: Array.isArray(parsed.adminAlerts) ? parsed.adminAlerts.slice(0, 100) : [],
         adminCredential:
           getEnvSeededAdminCredential() ||
           (parsed.adminCredential &&
@@ -369,6 +382,7 @@ function loadPersistentStore(): PersistentAppStore {
     cmsArticles: [],
     cmsPages: {},
     contactMessages: [],
+    adminAlerts: [],
     adminCredential: getEnvSeededAdminCredential(),
     adminLockouts: {},
   };
@@ -456,6 +470,178 @@ function mergeByIdNewest<T extends { id: string }>(
   return { list: Array.from(byId.values()), merged };
 }
 
+interface PendingMirrorOp {
+  op: "patch" | "delete";
+  collection: string;
+  id: string;
+  data?: Record<string, any>;
+  updateMaskFields?: string[];
+  attempts: number;
+  lastError: string;
+  enqueuedAt: string;
+}
+
+const pendingMirrorQueue = new Map<string, PendingMirrorOp>();
+const MAX_PENDING_MIRROR_ITEMS = 200;
+let lastMirrorFailureAt: string | null = null;
+let lastMirrorSuccessAt: string | null = null;
+let lastHydratedAt: string | null = null;
+
+function enqueueMirrorOp(entry: PendingMirrorOp): void {
+  const key = `${entry.op}:${entry.collection}/${entry.id}`;
+  if (!pendingMirrorQueue.has(key) && pendingMirrorQueue.size >= MAX_PENDING_MIRROR_ITEMS) {
+    const oldestKey = pendingMirrorQueue.keys().next().value;
+    if (oldestKey) pendingMirrorQueue.delete(oldestKey);
+  }
+  pendingMirrorQueue.set(key, entry);
+  lastMirrorFailureAt = new Date().toISOString();
+}
+
+export function recordAdminAlert(
+  input: Omit<AdminAlertRecord, "id" | "read" | "createdAt">
+): AdminAlertRecord | null {
+  try {
+    if (!Array.isArray(liveStore.adminAlerts)) {
+      liveStore.adminAlerts = [];
+    }
+    const cleanTitle = String(input.title || "System Alert").trim().slice(0, 140);
+    const cleanMessage = String(input.message || "").trim().slice(0, 600);
+    if (!cleanTitle && !cleanMessage) return null;
+
+    // Deduplicate identical alerts fired within 60 seconds
+    const latestSame = liveStore.adminAlerts.find(
+      (a) =>
+        a.category === input.category &&
+        a.title === cleanTitle &&
+        Date.now() - new Date(a.createdAt).getTime() < 60_000
+    );
+    if (latestSame) return latestSame;
+
+    const record: AdminAlertRecord = {
+      id: `alt-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+      severity: input.severity === "critical" || input.severity === "warning" ? input.severity : "info",
+      category: input.category,
+      title: cleanTitle,
+      message: cleanMessage,
+      read: false,
+      createdAt: new Date().toISOString(),
+    };
+    liveStore.adminAlerts.unshift(record);
+    if (liveStore.adminAlerts.length > 100) {
+      liveStore.adminAlerts = liveStore.adminAlerts.slice(0, 100);
+    }
+    savePersistentStore(liveStore);
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+export function markAdminAlertRead(alertId: string): boolean {
+  if (!Array.isArray(liveStore.adminAlerts)) return false;
+  const target = liveStore.adminAlerts.find((a) => a.id === alertId);
+  if (!target) return false;
+  target.read = true;
+  savePersistentStore(liveStore);
+  return true;
+}
+
+export function clearAdminAlerts(): void {
+  liveStore.adminAlerts = [];
+  savePersistentStore(liveStore);
+}
+
+export function getPersistenceStatus() {
+  return {
+    lastHydratedAt,
+    lastMirrorSuccessAt,
+    lastMirrorFailureAt,
+    pendingMirrorRetries: pendingMirrorQueue.size,
+  };
+}
+
+export async function mirrorDocToFirestoreReliable(
+  collection: string,
+  id: string,
+  data: Record<string, any>,
+  idToken?: string | null,
+  updateMaskFields?: string[],
+  maxAttempts = 3
+): Promise<boolean> {
+  if (!idToken || idToken.startsWith("adm.") || !collection || !id) return false;
+  const docPath = `${collection}/${encodeURIComponent(id)}`;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const ok = await firestoreRestPatchDoc(docPath, data, idToken, updateMaskFields);
+      if (ok) {
+        pendingMirrorQueue.delete(`patch:${collection}/${id}`);
+        lastMirrorSuccessAt = new Date().toISOString();
+        return true;
+      }
+    } catch (err) {
+      logger.warn("store", "Firestore mirror patch threw error", { collection, id, attempt, error: err });
+    }
+    if (attempt < maxAttempts) {
+      await new Promise((r) => setTimeout(r, 150 * attempt));
+    }
+  }
+  enqueueMirrorOp({
+    op: "patch",
+    collection,
+    id,
+    data,
+    updateMaskFields,
+    attempts: maxAttempts,
+    lastError: "patch_failed",
+    enqueuedAt: new Date().toISOString(),
+  });
+  logger.error("store", "Firestore mirror patch failed after retries; queued for retry", {
+    collection,
+    id,
+    pendingCount: pendingMirrorQueue.size,
+  });
+  return false;
+}
+
+export async function deleteDocFromFirestoreReliable(
+  collection: string,
+  id: string,
+  idToken?: string | null,
+  maxAttempts = 3
+): Promise<boolean> {
+  if (!idToken || idToken.startsWith("adm.") || !collection || !id) return false;
+  const docPath = `${collection}/${encodeURIComponent(id)}`;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const ok = await firestoreRestDeleteDoc(docPath, idToken);
+      if (ok) {
+        pendingMirrorQueue.delete(`delete:${collection}/${id}`);
+        lastMirrorSuccessAt = new Date().toISOString();
+        return true;
+      }
+    } catch (err) {
+      logger.warn("store", "Firestore mirror delete threw error", { collection, id, attempt, error: err });
+    }
+    if (attempt < maxAttempts) {
+      await new Promise((r) => setTimeout(r, 150 * attempt));
+    }
+  }
+  enqueueMirrorOp({
+    op: "delete",
+    collection,
+    id,
+    attempts: maxAttempts,
+    lastError: "delete_failed",
+    enqueuedAt: new Date().toISOString(),
+  });
+  logger.error("store", "Firestore mirror delete failed after retries; queued for retry", {
+    collection,
+    id,
+    pendingCount: pendingMirrorQueue.size,
+  });
+  return false;
+}
+
 export function mirrorDocToFirestore(
   collection: string,
   id: string,
@@ -464,12 +650,7 @@ export function mirrorDocToFirestore(
   updateMaskFields?: string[]
 ): void {
   if (!idToken || idToken.startsWith("adm.") || !collection || !id) return;
-  void firestoreRestPatchDoc(
-    `${collection}/${encodeURIComponent(id)}`,
-    data,
-    idToken,
-    updateMaskFields
-  ).catch(() => {});
+  void mirrorDocToFirestoreReliable(collection, id, data, idToken, updateMaskFields);
 }
 
 export function deleteDocFromFirestore(
@@ -478,15 +659,86 @@ export function deleteDocFromFirestore(
   idToken?: string | null
 ): void {
   if (!idToken || idToken.startsWith("adm.") || !collection || !id) return;
-  void firestoreRestDeleteDoc(`${collection}/${encodeURIComponent(id)}`, idToken).catch(() => {});
+  void deleteDocFromFirestoreReliable(collection, id, idToken);
 }
 
-export async function ensurePublicStoreHydrated(idToken?: string | null): Promise<void> {
+export async function flushPendingMirrorRetries(idToken?: string | null, maxItems = 10): Promise<number> {
+  if (!idToken || idToken.startsWith("adm.") || pendingMirrorQueue.size === 0) return 0;
+  let flushed = 0;
+  const snapshot = Array.from(pendingMirrorQueue.entries()).slice(0, maxItems);
+  for (const [key, item] of snapshot) {
+    const ok =
+      item.op === "delete"
+        ? await firestoreRestDeleteDoc(`${item.collection}/${encodeURIComponent(item.id)}`, idToken)
+        : await firestoreRestPatchDoc(
+            `${item.collection}/${encodeURIComponent(item.id)}`,
+            item.data || {},
+            idToken,
+            item.updateMaskFields
+          );
+    if (ok) {
+      pendingMirrorQueue.delete(key);
+      lastMirrorSuccessAt = new Date().toISOString();
+      flushed += 1;
+    }
+  }
+  return flushed;
+}
+
+export async function ensurePublicStoreHydrated(
+  idToken?: string | null,
+  viewerUid?: string,
+  isSuperAdmin = false
+): Promise<void> {
+  if (pendingMirrorQueue.size > 0 && idToken && !idToken.startsWith("adm.")) {
+    void flushPendingMirrorRetries(idToken);
+  }
   if (Date.now() - lastPublicHydrateAt < PUBLIC_HYDRATE_TTL_MS) return;
-  await hydratePublicStoreFromFirestore(idToken);
+  await hydratePublicStoreFromFirestore(idToken, viewerUid, isSuperAdmin);
 }
 
-export async function hydratePublicStoreFromFirestore(idToken?: string | null): Promise<{
+export async function hydrateOmugwoLogsFromFirestore(uid: string, idToken?: string | null): Promise<number> {
+  if (!uid || !idToken || idToken.startsWith("adm.")) return 0;
+  try {
+    const remoteLogs = await firestoreRestQueryPublicCollection(
+      `users/${encodeURIComponent(uid)}/omugwo_logs`,
+      "userId",
+      uid,
+      100,
+      4500,
+      idToken
+    );
+    if (remoteLogs.length === 0) return 0;
+    const seen = new Set(liveStore.omugwo.nourishmentLogs.map((l) => l.id));
+    let merged = 0;
+    for (const raw of remoteLogs) {
+      if (!raw?.id || !raw?.title || seen.has(String(raw.id))) continue;
+      seen.add(String(raw.id));
+      liveStore.omugwo.nourishmentLogs.unshift({
+        id: String(raw.id),
+        ownerUid: uid,
+        recipeId: String(raw.recipeId || `rec-${raw.id}`),
+        title: String(raw.title),
+        category: String(raw.category || "Healing Soup"),
+        benefits: String(raw.benefits || ""),
+        loggedAt: String(raw.loggedAt || new Date().toISOString()),
+        notes: String(raw.notes || ""),
+      } as NourishmentLogEntry);
+      merged += 1;
+    }
+    if (merged > 0) savePersistentStore(liveStore);
+    return merged;
+  } catch (err) {
+    logger.warn("store", "Omugwo log hydration failed", { error: err });
+    return 0;
+  }
+}
+
+export async function hydratePublicStoreFromFirestore(
+  idToken?: string | null,
+  viewerUid?: string,
+  isSuperAdmin = false
+): Promise<{
   cmsArticlesMerged: number;
   cmsPagesMerged: number;
   babyNamesMerged: number;
@@ -509,23 +761,51 @@ export async function hydratePublicStoreFromFirestore(idToken?: string | null): 
       remoteNames,
       remotePosts,
       remoteRooms,
+      remoteMessages,
+      remoteMembers,
       remoteProviders,
       remoteRequests,
       remoteGifts,
+      remoteOrdersBuyer,
+      remoteOrdersSeller,
+      remoteOrdersAll,
+      remoteBansAll,
+      remoteBansOwn,
+      remoteContactMessages,
     ] = await Promise.all([
       firestoreRestQueryPublicCollection("cms_articles", "status", "published", 100),
       firestoreRestListPublicCollection("cms_pages", 30),
       firestoreRestQueryPublicCollection("baby_names", "isPublic", true, 300),
       authToken ? firestoreRestQueryPublicCollection("community_posts", "isPublic", true, 150, 4500, authToken) : Promise.resolve([]),
       authToken ? firestoreRestQueryPublicCollection("community_rooms", "isPublic", true, 100, 4500, authToken) : Promise.resolve([]),
+      authToken ? firestoreRestQueryPublicCollection("community_messages", "isPublic", true, 250, 4500, authToken) : Promise.resolve([]),
+      authToken ? firestoreRestQueryPublicCollection("community_members", "isPublic", true, 200, 4500, authToken) : Promise.resolve([]),
       authToken ? firestoreRestQueryPublicCollection("marketplace_providers", "isPublic", true, 150, 4500, authToken) : Promise.resolve([]),
       authToken ? firestoreRestQueryPublicCollection("marketplace_requests", "isPublic", true, 150, 4500, authToken) : Promise.resolve([]),
       authToken ? firestoreRestQueryPublicCollection("marketplace_gifts", "isPublic", true, 150, 4500, authToken) : Promise.resolve([]),
+      authToken && viewerUid && !isSuperAdmin
+        ? firestoreRestQueryPublicCollection("marketplace_orders", "buyerId", viewerUid, 100, 4500, authToken)
+        : Promise.resolve([]),
+      authToken && viewerUid && !isSuperAdmin
+        ? firestoreRestQueryPublicCollection("marketplace_orders", "sellerId", viewerUid, 100, 4500, authToken)
+        : Promise.resolve([]),
+      authToken && isSuperAdmin
+        ? firestoreRestListPublicCollection("marketplace_orders", 200, 4500, authToken)
+        : Promise.resolve([]),
+      authToken && isSuperAdmin
+        ? firestoreRestListPublicCollection("marketplace_bans", 150, 4500, authToken)
+        : Promise.resolve([]),
+      authToken && viewerUid && !isSuperAdmin
+        ? firestoreRestQueryPublicCollection("marketplace_bans", "targetUserId", viewerUid, 50, 4500, authToken)
+        : Promise.resolve([]),
+      authToken && isSuperAdmin
+        ? firestoreRestListPublicCollection("contact_messages", 150, 4500, authToken)
+        : Promise.resolve([]),
     ]);
 
     let dirty = false;
     const tsOf = (rec: Record<string, any>) =>
-      new Date(rec.updatedAt || rec.createdAt || rec.registeredAt || 0).getTime();
+      new Date(rec.updatedAt || rec.lastActiveAt || rec.createdAt || rec.registeredAt || rec.bannedAt || 0).getTime();
 
     if (remoteArticles.length > 0) {
       const merged = mergeByIdNewest<CmsArticleRecord>(
@@ -606,6 +886,61 @@ export async function hydratePublicStoreFromFirestore(idToken?: string | null): 
       }
     }
 
+    if (remoteMessages.length > 0) {
+      const merged = mergeByIdNewest<CommunityChatMessage>(
+        liveStore.communityMessages,
+        remoteMessages,
+        (raw) => Boolean(raw.roomId && raw.senderId && raw.text),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.communityMessages = merged.list
+          .sort((a, b) => tsOf(a) - tsOf(b))
+          .slice(-500);
+        stats.communityMerged += merged.merged;
+        dirty = true;
+      }
+    }
+
+    if (remoteMembers.length > 0) {
+      const byId = new Map<string, CommunityMember>(liveStore.communityMembers.map((m) => [m.id, m]));
+      let mergedMembers = 0;
+      for (const raw of remoteMembers) {
+        const id = String(raw?.id || raw?.userId || "");
+        if (!id || !raw?.name) continue;
+        const current = byId.get(id);
+        if (!current || tsOf(raw) > tsOf(current as Record<string, any>)) {
+          byId.set(id, {
+            ...(current || { phoneNumber: "", email: "", deviceId: "", clientIp: "" }),
+            id,
+            name: String(raw.name),
+            role: String(raw.role || current?.role || "Parent"),
+            specialty: String(raw.specialty || current?.specialty || ""),
+            location: String(raw.location || current?.location || ""),
+            bio: String(raw.bio || current?.bio || ""),
+            topics: Array.isArray(raw.topics) ? raw.topics.map(String) : current?.topics || [],
+            isKycVerified: Boolean(raw.isKycVerified ?? current?.isKycVerified),
+            sellerPaymentMethods: Array.isArray(raw.sellerPaymentMethods)
+              ? raw.sellerPaymentMethods
+              : current?.sellerPaymentMethods || [],
+            completedInPersonDealsCount: Number(raw.completedInPersonDealsCount ?? current?.completedInPersonDealsCount ?? 0),
+            providerLevel: Number(raw.providerLevel ?? current?.providerLevel ?? 1),
+            disputeStrikes: Number(raw.disputeStrikes ?? current?.disputeStrikes ?? 0),
+            hasProviderProtectionBadge: Boolean(raw.hasProviderProtectionBadge ?? current?.hasProviderProtectionBadge),
+            isAccountFrozen: Boolean(raw.isAccountFrozen ?? current?.isAccountFrozen),
+            joinedAt: String(raw.joinedAt || current?.joinedAt || new Date().toISOString()),
+            lastActiveAt: String(raw.lastActiveAt || current?.lastActiveAt || new Date().toISOString()),
+          });
+          mergedMembers += 1;
+        }
+      }
+      if (mergedMembers > 0) {
+        liveStore.communityMembers = Array.from(byId.values());
+        stats.communityMerged += mergedMembers;
+        dirty = true;
+      }
+    }
+
     if (remoteProviders.length > 0) {
       const merged = mergeByIdNewest<MarketplaceProvider>(
         liveStore.marketplaceProviders,
@@ -648,11 +983,55 @@ export async function hydratePublicStoreFromFirestore(idToken?: string | null): 
       }
     }
 
+    const remoteOrders = [...remoteOrdersBuyer, ...remoteOrdersSeller, ...remoteOrdersAll];
+    if (remoteOrders.length > 0) {
+      const merged = mergeByIdNewest<MarketplaceOrder>(
+        liveStore.marketplaceOrders,
+        remoteOrders,
+        (raw) => Boolean(raw.orderCode && raw.buyerId && raw.sellerId),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.marketplaceOrders = merged.list.sort((a, b) => tsOf(b) - tsOf(a));
+        stats.marketplaceMerged += merged.merged;
+        dirty = true;
+      }
+    }
+
+    const remoteBans = [...remoteBansAll, ...remoteBansOwn];
+    if (remoteBans.length > 0) {
+      const merged = mergeByIdNewest<MarketplaceBanRecord>(
+        liveStore.marketplaceBans,
+        remoteBans,
+        (raw) => Boolean(raw.targetUserId && raw.reason),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.marketplaceBans = merged.list.sort((a, b) => tsOf(b) - tsOf(a));
+        stats.marketplaceMerged += merged.merged;
+        dirty = true;
+      }
+    }
+
+    if (remoteContactMessages.length > 0) {
+      const merged = mergeByIdNewest<ContactMessageRecord>(
+        liveStore.contactMessages,
+        remoteContactMessages,
+        (raw) => Boolean(raw.name && raw.email && raw.message),
+        tsOf
+      );
+      if (merged.merged > 0) {
+        liveStore.contactMessages = merged.list.sort((a, b) => tsOf(b) - tsOf(a)).slice(0, 500);
+        dirty = true;
+      }
+    }
+
     if (dirty) {
       savePersistentStore(liveStore);
     }
+    lastHydratedAt = new Date().toISOString();
   } catch (err) {
-    console.warn("Firestore public hydration warning:", err);
+    logger.warn("store", "Firestore hydration warning", { error: err });
   }
   return stats;
 }

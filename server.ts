@@ -4,7 +4,8 @@ import fs from "fs";
 import http from "http";
 import path from "path";
 import { createServer as createViteServer } from "vite";
-import { attachBabyMonitorWebSocket } from "./server/monitorHub";
+import crypto from "crypto";
+import { attachBabyMonitorWebSocket, getMonitorClusterStatus } from "./server/monitorHub";
 import adminRoutes from "./server/routes/admin";
 import aiRoutes from "./server/routes/ai";
 import babyNameRoutes from "./server/routes/babyNames";
@@ -14,8 +15,9 @@ import omugwoRoutes from "./server/routes/omugwo";
 import securityRoutes from "./server/routes/security";
 import syncRoutes from "./server/routes/sync";
 import { buildStrictCspHeader, generateCspNonce } from "./server/csp";
+import { logger, setServerErrorAlertSink } from "./server/logger";
 import { matchPublicContentRoute, renderPublicOrGatedHtml } from "./server/ssrPublicPages";
-import { hydratePublicStoreFromFirestore, liveStore } from "./server/store";
+import { getPersistenceStatus, hydratePublicStoreFromFirestore, liveStore, recordAdminAlert } from "./server/store";
 
 const app = express();
 app.disable("x-powered-by");
@@ -74,6 +76,9 @@ function isHtmlPageRequest(req: Request): boolean {
 }
 
 app.use((req, res, next) => {
+  const reqId = String(req.headers["x-request-id"] || "").trim().slice(0, 64) || crypto.randomUUID().slice(0, 12);
+  res.setHeader("X-Request-Id", reqId);
+  (req as Request & { requestId?: string }).requestId = reqId;
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-DNS-Prefetch-Control", "off");
@@ -212,10 +217,14 @@ app.get("/api/health", (_req: Request, res: Response) => {
     status: "ok",
     service: "Ama Baby Care Backend",
     timestamp: new Date().toISOString(),
+    uptimeSec: Math.round(process.uptime()),
     aiReady: Boolean(process.env.GEMINI_API_KEY),
     appUrlConfigured: Boolean(process.env.APP_URL),
     adminSessionSecretEnvConfigured: Boolean(process.env.ADMIN_SESSION_SECRET),
     mapsApiKeyConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY),
+    builtInAlertsReady: true,
+    persistence: getPersistenceStatus(),
+    monitorCluster: getMonitorClusterStatus(),
   });
 });
 
@@ -256,6 +265,14 @@ function sendRenderedHtml(req: Request, res: Response, templateHtml: string): vo
 }
 
 async function startServer() {
+  setServerErrorAlertSink((component, message, meta) => {
+    recordAdminAlert({
+      category: component === "store" ? "persistence" : "server_error",
+      severity: "warning",
+      title: `Server alert (${component})`,
+      message: meta ? `${message} — ${JSON.stringify(meta).slice(0, 320)}` : message,
+    });
+  });
   void hydratePublicStoreFromFirestore().catch(() => {});
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
@@ -294,15 +311,47 @@ async function startServer() {
     });
   }
 
+  app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+    const requestId = (req as Request & { requestId?: string }).requestId;
+    logger.error("http", "Unhandled Express error", { path: req.path, method: req.method, error: err }, requestId);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "An unexpected server error occurred.", requestId });
+    }
+  });
+
   const server = http.createServer(app);
-  attachBabyMonitorWebSocket(server);
+  const wss = attachBabyMonitorWebSocket(server);
+
+  const shutdown = (signal: string) => {
+    logger.info("server", "Graceful shutdown initiated", { signal });
+    wss.close(() => {
+      server.close(() => {
+        logger.info("server", "HTTP and WebSocket servers closed cleanly");
+        process.exit(0);
+      });
+    });
+    setTimeout(() => process.exit(1), 8000).unref();
+  };
+
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  process.once("SIGINT", () => shutdown("SIGINT"));
+  process.on("unhandledRejection", (reason) => {
+    logger.error("process", "Unhandled promise rejection", { reason });
+  });
+  process.on("uncaughtException", (err) => {
+    logger.error("process", "Uncaught exception", { error: err });
+  });
 
   server.listen(PORT, "0.0.0.0", () => {
-    console.info(`Ama Baby Care server listening on http://0.0.0.0:${PORT}`);
+    logger.info("server", `Ama Baby Care server listening on http://0.0.0.0:${PORT}`, {
+      nodeEnv: process.env.NODE_ENV || "development",
+      monitorCluster: getMonitorClusterStatus(),
+      builtInAlertsReady: true,
+    });
   });
 }
 
 void startServer().catch((err) => {
-  console.error("Failed to start server:", err);
+  logger.error("server", "Failed to start server", { error: err });
   process.exit(1);
 });

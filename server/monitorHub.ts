@@ -4,6 +4,8 @@ import type { IncomingMessage, Server as HttpServer } from "http";
 import { WebSocket, WebSocketServer } from "ws";
 import { isSuperAdminEmail, verifyFirebaseIdToken } from "./auth";
 import { verifyVillageMembershipViaFirestore } from "./firestoreRest";
+import { logger } from "./logger";
+import { createRedisPubSubBus, type RedisPubSubBus } from "./redisPubSub";
 import {
   getServerDataDir,
   readAtomicJsonFile,
@@ -15,6 +17,19 @@ const MAX_RELAY_FRAME_BYTES = 260_000;
 const MAX_RELAY_AUDIO_BYTES = 48_000;
 const ENCRYPTED_MEDIA_PREFIX = "enc_zk_media_v1:";
 const INSIGHTS_FILE = path.join(getServerDataDir(), "ama_monitor_insights.json");
+const CLUSTER_CHANNEL = "ama:monitor:cluster:v1";
+const INSTANCE_ID = crypto.randomUUID().slice(0, 12);
+const REMOTE_PEER_TTL_MS = 65_000;
+let activeRedisBus: RedisPubSubBus | null = null;
+
+export function getMonitorClusterStatus() {
+  return {
+    mode: activeRedisBus?.enabled ? "redis_and_firestore_cluster" : "firestore_multi_instance",
+    redisConnected: activeRedisBus ? activeRedisBus.isConnected() : false,
+    firestoreSignalingEnabled: true,
+    activeRooms: rooms.size,
+  };
+}
 
 export interface MonitorInsightEvent {
   id: string;
@@ -44,8 +59,18 @@ interface MonitorPeer {
   isAlive: boolean;
 }
 
+interface RemotePeerSummary {
+  peerId: string;
+  displayName: string;
+  userRole: "admin" | "family" | "nanny";
+  mode: "idle" | "broadcaster" | "viewer";
+  instanceId: string;
+  lastSeenAt: number;
+}
+
 interface MonitorRoom {
   peers: Map<string, MonitorPeer>;
+  remotePeers: Map<string, RemotePeerSummary>;
   recentInsights: MonitorInsightEvent[];
 }
 
@@ -65,10 +90,27 @@ function getOrCreateRoom(villageToken: string): MonitorRoom {
     const saved = Array.isArray(persistedInsightsByVillage[villageToken])
       ? persistedInsightsByVillage[villageToken].slice(0, 20)
       : [];
-    room = { peers: new Map(), recentInsights: saved };
+    room = { peers: new Map(), remotePeers: new Map(), recentInsights: saved };
     rooms.set(villageToken, room);
   }
   return room;
+}
+
+function pruneRemotePeers(room: MonitorRoom): void {
+  const cutoff = Date.now() - REMOTE_PEER_TTL_MS;
+  room.remotePeers.forEach((remote, peerId) => {
+    if (remote.lastSeenAt < cutoff) {
+      room.remotePeers.delete(peerId);
+    }
+  });
+}
+
+function publishClusterEvent(event: Record<string, unknown>): void {
+  if (!activeRedisBus?.enabled) return;
+  activeRedisBus.publish(
+    CLUSTER_CHANNEL,
+    JSON.stringify({ ...event, originInstanceId: INSTANCE_ID })
+  );
 }
 
 function sendJson(socket: WebSocket, payload: Record<string, unknown>): void {
@@ -87,25 +129,28 @@ function serializeRoomState(villageToken: string) {
       recentInsights: persistedInsightsByVillage[villageToken] || [],
     };
   }
+  pruneRemotePeers(room);
   const broadcasters: Array<{ peerId: string; displayName: string; userRole: string }> = [];
   const viewers: Array<{ peerId: string; displayName: string; userRole: string }> = [];
-  room.peers.forEach((peer) => {
-    const info = { peerId: peer.peerId, displayName: peer.displayName, userRole: peer.userRole };
-    if (peer.mode === "broadcaster") {
-      broadcasters.push(info);
-    } else if (peer.mode === "viewer") {
-      viewers.push(info);
-    }
-  });
+  const seenPeerIds = new Set<string>();
+  const addPeerSummary = (p: { peerId: string; displayName: string; userRole: string; mode: string }) => {
+    if (seenPeerIds.has(p.peerId)) return;
+    seenPeerIds.add(p.peerId);
+    const info = { peerId: p.peerId, displayName: p.displayName, userRole: p.userRole };
+    if (p.mode === "broadcaster") broadcasters.push(info);
+    else if (p.mode === "viewer") viewers.push(info);
+  };
+  room.peers.forEach(addPeerSummary);
+  room.remotePeers.forEach(addPeerSummary);
   return {
     broadcasters,
     viewers,
-    onlineCount: room.peers.size,
+    onlineCount: room.peers.size + room.remotePeers.size,
     recentInsights: room.recentInsights,
   };
 }
 
-function broadcastRoom(
+function broadcastRoomLocal(
   villageToken: string,
   payload: Record<string, unknown>,
   excludePeerId?: string
@@ -120,11 +165,34 @@ function broadcastRoom(
   });
 }
 
-function broadcastRoomState(villageToken: string): void {
-  broadcastRoom(villageToken, {
+function broadcastRoom(
+  villageToken: string,
+  payload: Record<string, unknown>,
+  excludePeerId?: string,
+  skipCluster = false
+): void {
+  broadcastRoomLocal(villageToken, payload, excludePeerId);
+  if (!skipCluster) {
+    publishClusterEvent({ kind: "room-broadcast", villageToken, excludePeerId, payload });
+  }
+}
+
+function broadcastRoomState(villageToken: string, skipCluster = false): void {
+  broadcastRoomLocal(villageToken, {
     type: "room-state",
     ...serializeRoomState(villageToken),
   });
+  if (!skipCluster) {
+    const room = rooms.get(villageToken);
+    if (!room) return;
+    const localPeers = Array.from(room.peers.values()).map((p) => ({
+      peerId: p.peerId,
+      displayName: p.displayName,
+      userRole: p.userRole,
+      mode: p.mode,
+    }));
+    publishClusterEvent({ kind: "presence-sync", villageToken, peers: localPeers });
+  }
 }
 
 async function verifyVillageMembership(
@@ -163,14 +231,75 @@ function removePeer(peer: MonitorPeer): void {
     displayName: peer.displayName,
     userRole: peer.userRole,
   });
-  if (room.peers.size === 0) {
+  if (room.peers.size === 0 && room.remotePeers.size === 0) {
     rooms.delete(peer.villageToken);
   } else {
     broadcastRoomState(peer.villageToken);
   }
 }
 
+function handleClusterEnvelope(raw: string): void {
+  let evt: Record<string, any>;
+  try {
+    evt = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!evt || evt.originInstanceId === INSTANCE_ID) return;
+  const villageToken = String(evt.villageToken || "");
+  if (!VALID_VILLAGE_TOKEN.test(villageToken)) return;
+
+  if (evt.kind === "presence-sync" && Array.isArray(evt.peers)) {
+    const room = getOrCreateRoom(villageToken);
+    const origin = String(evt.originInstanceId || "");
+    room.remotePeers.forEach((rp, id) => {
+      if (rp.instanceId === origin) room.remotePeers.delete(id);
+    });
+    const now = Date.now();
+    for (const p of evt.peers) {
+      if (!p?.peerId) continue;
+      room.remotePeers.set(String(p.peerId), {
+        peerId: String(p.peerId),
+        displayName: String(p.displayName || "Family Member").slice(0, 60),
+        userRole: p.userRole === "admin" || p.userRole === "nanny" ? p.userRole : "family",
+        mode: p.mode === "broadcaster" || p.mode === "viewer" ? p.mode : "idle",
+        instanceId: origin,
+        lastSeenAt: now,
+      });
+    }
+    broadcastRoomState(villageToken, true);
+    return;
+  }
+
+  if (evt.kind === "direct-signal" && evt.targetPeerId && evt.payload) {
+    const room = rooms.get(villageToken);
+    const target = room?.peers.get(String(evt.targetPeerId));
+    if (target) {
+      sendJson(target.socket, evt.payload as Record<string, unknown>);
+    }
+    return;
+  }
+
+  if (evt.kind === "room-broadcast" && evt.payload) {
+    if (evt.payload.type === "ai-insight" && evt.payload.insight) {
+      const room = getOrCreateRoom(villageToken);
+      const incoming = evt.payload.insight as MonitorInsightEvent;
+      if (!room.recentInsights.some((i) => i.id === incoming.id)) {
+        room.recentInsights = [incoming, ...room.recentInsights].slice(0, 20);
+        persistedInsightsByVillage[villageToken] = room.recentInsights;
+        savePersistedInsights();
+      }
+    }
+    broadcastRoomLocal(villageToken, evt.payload as Record<string, unknown>, evt.excludePeerId);
+  }
+}
+
 export function attachBabyMonitorWebSocket(server: HttpServer): WebSocketServer {
+  activeRedisBus = createRedisPubSubBus(process.env.REDIS_URL, CLUSTER_CHANNEL, handleClusterEnvelope);
+  if (activeRedisBus.enabled) {
+    logger.info("monitor", "Multi-instance Redis cluster signaling enabled");
+  }
+
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 512 * 1024,
@@ -209,6 +338,8 @@ export function attachBabyMonitorWebSocket(server: HttpServer): WebSocketServer 
 
   wss.on("close", () => {
     clearInterval(heartbeatInterval);
+    activeRedisBus?.close();
+    activeRedisBus = null;
   });
 
   wss.on("connection", (ws: WebSocket) => {
@@ -337,16 +468,25 @@ export function attachBabyMonitorWebSocket(server: HttpServer): WebSocketServer 
         if (!targetPeerId || !["offer", "answer", "ice"].includes(signalType) || !msg.payload) {
           return;
         }
-        const target = room.peers.get(targetPeerId);
-        if (!target) return;
-        sendJson(target.socket, {
+        const packet = {
           type: "signal",
           fromPeerId: authedPeer.peerId,
           fromName: authedPeer.displayName,
           fromRole: authedPeer.userRole,
           signalType,
           payload: msg.payload,
-        });
+        };
+        const target = room.peers.get(targetPeerId);
+        if (target) {
+          sendJson(target.socket, packet);
+        } else if (room.remotePeers.has(targetPeerId)) {
+          publishClusterEvent({
+            kind: "direct-signal",
+            villageToken: authedPeer.villageToken,
+            targetPeerId,
+            payload: packet,
+          });
+        }
         return;
       }
 

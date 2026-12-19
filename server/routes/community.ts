@@ -149,7 +149,7 @@ router.post(
 );
 
 router.get("/api/community/state", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
-  await ensurePublicStoreHydrated(extractBearerToken(req));
+  await ensurePublicStoreHydrated(extractBearerToken(req), req.authUid, Boolean(req.isSuperAdmin));
   const viewerUid = req.authUid;
   const visibleOrders = req.isSuperAdmin
     ? liveStore.marketplaceOrders

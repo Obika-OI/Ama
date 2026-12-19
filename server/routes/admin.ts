@@ -19,13 +19,18 @@ import {
 } from "../auth";
 import { firestoreRestDeleteDoc, firestoreRestPatchDoc } from "../firestoreRest";
 import { moderateCommunityContent } from "../moderation";
+import { notifyAdminEmailAsync } from "../notifier";
 import {
   type CmsArticleRecord,
   type CmsPageId,
   type CmsPageOverride,
   type CmsPageSection,
   type MarketplaceBanRecord,
+  clearAdminAlerts,
+  ensurePublicStoreHydrated,
   liveStore,
+  markAdminAlertRead,
+  mirrorDocToFirestore,
   savePersistentStore,
 } from "../store";
 
@@ -826,7 +831,8 @@ router.delete("/api/admin/pages/:pageId", requireSuperAdmin, (req: Authenticated
   return res.json({ success: true, pages: liveStore.cmsPages });
 });
 
-router.get("/api/admin/overview", requireSuperAdmin, (_req: AuthenticatedRequest, res: Response) => {
+router.get("/api/admin/overview", requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  await ensurePublicStoreHydrated(extractBearerToken(req), req.authUid, true);
   const safeMembers = liveStore.communityMembers.map((m) => ({
     id: m.id,
     name: m.name,
@@ -858,7 +864,22 @@ router.get("/api/admin/overview", requireSuperAdmin, (_req: AuthenticatedRequest
     articles: liveStore.cmsArticles,
     pages: liveStore.cmsPages,
     contactMessages: liveStore.contactMessages,
+    alerts: liveStore.adminAlerts || [],
   });
+});
+
+router.patch("/api/admin/alerts/:alertId/read", requireSuperAdmin, (req: AuthenticatedRequest, res: Response) => {
+  const alertId = String(req.params.alertId || "").trim();
+  if (!VALID_ID_PATTERN.test(alertId)) {
+    return res.status(400).json({ error: "Invalid alert ID." });
+  }
+  markAdminAlertRead(alertId);
+  return res.json({ success: true, alerts: liveStore.adminAlerts || [] });
+});
+
+router.delete("/api/admin/alerts", requireSuperAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  clearAdminAlerts();
+  return res.json({ success: true, alerts: [] });
 });
 
 const contactRateLimiter = createRateLimiter({ maxRequests: 6, windowMs: 60_000, scope: "contact" });
@@ -890,6 +911,12 @@ router.post("/api/contact", contactRateLimiter, (req: AuthenticatedRequest, res:
       liveStore.contactMessages = liveStore.contactMessages.slice(0, 500);
     }
     savePersistentStore(liveStore);
+    mirrorDocToFirestore("contact_messages", record.id, record, extractBearerToken(req));
+    notifyAdminEmailAsync(
+      `[Ama Baby Support] ${record.subject}`,
+      `New inquiry from ${record.name} (${record.email}):\n\n${record.message}\n\nInquiry ID: ${record.id}`,
+      { category: "support", severity: "info" }
+    );
     return res.json({ success: true, messageRecord: record });
   } catch {
     return res.status(500).json({ error: "Unable to record your inquiry right now." });

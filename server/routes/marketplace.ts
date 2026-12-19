@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { Router, type Response } from "express";
 import { type AuthenticatedRequest, createRateLimiter, extractBearerToken, optionalAuth, requireAuth } from "../auth";
 import { moderateCommunityContent } from "../moderation";
+import { notifyAdminEmailAsync } from "../notifier";
 import {
   deleteDocFromFirestore,
   liveStore,
@@ -832,6 +833,13 @@ router.patch("/api/community/marketplace/orders/:orderId", requireAuth, async (r
     order.updatedAt = now;
     savePersistentStore(liveStore);
     mirrorDocToFirestore("marketplace_orders", order.id, toFirestoreOrder(order), extractBearerToken(req));
+    if (action === "report_non_delivery" || action === "report_fraud" || action === "report_dispute" || action === "deny_receipt") {
+      notifyAdminEmailAsync(
+        `[Ama Baby Dispute Alert] ${order.orderCode} (${order.status})`,
+        `Order ${order.orderCode} ("${order.itemTitle}") moved to status "${order.status}".\nNotes: ${order.disputeNotes || order.denialReason || "Review in Super Admin Studio."}`,
+        { category: "dispute", severity: "warning" }
+      );
+    }
 
     const callerOrders = req.isSuperAdmin
       ? liveStore.marketplaceOrders

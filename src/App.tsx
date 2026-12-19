@@ -33,23 +33,25 @@ import { getDueRemindersNow, parseToMinutes, playSynthesizedChime } from './util
 import { ActiveAlarmModal } from './components/ActiveAlarmModal';
 import { VoiceAssistant } from './components/VoiceAssistant';
 import { LegalConsentModal } from './components/LegalConsentModal';
-import { AppUserGuide } from './components/AppUserGuide';
-import { LegalTermsScreen } from './components/LegalTermsScreen';
 import { LandingPage } from './components/LandingPage';
-import { AiMealPlanner } from './components/AiMealPlanner';
 import { AuthModal } from './components/AuthModal';
-import { BabyMonitor } from './components/BabyMonitor';
 import { Dashboard } from './components/Dashboard';
-import { RecipeLibrary, RecipeDetail, AddRecipeScreen } from './components/RecipeLibrary';
-import { FeedingTracker } from './components/FeedingTracker';
 import { RemindersScreen } from './components/RemindersScreen';
 import { NotificationsScreen } from './components/NotificationsScreen';
-import { BlogScreen } from './components/BlogScreen';
-import { BlogArticleDetail } from './components/BlogArticleDetail';
-import { AboutScreen } from './components/AboutScreen';
-import { ContactScreen } from './components/ContactScreen';
-import { SafetyGuideScreen } from './components/SafetyGuideScreen';
-import { SuperAdminStudio } from './components/SuperAdminStudio';
+const AppUserGuide = React.lazy(() => import('./components/AppUserGuide').then((m) => ({ default: m.AppUserGuide })));
+const LegalTermsScreen = React.lazy(() => import('./components/LegalTermsScreen').then((m) => ({ default: m.LegalTermsScreen })));
+const AiMealPlanner = React.lazy(() => import('./components/AiMealPlanner').then((m) => ({ default: m.AiMealPlanner })));
+const BabyMonitor = React.lazy(() => import('./components/BabyMonitor').then((m) => ({ default: m.BabyMonitor })));
+const RecipeLibrary = React.lazy(() => import('./components/RecipeLibrary').then((m) => ({ default: m.RecipeLibrary })));
+const RecipeDetail = React.lazy(() => import('./components/RecipeLibrary').then((m) => ({ default: m.RecipeDetail })));
+const AddRecipeScreen = React.lazy(() => import('./components/RecipeLibrary').then((m) => ({ default: m.AddRecipeScreen })));
+const FeedingTracker = React.lazy(() => import('./components/FeedingTracker').then((m) => ({ default: m.FeedingTracker })));
+const BlogScreen = React.lazy(() => import('./components/BlogScreen').then((m) => ({ default: m.BlogScreen })));
+const BlogArticleDetail = React.lazy(() => import('./components/BlogArticleDetail').then((m) => ({ default: m.BlogArticleDetail })));
+const AboutScreen = React.lazy(() => import('./components/AboutScreen').then((m) => ({ default: m.AboutScreen })));
+const ContactScreen = React.lazy(() => import('./components/ContactScreen').then((m) => ({ default: m.ContactScreen })));
+const SafetyGuideScreen = React.lazy(() => import('./components/SafetyGuideScreen').then((m) => ({ default: m.SafetyGuideScreen })));
+const SuperAdminStudio = React.lazy(() => import('./components/SuperAdminStudio').then((m) => ({ default: m.SuperAdminStudio })));
 import { InlinePageEditor } from './components/InlinePageEditor';
 import { InlineBlogEditor } from './components/InlineBlogEditor';
 import {
@@ -67,13 +69,13 @@ import {
 import { BLOG_ARTICLES, BlogArticle } from './constants/blogArticles';
 import { BabyProfile } from './types';
 
-import { ActivityTracker } from './components/ActivityTracker';
-import { Journal } from './components/Journal';
-import { ActivitiesScreen } from './components/ActivitiesScreen';
-import { SettingsScreen } from './components/SettingsScreen';
-import { CommunitySupportScreen } from './components/CommunitySupportScreen';
-import { LocalDirectoriesScreen } from './components/LocalDirectoriesScreen';
-import { MotherCareScreen } from './components/MotherCareScreen';
+const ActivityTracker = React.lazy(() => import('./components/ActivityTracker').then((m) => ({ default: m.ActivityTracker })));
+const Journal = React.lazy(() => import('./components/Journal').then((m) => ({ default: m.Journal })));
+const ActivitiesScreen = React.lazy(() => import('./components/ActivitiesScreen').then((m) => ({ default: m.ActivitiesScreen })));
+const SettingsScreen = React.lazy(() => import('./components/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
+const CommunitySupportScreen = React.lazy(() => import('./components/CommunitySupportScreen').then((m) => ({ default: m.CommunitySupportScreen })));
+const LocalDirectoriesScreen = React.lazy(() => import('./components/LocalDirectoriesScreen').then((m) => ({ default: m.LocalDirectoriesScreen })));
+const MotherCareScreen = React.lazy(() => import('./components/MotherCareScreen').then((m) => ({ default: m.MotherCareScreen })));
 import { deleteUser } from 'firebase/auth';
 import {
   auth, db, googleProvider, firebaseProjectId, signInWithPopup, signOut, onAuthStateChanged,
@@ -5091,6 +5093,13 @@ export default function App() {
           </button>
         </div>
       )}
+      <React.Suspense
+        fallback={
+          <div className="min-h-[50vh] flex items-center justify-center">
+            <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+          </div>
+        }
+      >
       <AnimatePresence mode="wait">
         {activeScreen === 'home' && (
           <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -5682,6 +5691,7 @@ export default function App() {
         )}
         
       </AnimatePresence>
+      </React.Suspense>
 
       {/* Bottom Navigation: Clean 5 Core Baby Care Tabs */}
       {(isAuthenticated || isSuperAdmin) && activeScreen !== 'landing' && activeScreen !== 'blog' && activeScreen !== 'blog-article' && activeScreen !== 'user-guide' && activeScreen !== 'safety-guide' && activeScreen !== 'legal-terms' && activeScreen !== 'about' && activeScreen !== 'contact' && activeScreen !== 'admin-studio' && (
