@@ -88,8 +88,10 @@ function mapGeocodeResultToLocation(
 
 export async function geocodeAddressList(query: string, apiKey: string): Promise<GlobalLocation[]> {
   if (!apiKey || !query.trim()) return [];
-  const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query.trim())}&key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url);
+  const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+  url.searchParams.set('address', query.trim().slice(0, 200));
+  url.searchParams.set('key', apiKey.trim());
+  const res = await fetch(url.toString(), { credentials: 'omit' });
   if (!res.ok) return [];
   const data = await res.json();
   if (!Array.isArray(data?.results)) return [];
@@ -101,11 +103,15 @@ export async function reverseGeocodeCoords(
   lng: number,
   apiKey: string
 ): Promise<GlobalLocation | null> {
-  if (!apiKey) return null;
-  const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url);
+  if (!apiKey || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const clampedLat = Math.max(-90, Math.min(90, lat));
+  const clampedLng = Math.max(-180, Math.min(180, lng));
+  const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+  url.searchParams.set('latlng', `${clampedLat},${clampedLng}`);
+  url.searchParams.set('key', apiKey.trim());
+  const res = await fetch(url.toString(), { credentials: 'omit' });
   if (!res.ok) return null;
   const data = await res.json();
   if (!Array.isArray(data?.results) || !data.results[0]) return null;
-  return mapGeocodeResultToLocation(data.results[0], { lat, lng }, false);
+  return mapGeocodeResultToLocation(data.results[0], { lat: clampedLat, lng: clampedLng }, false);
 }

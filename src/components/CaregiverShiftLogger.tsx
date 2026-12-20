@@ -16,7 +16,6 @@ import {
   auth,
   collection,
   doc,
-  getDoc,
   setDoc,
   deleteDoc,
   onSnapshot,
@@ -30,6 +29,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { upsertVillageBabyLog, deleteVillageBabyLog } from '../utils/villageSync';
 import { createSecureId } from '../utils/ids';
 import { decryptStringAsync } from '../utils/helpers';
+import { sanitizeStorageText, sanitizeStorageToken, setSafeStorageItem } from '../utils/safeStorage';
 
 export interface CaregiverShiftRecord {
   id: string;
@@ -153,7 +153,7 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
     setActiveShiftStart(nowIso);
     setErrorMsg('');
     try {
-      localStorage.setItem('ama_caregiver_active_shift_start', nowIso);
+      setSafeStorageItem('ama_caregiver_active_shift_start', sanitizeStorageText(nowIso, 512));
     } catch (err) {
       console.warn('Failed storing shift start time:', err);
     }
@@ -241,7 +241,7 @@ const NannyShiftLoggerInner: React.FC<CaregiverShiftLoggerProps> = ({
             if (typeof match?.villageOwnerId === 'string' && match.villageOwnerId) {
               villageOwnerRaw = match.villageOwnerId;
               try {
-                localStorage.setItem('ama_village_owner_id', villageOwnerRaw);
+                setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(villageOwnerRaw));
               } catch (storageErr) {
                 console.warn('Could not persist village owner id:', storageErr);
               }

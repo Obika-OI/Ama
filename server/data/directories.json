@@ -1,0 +1,419 @@
+{
+  "curatedDirectories": {
+    "portHarcourt": {
+      "caregivers": {
+        "summaryMarkdown": "### Local Postpartum, Doula & Omugwo Care in Port Harcourt\n\n• **Rivers Postpartum & Omugwo Caregivers Guild**\n  *Location:* Old GRA & Trans-Amadi, Port Harcourt\n  *Specialties:* Traditional Omugwo caregivers, postpartum warm compresses, newborn massage, maternal pepper soup and nutritional pap preparation, day & live-in care.\n\n• **Royal Doulas & Newborn Home Support**\n  *Location:* GRA Phase 2, Port Harcourt\n  *Specialties:* Birth & postpartum doulas, night support, lactation guidance, and maternal emotional wellness.\n\n• **Precious Bloom Maternal & Infant Home Care**\n  *Location:* Peter Odili Road, Trans-Amadi, Port Harcourt\n  *Specialties:* Infant cord care, pediatric nurse check-ins, postpartum sitz baths, and handover logging.\n\nTip: Arrange postpartum support prior to your estimated delivery date and confirm references directly with any provider.",
+        "groundedPlaces": [
+          {
+            "title": "Rivers Postpartum & Omugwo Caregivers Guild (Old GRA)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Rivers%20Postpartum%20Omugwo%20Care%20Old%20GRA%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Experienced caregivers providing traditional postpartum recovery and infant soothing support."
+            ]
+          },
+          {
+            "title": "Royal Doulas & Newborn Home Support (GRA Phase 2)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Royal%20Doulas%20GRA%20Phase%202%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Overnight newborn care and breastfeeding support for recovering mothers."
+            ]
+          },
+          {
+            "title": "Precious Bloom Maternal & Infant Home Care (Peter Odili)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Precious%20Bloom%20Maternal%20Peter%20Odili%20Road%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Maternal home nursing and gentle infant massage support."
+            ]
+          }
+        ]
+      },
+      "lactation": {
+        "summaryMarkdown": "### Local Lactation Consultants & Breastfeeding Support in Port Harcourt\n\n• **RSUTH Maternal Nutrition & Lactation Clinic**\n  *Location:* Harley Street, Old GRA, Port Harcourt\n  *Services:* IBCLC guidance, latch coaching, milk supply evaluation, and breast comfort support.\n\n• **The Bridge Clinic Postnatal Center**\n  *Location:* Plot 41C Stadium Road, Port Harcourt\n  *Services:* Infant feeding coordination, breast pump fitting, safe milk storage education, and return-to-work planning.\n\n• **Mother & Baby Wellness Haven**\n  *Location:* Trans-Amadi Commercial Layout, Port Harcourt\n  *Services:* Gentle latch coaching, nipple care guidance, relactation assistance, and feeding education.",
+        "groundedPlaces": [
+          {
+            "title": "RSUTH Maternal Nutrition & Lactation Clinic (Old GRA)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=RSUTH%20Maternal%20Harley%20Street%20Old%20GRA%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Patient nursing sisters who guide new mothers through latching and supply building."
+            ]
+          },
+          {
+            "title": "The Bridge Clinic Postnatal Center (Stadium Road)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=The%20Bridge%20Clinic%20Stadium%20Road%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Comfortable setting with attentive maternal consultants."
+            ]
+          },
+          {
+            "title": "Mother & Baby Wellness Haven (Trans-Amadi)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Mother%20Baby%20Wellness%20Trans-Amadi%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Supportive breastfeeding atmosphere with practical demonstrations."
+            ]
+          }
+        ]
+      },
+      "pharmacies": {
+        "summaryMarkdown": "### Community & Retail Pharmacies in Port Harcourt\n\n• **HealthPlus Pharmacy — GRA Phase 2**\n  *Location:* 12 Tombia Street, GRA Phase 2, Port Harcourt\n  *Inventory:* Pediatric oral suspensions, sterile saline nasal drops, infant thermometers, and nutrition supplies.\n\n• **Medplus Pharmacy — Stadium Road**\n  *Location:* 48 Stadium Road, Port Harcourt\n  *Inventory:* Maternal postnatal multivitamins, breast pumps, sterilizing supplies, and diaper care ointments.\n\n• **Alpha Pharmacy & Pediatric Dispensary**\n  *Location:* Aba Road, Garrison Junction, Port Harcourt\n  *Inventory:* Extended-hours prescription dispensary, oral rehydration salts, and infant supplements.",
+        "groundedPlaces": [
+          {
+            "title": "HealthPlus Pharmacy (Tombia Street, GRA Phase 2)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=HealthPlus%20Pharmacy%20Tombia%20Street%20GRA%20Phase%202%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Well-stocked with pediatric care essentials and mother care supplies."
+            ]
+          },
+          {
+            "title": "Medplus Pharmacy (Stadium Road, Port Harcourt)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Medplus%20Pharmacy%20Stadium%20Road%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Helpful pharmacists who explain product label instructions clearly."
+            ]
+          },
+          {
+            "title": "Alpha Pharmacy & Pediatric Dispensary (Aba Road)",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Alpha%20Pharmacy%20Aba%20Road%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Extended-hours dispensary for urgent infant pharmacy needs."
+            ]
+          }
+        ]
+      },
+      "hospitals": {
+        "summaryMarkdown": "### Local Maternity Hospitals & Pediatric Centers in Port Harcourt\n\n• **Rivers State University Teaching Hospital (RSUTH)**\n  *Location:* 6–8 Harley Street, Old GRA, Port Harcourt\n  *Specialties:* 24/7 NICU, pediatric urgent care, maternal delivery suites, and kangaroo mother care.\n\n• **University of Port Harcourt Teaching Hospital (UPTH)**\n  *Location:* East-West Road, Choba, Port Harcourt\n  *Specialties:* Tertiary pediatric hospital, neonatal surgery, phototherapy, and emergency services.\n\n• **Prime Medical Consultants Hospital**\n  *Location:* 10 Birabi Street, New GRA, Port Harcourt\n  *Specialties:* Private maternity care, newborn nursery, pediatric outpatient consultations, and immunizations.\n\n• **Spring Rose Specialist Hospital & Pediatric Clinic**\n  *Location:* 14 Trans-Amadi / D-Line, Port Harcourt\n  *Specialties:* Well-baby clinic, infant vaccination schedules, and postpartum recovery care.",
+        "groundedPlaces": [
+          {
+            "title": "Rivers State University Teaching Hospital (RSUTH) — Old GRA",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Rivers%20State%20University%20Teaching%20Hospital%20Harley%20Street%20Port%20Harcourt",
+            "reviewSnippets": [
+              "24-hour maternal unit with experienced neonatal nurses."
+            ]
+          },
+          {
+            "title": "University of Port Harcourt Teaching Hospital (UPTH) — Choba",
+            "uri": "https://www.google.com/maps/search/?api=1&query=University%20of%20Port%20Harcourt%20Teaching%20Hospital%20East-West%20Road%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Tertiary pediatric intensive care and child emergency center."
+            ]
+          },
+          {
+            "title": "Prime Medical Consultants Hospital — New GRA",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Prime%20Medical%20Consultants%20Hospital%2010%20Birabi%20Street%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Modern maternity wing and calm delivery rooms."
+            ]
+          },
+          {
+            "title": "Spring Rose Specialist Hospital — D-Line",
+            "uri": "https://www.google.com/maps/search/?api=1&query=Spring%20Rose%20Hospital%20D-Line%20Port%20Harcourt",
+            "reviewSnippets": [
+              "Family-friendly pediatric outpatient facilities."
+            ]
+          }
+        ]
+      }
+    },
+    "lagos": {
+      "summaryMarkdown": "### Local Maternity, Pediatric & Healthcare Centers in Lagos\n\n• **Lagos University Teaching Hospital (LUTH) — Idi-Araba**\n  *Location:* Ishaga Road, Idi-Araba, Surulere, Lagos\n  *Specialties:* Level-3 NICU, pediatric cardiology, urgent infant care, and maternal high-dependency units.\n\n• **Island Maternity Hospital & Neonatal Complex**\n  *Location:* Campbell Street, Lagos Island\n  *Specialties:* Dedicated maternal and neonatal hospital, 24/7 delivery services, and postpartum wards.\n\n• **Reddington Hospital — Mother & Child Specialty Center**\n  *Location:* Idowu Martins Street, Victoria Island, Lagos\n  *Specialties:* Private pediatric suites, neonatal support, and breastfeeding guidance.\n\n• **Lagoon Hospital — Maternal & Pediatric Center**\n  *Location:* Apapa & Bourdillon Road, Ikoyi, Lagos\n  *Specialties:* Well-baby clinics, child immunizations, and 24-hour pediatric emergency.",
+      "groundedPlaces": [
+        {
+          "title": "Lagos University Teaching Hospital (LUTH) — Idi-Araba",
+          "uri": "https://www.google.com/maps/search/?api=1&query=Lagos%20University%20Teaching%20Hospital%20Idi-Araba%20Lagos",
+          "reviewSnippets": [
+            "Tertiary pediatric referral center with neonatal intensive care."
+          ]
+        },
+        {
+          "title": "Island Maternity Hospital — Lagos Island",
+          "uri": "https://www.google.com/maps/search/?api=1&query=Island%20Maternity%20Hospital%20Campbell%20Street%20Lagos",
+          "reviewSnippets": [
+            "Long-standing maternal and newborn care hospital."
+          ]
+        },
+        {
+          "title": "Reddington Hospital Mother & Child Center — Victoria Island",
+          "uri": "https://www.google.com/maps/search/?api=1&query=Reddington%20Hospital%20Victoria%20Island%20Lagos",
+          "reviewSnippets": [
+            "Pediatric specialist care and attentive nursing staff."
+          ]
+        },
+        {
+          "title": "Lagoon Hospital Ikoyi — Bourdillon Road",
+          "uri": "https://www.google.com/maps/search/?api=1&query=Lagoon%20Hospital%20Bourdillon%20Road%20Ikoyi%20Lagos",
+          "reviewSnippets": [
+            "Pediatric intake and dedicated postpartum care."
+          ]
+        }
+      ]
+    },
+    "abuja": {
+      "summaryMarkdown": "### Local Maternity, Pediatric & Healthcare Centers in Abuja (FCT)\n\n• **National Hospital Abuja — Department of Pediatrics & NICU**\n  *Location:* Plot 132 Central Business District, Abuja\n  *Specialties:* Neonatal intensive care, pediatric surgery, and 24-hour child urgent intake.\n\n• **Garki Hospital — Maternal & Child Health Wing**\n  *Location:* Tafawa Balewa Way, Area 8, Garki, Abuja\n  *Specialties:* Maternal and child healthcare, pediatrician consultations, and immunization clinics.\n\n• **Nizamiye Hospital — Pediatric & Maternity Care**\n  *Location:* Life Camp, Abuja\n  *Specialties:* Pediatric intensive care unit (PICU), neonatal incubator care, and maternal care.\n\n• **Limi Children's Hospital**\n  *Location:* Central Business District, Abuja\n  *Specialties:* Infant healthcare, allergy clinics, and well-baby monitoring.",
+      "groundedPlaces": [
+        {
+          "title": "National Hospital Abuja — Central Business District",
+          "uri": "https://www.google.com/maps/search/?api=1&query=National%20Hospital%20Abuja%20Central%20Business%20District",
+          "reviewSnippets": [
+            "Tertiary neonatal care unit and pediatric specialists."
+          ]
+        },
+        {
+          "title": "Garki Hospital — Area 8, Garki, Abuja",
+          "uri": "https://www.google.com/maps/search/?api=1&query=Garki%20Hospital%20Area%208%20Garki%20Abuja",
+          "reviewSnippets": [
+            "Outpatient pediatric flow and maternity wards."
+          ]
+        },
+        {
+          "title": "Limi Children's Hospital — CBD Abuja",
+          "uri": "https://www.google.com/maps/search/?api=1&query=Limi%20Childrens%20Hospital%20Abuja",
+          "reviewSnippets": [
+            "Child-friendly environment with pediatric consultants."
+          ]
+        }
+      ]
+    }
+  },
+  "fallbackDays": [
+    {
+      "dayName": "Monday",
+      "meals": [
+        {
+          "mealType": "Breakfast",
+          "name": "Oatmeal with Mashed Papaya & Chia",
+          "texture": "Smooth Puree",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Rich in Vitamin A and prebiotic fiber"
+        },
+        {
+          "mealType": "Lunch",
+          "name": "Steamed Sweet Potato & Chicken Puree",
+          "texture": "Thick Mash",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "High in heme iron and beta-carotene"
+        },
+        {
+          "mealType": "Dinner",
+          "name": "Avocado & Banana Mash",
+          "texture": "Creamy Whip",
+          "ironRich": false,
+          "allergens": "None",
+          "notes": "Healthy fats and potassium"
+        }
+      ]
+    },
+    {
+      "dayName": "Tuesday",
+      "meals": [
+        {
+          "mealType": "Breakfast",
+          "name": "Fortified Rice Cereal with Stewed Apple",
+          "texture": "Smooth Puree",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Gentle on digestion and iron-fortified"
+        },
+        {
+          "mealType": "Lunch",
+          "name": "Lentil & Carrot Mash with Coconut Milk",
+          "texture": "Soft Mashed",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Plant iron combined with Vitamin C"
+        },
+        {
+          "mealType": "Dinner",
+          "name": "Butternut Squash & Egg Yolk Mash",
+          "texture": "Soft Flakes",
+          "ironRich": true,
+          "allergens": "Egg (Yolk)",
+          "notes": "Choline for cognitive development"
+        }
+      ]
+    },
+    {
+      "dayName": "Wednesday",
+      "meals": [
+        {
+          "mealType": "Breakfast",
+          "name": "Plain Whole Yogurt with Mango Puree",
+          "texture": "Creamy",
+          "ironRich": false,
+          "allergens": "Dairy",
+          "notes": "Calcium and probiotics"
+        },
+        {
+          "mealType": "Lunch",
+          "name": "Salmon & Green Pea Mash with Olive Oil",
+          "texture": "Flaked Mash",
+          "ironRich": true,
+          "allergens": "Fish",
+          "notes": "Omega-3 DHA for brain growth"
+        },
+        {
+          "mealType": "Dinner",
+          "name": "Mashed Yam with Spinach Broth",
+          "texture": "Thick Puree",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Iron-packed leafy greens"
+        }
+      ]
+    },
+    {
+      "dayName": "Thursday",
+      "meals": [
+        {
+          "mealType": "Breakfast",
+          "name": "Quinoa Porridge with Pear Puree",
+          "texture": "Soft Porridge",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Plant protein and fiber"
+        },
+        {
+          "mealType": "Lunch",
+          "name": "Beef & Pumpkin Stew Puree",
+          "texture": "Thick Mash",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "High heme iron absorption"
+        },
+        {
+          "mealType": "Dinner",
+          "name": "Steamed Broccoli & Potato Mash",
+          "texture": "Soft Textured",
+          "ironRich": false,
+          "allergens": "None",
+          "notes": "Soft florets for chewing practice"
+        }
+      ]
+    },
+    {
+      "dayName": "Friday",
+      "meals": [
+        {
+          "mealType": "Breakfast",
+          "name": "Millet Porridge with Stewed Plum",
+          "texture": "Smooth",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Gentle ancient grain"
+        },
+        {
+          "mealType": "Lunch",
+          "name": "Turkey & Zucchini Soft Mash",
+          "texture": "Tender Shreds",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Lean protein and hydration"
+        },
+        {
+          "mealType": "Dinner",
+          "name": "Cottage Cheese with Mashed Berries",
+          "texture": "Soft Curds",
+          "ironRich": false,
+          "allergens": "Dairy",
+          "notes": "Texture exploration and Vitamin C"
+        }
+      ]
+    },
+    {
+      "dayName": "Saturday",
+      "meals": [
+        {
+          "mealType": "Breakfast",
+          "name": "Banana Pancake Fingers (Egg & Banana)",
+          "texture": "Soft Finger Food",
+          "ironRich": false,
+          "allergens": "Egg",
+          "notes": "Pincer grasp practice"
+        },
+        {
+          "mealType": "Lunch",
+          "name": "Flaked Fish with Sweet Corn Puree",
+          "texture": "Soft Mash",
+          "ironRich": false,
+          "allergens": "Fish",
+          "notes": "Mild flavor introduction"
+        },
+        {
+          "mealType": "Dinner",
+          "name": "Chickpea & Pumpkin Mash",
+          "texture": "Thick Mash",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Plant iron and gentle warmth"
+        }
+      ]
+    },
+    {
+      "dayName": "Sunday",
+      "meals": [
+        {
+          "mealType": "Breakfast",
+          "name": "Avocado & Egg Yolk on Soft Steamed Toast",
+          "texture": "Finger Food",
+          "ironRich": true,
+          "allergens": "Egg, Gluten",
+          "notes": "Family breakfast weaning"
+        },
+        {
+          "mealType": "Lunch",
+          "name": "Chicken, Plantain & Carrot Medley",
+          "texture": "Chunky Mash",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Nutrient-dense family mash"
+        },
+        {
+          "mealType": "Dinner",
+          "name": "Warm Cinnamon Pear & Oatmeal Mash",
+          "texture": "Soothing Porridge",
+          "ironRich": true,
+          "allergens": "None",
+          "notes": "Calming evening meal"
+        }
+      ]
+    }
+  ],
+  "fallbackGroceryList": [
+    {
+      "category": "Fresh Produce & Greens",
+      "items": [
+        "Ripe Avocados (3 pcs)",
+        "Sweet Potatoes / Yams (2 kg)",
+        "Fresh Baby Spinach (1 bunch)",
+        "Papaya & Bananas (1 bunch)",
+        "Butternut Squash & Carrots (1 kg)",
+        "Pears & Apples (4 pcs)"
+      ]
+    },
+    {
+      "category": "Proteins & Healthy Fats",
+      "items": [
+        "Skinless Chicken Thighs (500g)",
+        "Fresh Salmon or White Cod (300g)",
+        "Eggs (1 crate)",
+        "Olive Oil or Coconut Oil (250ml)"
+      ]
+    },
+    {
+      "category": "Grains & Pantry Staples",
+      "items": [
+        "Rolled Baby Oats (500g)",
+        "Brown Rice Cereal (1 box)",
+        "Red Lentils & Chickpeas (400g)",
+        "Millet or Quinoa (250g)"
+      ]
+    },
+    {
+      "category": "Dairy & Probiotics",
+      "items": [
+        "Plain Whole Milk Yogurt (500g)",
+        "Unsalted Butter"
+      ]
+    }
+  ]
+}

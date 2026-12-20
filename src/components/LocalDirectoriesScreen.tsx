@@ -27,6 +27,7 @@ import { buildCanonicalUrl, useSEO } from '../utils/seo';
 import { safeExternalUrl } from '../utils/helpers';
 import { apiFetch } from '../utils/apiClient';
 import { loadGoogleMapsScript } from '../utils/googleMaps';
+import { setSafeJsonStorageItem } from '../utils/safeStorage';
 
 export interface VerifiedDirectoryPlace {
   id: string;
@@ -433,7 +434,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
           lng: longitude
         };
         setCurrentLoc(updatedLoc);
-        localStorage.setItem('ama_global_location', JSON.stringify(updatedLoc));
+        setSafeJsonStorageItem('ama_global_location', updatedLoc);
         setIsLocatingGps(false);
       },
       () => {
@@ -885,7 +886,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
         currentLocation={currentLoc}
         onSelectLocation={loc => {
           setCurrentLoc(loc);
-          localStorage.setItem('ama_global_location', JSON.stringify(loc));
+          setSafeJsonStorageItem('ama_global_location', loc);
         }}
       />
     </div>

@@ -520,13 +520,10 @@ router.post("/api/community/marketplace/orders", requireAuth, marketplaceRateLim
       sellerPhone = "",
       sellerEmail = "",
       sellerDeviceId = "",
-      sellerKycVerified = false,
-      sellerProviderLevel = 1,
       buyerName,
       buyerPhone = "",
       buyerEmail = "",
       buyerDeviceId = "",
-      buyerKycVerified = false,
       lockedPaymentMethod,
     } = req.body || {};
 

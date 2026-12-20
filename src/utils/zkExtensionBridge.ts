@@ -1,3 +1,5 @@
+import { setSafeStorageItem } from './safeStorage';
+
 const BRIDGE_CHANNEL = 'AMA_ZK_VAULT_BRIDGE_V1';
 const ZK_PREFERENCE_KEY = 'ama_zk_extension_mode_v1';
 const CIPHER_PREFIX_EXT_V4 = 'enc_ext_zk_v4:';
@@ -106,7 +108,7 @@ export function setZeroKnowledgeExtensionMode(enabled: boolean): void {
   try {
     if (typeof localStorage === 'undefined') return;
     if (enabled) {
-      localStorage.setItem(ZK_PREFERENCE_KEY, 'enabled');
+      setSafeStorageItem(ZK_PREFERENCE_KEY, 'enabled');
     } else {
       localStorage.removeItem(ZK_PREFERENCE_KEY);
     }

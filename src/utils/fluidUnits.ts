@@ -1,3 +1,5 @@
+import { setSafeJsonStorageItem, setSafeStorageItem } from './safeStorage';
+
 export type FluidUnit = 'ml' | 'oz';
 
 export const FLUID_UNIT_STORAGE_KEY = 'ama_fluid_unit';
@@ -20,11 +22,12 @@ export function getStoredFluidUnit(): FluidUnit {
 }
 
 export function setStoredFluidUnit(unit: FluidUnit): void {
+  const safeUnit: FluidUnit = unit === 'oz' ? 'oz' : 'ml';
+  setSafeStorageItem(FLUID_UNIT_STORAGE_KEY, safeUnit, 8);
   try {
-    localStorage.setItem(FLUID_UNIT_STORAGE_KEY, unit);
-    window.dispatchEvent(new CustomEvent('ama-fluid-unit-change', { detail: unit }));
+    window.dispatchEvent(new CustomEvent('ama-fluid-unit-change', { detail: safeUnit }));
   } catch {
-    // ignore storage errors
+    // ignore event dispatch errors
   }
 }
 
@@ -64,7 +67,7 @@ export function writeNursingTimerState(state: NursingTimerState): void {
     if (state.leftAccum === 0 && state.rightAccum === 0 && !state.activeSide) {
       localStorage.removeItem(NURSING_TIMER_STORAGE_KEY);
     } else {
-      localStorage.setItem(NURSING_TIMER_STORAGE_KEY, JSON.stringify(state));
+      setSafeJsonStorageItem(NURSING_TIMER_STORAGE_KEY, state, 2048);
     }
     window.dispatchEvent(new CustomEvent('ama-nursing-timer-change', { detail: state }));
   } catch {

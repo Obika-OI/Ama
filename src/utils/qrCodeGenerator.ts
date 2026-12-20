@@ -451,8 +451,11 @@ export function generateQrMatrix(text: string): QrMatrix {
     return bit;
   };
 
-  for (let rightCol = size - 1; rightCol >= 1; rightCol -= 2) {
-    if (rightCol === 6) rightCol = 5;
+  let rightCol = size - 1;
+  while (rightCol >= 1) {
+    if (rightCol === 6) {
+      rightCol -= 1;
+    }
     for (let step = 0; step < size; step++) {
       const row = upward ? size - 1 - step : step;
       for (let offset = 0; offset < 2; offset++) {
@@ -463,6 +466,7 @@ export function generateQrMatrix(text: string): QrMatrix {
       }
     }
     upward = !upward;
+    rightCol -= 2;
   }
 
   // Evaluate all 8 ISO masks and pick the lowest penalty

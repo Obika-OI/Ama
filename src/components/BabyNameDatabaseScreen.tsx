@@ -24,6 +24,7 @@ import {
   handleFirestoreError,
   OperationType
 } from '../firebase';
+import { setSafeJsonStorageItem } from '../utils/safeStorage';
 
 function withTimeout<T>(promise: Promise<T>, ms = 4500): Promise<T> {
   return Promise.race([
@@ -203,7 +204,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
           setNamesList(prev => {
             const merged = mergeBabyNameLists(prev, data.names);
             try {
-              localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(merged));
+              setSafeJsonStorageItem('ama_global_baby_names_cache', merged);
             } catch (cacheErr) {
               console.warn('Could not cache baby names:', cacheErr);
             }
@@ -257,7 +258,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
             const basePrev = removedFsIds.size > 0 ? prev.filter(n => !removedFsIds.has(n.id)) : prev;
             const merged = mergeBabyNameLists(basePrev, firestoreEntries);
             try {
-              localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(merged));
+              setSafeJsonStorageItem('ama_global_baby_names_cache', merged);
             } catch (cacheErr) {
               console.warn('Could not cache baby names:', cacheErr);
             }
@@ -308,7 +309,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
   const toggleFavorite = (id: string) => {
     setFavorites(prev => {
       const updated = prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id];
-      localStorage.setItem('ama_favorite_baby_names', JSON.stringify(updated));
+      setSafeJsonStorageItem('ama_favorite_baby_names', updated);
       return updated;
     });
   };
@@ -600,7 +601,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
           setSelectedNameDetail(updatedEntry);
         }
         try {
-          localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(updatedList));
+          setSafeJsonStorageItem('ama_global_baby_names_cache', updatedList);
         } catch (cacheErr) {
           console.warn('Could not update baby names cache:', cacheErr);
         }
@@ -683,7 +684,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
       const updatedList = mergeBabyNameLists(namesList, [firestorePayload]);
       setNamesList(updatedList);
       try {
-        localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(updatedList));
+        setSafeJsonStorageItem('ama_global_baby_names_cache', updatedList);
       } catch (cacheErr) {
         console.warn('Could not update baby names cache:', cacheErr);
       }
@@ -726,7 +727,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
       const updated = namesList.filter(n => n.id !== entry.id);
       setNamesList(updated);
       try {
-        localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(updated));
+        setSafeJsonStorageItem('ama_global_baby_names_cache', updated);
       } catch (cacheErr) {
         console.warn('Could not update baby names cache:', cacheErr);
       }
@@ -756,7 +757,7 @@ export const BabyNameDatabaseScreen: React.FC<BabyNameDatabaseScreenProps> = ({
       const data = await res.json();
       if (res.ok && data.names) {
         setNamesList(data.names);
-        localStorage.setItem('ama_global_baby_names_cache', JSON.stringify(data.names));
+        setSafeJsonStorageItem('ama_global_baby_names_cache', data.names);
         const count = Array.isArray(data.discovered) ? data.discovered.length : 0;
         setDiscoveryNotice(
           count > 0

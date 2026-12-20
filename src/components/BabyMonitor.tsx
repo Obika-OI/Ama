@@ -180,13 +180,34 @@ function isIosSafariBrowser(): boolean {
   return isIos && isSafari;
 }
 
+export function sanitizeClipFilePrefix(rawName: string): string {
+  const lower = (rawName || 'baby').toLowerCase();
+  let collapsed = '';
+  let lastWasUnderscore = true;
+  for (let i = 0; i < lower.length && collapsed.length < 64; i++) {
+    const code = lower.charCodeAt(i);
+    const isAlphaNum = (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+    if (isAlphaNum) {
+      collapsed += lower[i];
+      lastWasUnderscore = false;
+    } else if (!lastWasUnderscore) {
+      collapsed += '_';
+      lastWasUnderscore = true;
+    }
+  }
+  while (collapsed.endsWith('_')) {
+    collapsed = collapsed.slice(0, -1);
+  }
+  return collapsed || 'baby';
+}
+
 function triggerPermanentClipDownload(blob: Blob, babyName: string, clipId: string, mimeType: string): boolean {
   if (typeof document === 'undefined' || !blob || blob.size === 0) return false;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   const ext = (mimeType || blob.type || '').includes('mp4') ? 'mp4' : 'webm';
-  const safeName = (babyName || 'baby').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'baby';
+  const safeName = sanitizeClipFilePrefix(babyName);
   a.download = `${safeName}_${clipId}.${ext}`;
   a.rel = 'noopener';
   a.style.display = 'none';
@@ -1073,6 +1094,28 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
   const createOfferRef = useRef(createOfferForViewer);
   createOfferRef.current = createOfferForViewer;
 
+  const attachRemoteStreamHandler = useCallback((pc: RTCPeerConnection) => {
+    pc.ontrack = (ev) => {
+      const stream = ev.streams[0] || new MediaStream([ev.track]);
+      if (!stream) return;
+      remoteStreamRef.current = stream;
+      const el = remoteVideoRef.current;
+      if (el) {
+        if (el.srcObject !== stream) {
+          el.srcObject = stream;
+        }
+        el.muted = isViewerMutedRef.current;
+        el.play().catch(() => {
+          el.muted = true;
+          setIsViewerMuted(true);
+          el.play().catch(() => {});
+        });
+      }
+      setIsRemoteVideoReady(true);
+      setConnectionStatus('connected');
+    };
+  }, []);
+
   // Handle incoming Offer on Viewer device from Nursery Camera
   const handleOfferFromBroadcaster = useCallback(
     async (fromPeerId: string, sdpPayload: RTCSessionDescriptionInit) => {
@@ -1109,26 +1152,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
           }
         };
 
-        pc.ontrack = (ev) => {
-          const stream = ev.streams[0] || new MediaStream([ev.track]);
-          if (stream) {
-            remoteStreamRef.current = stream;
-            const el = remoteVideoRef.current;
-            if (el) {
-              if (el.srcObject !== stream) {
-                el.srcObject = stream;
-              }
-              el.muted = isViewerMutedRef.current;
-              el.play().catch(() => {
-                el.muted = true;
-                setIsViewerMuted(true);
-                el.play().catch(() => {});
-              });
-            }
-            setIsRemoteVideoReady(true);
-            setConnectionStatus('connected');
-          }
-        };
+        attachRemoteStreamHandler(pc);
 
         pc.onconnectionstatechange = () => {
           const state = pc.connectionState;
@@ -1615,26 +1639,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       pc.addTransceiver('video', { direction: 'recvonly' });
       pc.addTransceiver('audio', { direction: 'recvonly' });
 
-      pc.ontrack = (ev) => {
-        const stream = ev.streams[0] || new MediaStream([ev.track]);
-        if (stream) {
-          remoteStreamRef.current = stream;
-          const el = remoteVideoRef.current;
-          if (el) {
-            if (el.srcObject !== stream) {
-              el.srcObject = stream;
-            }
-            el.muted = isViewerMutedRef.current;
-            el.play().catch(() => {
-              el.muted = true;
-              setIsViewerMuted(true);
-              el.play().catch(() => {});
-            });
-          }
-          setIsRemoteVideoReady(true);
-          setConnectionStatus('connected');
-        }
-      };
+      attachRemoteStreamHandler(pc);
 
       pc.onicecandidate = (ev) => {
         if (!ev.candidate) return;
@@ -2169,7 +2174,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
     const loaded = await getLocalMonitorClipBlob(meta.id);
     if (!loaded) return;
     const ext = meta.mimeType.includes('mp4') ? 'mp4' : 'webm';
-    const safeName = (meta.babyName || 'baby').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'baby';
+    const safeName = sanitizeClipFilePrefix(meta.babyName || 'baby');
     const fileName = `${safeName}_${meta.id}.${ext}`;
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined' && isIosSafariBrowser()) {
       try {
@@ -2683,24 +2688,26 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
                       </div>
 
                       <div className="bg-white rounded-3xl p-4 border border-white shadow-xs flex flex-col justify-center gap-2">
-                        <label className="flex items-center justify-between text-[11px] font-bold text-gray-700 cursor-pointer">
-                          <span>Auto Room Check</span>
+                        <div className="flex items-center justify-between text-[11px] font-bold text-gray-700">
+                          <label htmlFor="monitor-auto-room-check" className="cursor-pointer">Auto Room Check</label>
                           <input
+                            id="monitor-auto-room-check"
                             type="checkbox"
                             checked={autoRoomCheckEnabled}
                             onChange={(e) => setAutoRoomCheckEnabled(e.target.checked)}
-                            className="accent-primary w-4 h-4"
+                            className="accent-primary w-4 h-4 cursor-pointer"
                           />
-                        </label>
-                        <label className="flex items-center justify-between text-[11px] font-bold text-gray-700 cursor-pointer">
-                          <span>Auto-Save Alert Clips</span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] font-bold text-gray-700">
+                          <label htmlFor="monitor-auto-save-clips" className="cursor-pointer">Auto-Save Alert Clips</label>
                           <input
+                            id="monitor-auto-save-clips"
                             type="checkbox"
                             checked={autoSaveAlertClips}
                             onChange={(e) => setAutoSaveAlertClips(e.target.checked)}
-                            className="accent-primary w-4 h-4"
+                            className="accent-primary w-4 h-4 cursor-pointer"
                           />
-                        </label>
+                        </div>
                       </div>
                     </div>
                   </div>

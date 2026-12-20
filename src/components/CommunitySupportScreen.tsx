@@ -114,6 +114,7 @@ import type {
   FamilyCareRequest as BaseFamilyCareRequest,
   MarketplaceGift as BaseMarketplaceGift,
 } from '../types/community';
+import { sanitizeStorageText, sanitizeStorageToken, setSafeJsonStorageItem, setSafeStorageItem } from '../utils/safeStorage';
 
 export type CommunityReplyItem = BaseCommunityReply;
 export type CommunityPostItem = BaseCommunityPost;
@@ -278,7 +279,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     let stored = localStorage.getItem('ama_community_uid');
     if (!stored) {
       stored = createSecureId('user');
-      localStorage.setItem('ama_community_uid', stored);
+      setSafeStorageItem('ama_community_uid', sanitizeStorageToken(stored));
     }
     return stored;
   }, [userId, authUid]);
@@ -583,10 +584,10 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
             if (myRec.phoneNumber) setMyPhoneNumber(myRec.phoneNumber);
             const serverVerified = Boolean(myRec.isKycVerified);
             setIsMyKycVerified(serverVerified);
-            localStorage.setItem('ama_comm_kyc_verified', serverVerified ? 'true' : 'false');
+            setSafeStorageItem('ama_comm_kyc_verified', serverVerified ? 'true' : 'false');
             if (Array.isArray(myRec.sellerPaymentMethods) && myRec.sellerPaymentMethods.length > 0) {
               setMyPaymentMethods(myRec.sellerPaymentMethods);
-              localStorage.setItem('ama_comm_payment_methods', JSON.stringify(myRec.sellerPaymentMethods));
+              setSafeJsonStorageItem('ama_comm_payment_methods', myRec.sellerPaymentMethods);
             }
           }
         }
@@ -669,7 +670,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           const pii = snap.data() as Record<string, any>;
           if (typeof pii.phoneNumber === 'string' && pii.phoneNumber) {
             setMyPhoneNumber(pii.phoneNumber);
-            localStorage.setItem('ama_comm_phone', pii.phoneNumber);
+            setSafeStorageItem('ama_comm_phone', sanitizeStorageText(pii.phoneNumber, 512));
           }
           // Verification status is authoritative from admin-approved community_members.isKycVerified, not mere presence of submitted pii.kycData.
         })
@@ -1305,12 +1306,12 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
     setIsSavingProfile(true);
     setProfileSavedNotice('');
 
-    localStorage.setItem('ama_comm_name', myDisplayName.trim());
-    localStorage.setItem('ama_comm_role', myRole);
-    localStorage.setItem('ama_comm_specialty', mySpecialty.trim());
-    localStorage.setItem('ama_comm_bio', myBio.trim());
-    localStorage.setItem('ama_comm_phone', myPhoneNumber.trim());
-    localStorage.setItem('ama_comm_profile_created', 'true');
+    setSafeStorageItem('ama_comm_name', sanitizeStorageText(myDisplayName.trim(), 512));
+    setSafeStorageItem('ama_comm_role', sanitizeStorageText(myRole, 512));
+    setSafeStorageItem('ama_comm_specialty', sanitizeStorageText(mySpecialty.trim(), 512));
+    setSafeStorageItem('ama_comm_bio', sanitizeStorageText(myBio.trim(), 512));
+    setSafeStorageItem('ama_comm_phone', sanitizeStorageText(myPhoneNumber.trim(), 512));
+    setSafeStorageItem('ama_comm_profile_created', 'true');
     setHasCompletedProfile(true);
 
     try {
@@ -1471,9 +1472,17 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       return;
     }
 
+    await updateRoomMembership(room, 'join', uid, [...room.memberIds, uid]);
+  };
+
+  const updateRoomMembership = async (
+    room: CommunityRoomItem,
+    action: 'join' | 'leave',
+    uid: string,
+    updatedMembers: string[]
+  ) => {
     setJoiningRoomId(room.id);
     try {
-      const updatedMembers = [...room.memberIds, uid];
       const now = new Date().toISOString();
       setCommunityRooms(prev =>
         prev.map(r => (r.id === room.id ? { ...r, memberIds: updatedMembers, updatedAt: now } : r))
@@ -1486,20 +1495,20 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
             updatedAt: now
           }),
           4000,
-          'joinRoom'
+          action === 'join' ? 'joinRoom' : 'leaveRoom'
         ).catch((err) => {
           safeLogFirestoreError(err, OperationType.UPDATE, `community_rooms/${room.id}`);
         });
       }
 
       const res = await withTimeout(
-        apiFetch(`/api/community/rooms/${encodeURIComponent(room.id)}/join`, {
+        apiFetch(`/api/community/rooms/${encodeURIComponent(room.id)}/${action}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ userId: uid })
         }),
         6000,
-        'apiJoinRoom'
+        action === 'join' ? 'apiJoinRoom' : 'apiLeaveRoom'
       ).catch(() => null);
       if (res) {
         const data = await res.json().catch(() => ({}));
@@ -1507,10 +1516,14 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
           setCommunityRooms(prev => mergeById(data.rooms, prev));
         }
       }
-      setRoomActionNotice(`Joined "${room.name}"!`);
-      setTimeout(() => setRoomActionNotice(''), 3000);
+      setRoomActionNotice(action === 'join' ? `Joined "${room.name}"!` : `Left "${room.name}".`);
+      setTimeout(() => setRoomActionNotice(''), action === 'join' ? 3000 : 2500);
     } catch {
-      setRoomActionError('Could not join room right now. Please sign in or check your connection.');
+      setRoomActionError(
+        action === 'join'
+          ? 'Could not join room right now. Please sign in or check your connection.'
+          : 'Could not leave room. Please try again.'
+      );
     } finally {
       setJoiningRoomId(null);
     }
@@ -1523,49 +1536,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       return;
     }
     setRoomActionError('');
-    setJoiningRoomId(room.id);
-    try {
-      const updatedMembers = room.memberIds.filter(id => id !== uid);
-      const now = new Date().toISOString();
-      setCommunityRooms(prev =>
-        prev.map(r => (r.id === room.id ? { ...r, memberIds: updatedMembers, updatedAt: now } : r))
-      );
-
-      if (auth.currentUser && !auth.currentUser.isAnonymous) {
-        withTimeout(
-          updateDoc(doc(db, 'community_rooms', room.id), {
-            memberIds: updatedMembers,
-            updatedAt: now
-          }),
-          4000,
-          'leaveRoom'
-        ).catch((err) => {
-          safeLogFirestoreError(err, OperationType.UPDATE, `community_rooms/${room.id}`);
-        });
-      }
-
-      const res = await withTimeout(
-        apiFetch(`/api/community/rooms/${encodeURIComponent(room.id)}/leave`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: uid })
-        }),
-        6000,
-        'apiLeaveRoom'
-      ).catch(() => null);
-      if (res) {
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && Array.isArray(data.rooms)) {
-          setCommunityRooms(prev => mergeById(data.rooms, prev));
-        }
-      }
-      setRoomActionNotice(`Left "${room.name}".`);
-      setTimeout(() => setRoomActionNotice(''), 2500);
-    } catch {
-      setRoomActionError('Could not leave room. Please try again.');
-    } finally {
-      setJoiningRoomId(null);
-    }
+    await updateRoomMembership(room, 'leave', uid, room.memberIds.filter(id => id !== uid));
   };
 
   const openEditRoomModal = (room: CommunityRoomItem) => {
@@ -2461,7 +2432,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
 
     const updated = [...myPaymentMethods, newPm].slice(0, 5);
     setMyPaymentMethods(updated);
-    localStorage.setItem('ama_comm_payment_methods', JSON.stringify(updated));
+    setSafeJsonStorageItem('ama_comm_payment_methods', updated);
 
     const uid = auth.currentUser?.uid || effectiveUserId;
     if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
@@ -2521,7 +2492,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
   const handleDeletePaymentMethod = async (pmId: string) => {
     const updated = myPaymentMethods.filter(p => p.id !== pmId);
     setMyPaymentMethods(updated);
-    localStorage.setItem('ama_comm_payment_methods', JSON.stringify(updated));
+    setSafeJsonStorageItem('ama_comm_payment_methods', updated);
 
     const uid = auth.currentUser?.uid || effectiveUserId;
     if (auth.currentUser && !auth.currentUser.isAnonymous && !isSuperAdmin) {
@@ -2654,7 +2625,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
       const apiData = apiRes?.ok ? await apiRes.json().catch(() => null) : null;
       const verifiedByServer = Boolean(apiData?.member?.isKycVerified);
       setIsMyKycVerified(verifiedByServer);
-      localStorage.setItem('ama_comm_kyc_verified', verifiedByServer ? 'true' : 'false');
+      setSafeStorageItem('ama_comm_kyc_verified', verifiedByServer ? 'true' : 'false');
       setKycNotice(
         verifiedByServer
           ? 'Profile confirmation verified! Confirmed Badge is active.'
@@ -6248,8 +6219,9 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       <p className="font-bold text-gray-700 text-xs">
                         {provOfferMode === 'gift' ? 'Offer Type' : 'Asking Price / Rate'}
                       </p>
-                      <label className="inline-flex items-center gap-1 cursor-pointer text-[10px] font-black text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 hover:bg-emerald-100 transition-colors">
+                      <div className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 hover:bg-emerald-100 transition-colors">
                         <input
+                          id="prov-free-gift-toggle"
                           type="checkbox"
                           checked={provOfferMode === 'gift'}
                           onChange={e => {
@@ -6263,8 +6235,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                           }}
                           className="rounded text-emerald-600 focus:ring-0 cursor-pointer w-3 h-3"
                         />
-                        <span>🎁 Free Gift</span>
-                      </label>
+                        <label htmlFor="prov-free-gift-toggle" className="cursor-pointer">🎁 Free Gift</label>
+                      </div>
                     </div>
                     <input
                       type="text"
@@ -6479,14 +6451,18 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold cursor-pointer">
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
                   <input
+                    id="req-accepts-gift-toggle"
                     type="checkbox"
                     checked={reqAcceptsGift}
                     onChange={e => setReqAcceptsGift(e.target.checked)}
+                    className="cursor-pointer"
                   />
-                  <span>Open to receiving this good or service as a Free Gift from a community member</span>
-                </label>
+                  <label htmlFor="req-accepts-gift-toggle" className="cursor-pointer">
+                    Open to receiving this good or service as a Free Gift from a community member
+                  </label>
+                </div>
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
@@ -6956,21 +6932,23 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                     </div>
                   </div>
 
-                  <label htmlFor="lock-order-intl-checkbox" className="flex items-start gap-2.5 p-3 rounded-2xl bg-gray-50 border border-gray-200 cursor-pointer">
+                  <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-gray-50 border border-gray-200">
                     <input
                       id="lock-order-intl-checkbox"
                       type="checkbox"
                       checked={lockOrderIsIntl}
                       onChange={e => setLockOrderIsIntl(e.target.checked)}
-                      className="mt-0.5 rounded text-sky-600 focus:ring-0 w-4 h-4"
+                      className="mt-0.5 rounded text-sky-600 focus:ring-0 w-4 h-4 cursor-pointer"
                     />
-                    <span className="block">
-                      <span className="block font-bold text-gray-900">International / Cross-Border Transfer</span>
+                    <div className="block">
+                      <label htmlFor="lock-order-intl-checkbox" className="block font-bold text-gray-900 cursor-pointer">
+                        International / Cross-Border Transfer
+                      </label>
                       <span className="block text-[10px] text-gray-500 font-medium mt-0.5">
                         Extends provider funds verification window to <strong>48 hours</strong> (vs 24 hours local) for international bank clearing.
                       </span>
-                    </span>
-                  </label>
+                    </div>
+                  </div>
 
                   {/* Provider Payment Method Choice */}
                   <div>
@@ -6989,23 +6967,27 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       return (
                         <div className="space-y-2">
                           {pms.map(pm => (
-                            <label
+                            <div
                               key={pm.id}
-                              className={`flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer transition-all ${
+                              className={`flex items-start gap-2.5 p-3 rounded-2xl border transition-all ${
                                 (lockOrderSelectedPmId || pms[0].id) === pm.id
                                   ? 'bg-sky-50/80 border-sky-400 shadow-xs'
                                   : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
                               }`}
                             >
                               <input
+                                id={`provider-pm-${pm.id}`}
                                 type="radio"
                                 name="provider_pm_choice"
                                 value={pm.id}
                                 checked={(lockOrderSelectedPmId || pms[0].id) === pm.id}
                                 onChange={() => setLockOrderSelectedPmId(pm.id)}
-                                className="mt-1 text-sky-600 focus:ring-0"
+                                className="mt-1 text-sky-600 focus:ring-0 cursor-pointer"
                               />
-                              <div className="text-xs">
+                              <label htmlFor={`provider-pm-${pm.id}`} className="text-xs cursor-pointer block flex-1">
+                                <span className="sr-only">
+                                  {pm.type === 'local_bank' ? `${pm.bankName} ${pm.accountNumber}` : `${pm.appName} ${pm.handleOrEmail}`}
+                                </span>
                                 {pm.type === 'local_bank' ? (
                                   <>
                                     <div className="font-black text-gray-900">{pm.bankName} • {pm.accountNumber}</div>
@@ -7018,8 +7000,8 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                                     {pm.legalName && <div className="text-[11px] text-gray-600">Legal: {pm.legalName} ({pm.country})</div>}
                                   </>
                                 )}
-                              </div>
-                            </label>
+                              </label>
+                            </div>
                           ))}
                         </div>
                       );
@@ -7836,7 +7818,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                 <div className="space-y-2">
                   <p className="font-bold text-gray-700 block">Select Arbitration Ruling *</p>
 
-                  <label htmlFor="arbitration-ruling-provider" className="flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer bg-emerald-50/70 border-emerald-300">
+                  <div className="flex items-start gap-2.5 p-3 rounded-2xl border bg-emerald-50/70 border-emerald-300">
                     <input
                       id="arbitration-ruling-provider"
                       type="radio"
@@ -7844,19 +7826,19 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       value="consumer_false_claim"
                       checked={resolutionType === 'consumer_false_claim'}
                       onChange={() => setResolutionType('consumer_false_claim')}
-                      className="mt-1 text-emerald-600 focus:ring-0"
+                      className="mt-1 text-emerald-600 focus:ring-0 cursor-pointer"
                     />
-                    <span className="block">
-                      <span className="block font-black text-emerald-950">
+                    <div className="block">
+                      <label htmlFor="arbitration-ruling-provider" className="block font-black text-emerald-950 cursor-pointer">
                         Rule in Provider&apos;s Favor (Consumer False Claim Strike)
-                      </span>
+                      </label>
                       <span className="block text-[11px] text-emerald-900 mt-0.5 leading-snug">
                         Delivery proof reviewed. Consumer is issued a dispute note (Strike 1 warning, or Strike 2 marketplace restriction). Any pause on Provider is lifted, and Provider receives the <strong>Community Trust Badge</strong>.
                       </span>
-                    </span>
-                  </label>
+                    </div>
+                  </div>
 
-                  <label htmlFor="arbitration-ruling-consumer" className="flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer bg-red-50/70 border-red-300">
+                  <div className="flex items-start gap-2.5 p-3 rounded-2xl border bg-red-50/70 border-red-300">
                     <input
                       id="arbitration-ruling-consumer"
                       type="radio"
@@ -7864,17 +7846,17 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                       value="provider_default"
                       checked={resolutionType === 'provider_default'}
                       onChange={() => setResolutionType('provider_default')}
-                      className="mt-1 text-red-600 focus:ring-0"
+                      className="mt-1 text-red-600 focus:ring-0 cursor-pointer"
                     />
-                    <span className="block">
-                      <span className="block font-black text-red-950">
+                    <div className="block">
+                      <label htmlFor="arbitration-ruling-consumer" className="block font-black text-red-950 cursor-pointer">
                         Rule in Consumer&apos;s Favor (Provider Default / Freeze Storefront)
-                      </span>
+                      </label>
                       <span className="block text-[11px] text-red-900 mt-0.5 leading-snug">
                         Provider defaulted on valid delivery proof past the grace period. Provider storefront is frozen and all listings are hidden from marketplace searches.
                       </span>
-                    </span>
-                  </label>
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -8274,12 +8256,12 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                   </p>
                 </div>
 
-                <label className="flex items-start gap-2 p-3 rounded-2xl bg-gray-50 border border-gray-200 cursor-pointer">
-                  <input type="checkbox" required className="mt-0.5 rounded text-emerald-600 focus:ring-0 w-4 h-4" />
-                  <span className="text-[11px] text-gray-700 font-medium">
+                <div className="flex items-start gap-2 p-3 rounded-2xl bg-gray-50 border border-gray-200">
+                  <input id="kyc-confirm-details" type="checkbox" required className="mt-0.5 rounded text-emerald-600 focus:ring-0 w-4 h-4 cursor-pointer" />
+                  <label htmlFor="kyc-confirm-details" className="text-[11px] text-gray-700 font-medium cursor-pointer">
                     I confirm that these details are accurate and match my personal receiving information.
-                  </span>
-                </label>
+                  </label>
+                </div>
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button

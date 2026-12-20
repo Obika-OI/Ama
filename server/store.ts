@@ -1261,7 +1261,7 @@ export async function hydratePublicStoreFromFirestore(
   communityMerged: number;
   marketplaceMerged: number;
 }> {
-  if (inFlightPublicHydratePromise) {
+  if (inFlightPublicHydratePromise !== null) {
     return inFlightPublicHydratePromise;
   }
   lastPublicHydrateAt = Date.now();

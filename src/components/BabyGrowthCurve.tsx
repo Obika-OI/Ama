@@ -8,6 +8,7 @@ import {
   Tooltip as RechartsTooltip,
   Line,
 } from 'recharts';
+import growthRefAnchorsData from '../constants/data/growthRefAnchors.json';
 
 export type GrowthMetricFilter = 'all' | 'weight' | 'height' | 'head';
 
@@ -33,24 +34,7 @@ interface GrowthRefAnchor {
 }
 
 // Infant growth reference curves (0–24 months composite median & P15/P85)
-const GROWTH_REF_ANCHORS: GrowthRefAnchor[] = [
-  { m: 0, w15: 2.8, w50: 3.3, w85: 3.8, h15: 47.6, h50: 49.5, h85: 51.4, hc15: 33.0, hc50: 34.2, hc85: 35.4 },
-  { m: 1, w15: 3.7, w50: 4.3, w85: 5.0, h15: 52.1, h50: 54.2, h85: 56.3, hc15: 35.6, hc50: 36.9, hc85: 38.2 },
-  { m: 2, w15: 4.6, w50: 5.3, w85: 6.1, h15: 55.6, h50: 57.8, h85: 60.0, hc15: 37.4, hc50: 38.7, hc85: 40.0 },
-  { m: 3, w15: 5.3, w50: 6.1, w85: 7.0, h15: 58.3, h50: 60.6, h85: 62.9, hc15: 38.7, hc50: 40.0, hc85: 41.3 },
-  { m: 4, w15: 5.9, w50: 6.7, w85: 7.7, h15: 60.6, h50: 63.0, h85: 65.4, hc15: 39.8, hc50: 41.1, hc85: 42.5 },
-  { m: 5, w15: 6.3, w50: 7.2, w85: 8.2, h15: 62.5, h50: 65.0, h85: 67.5, hc15: 40.7, hc50: 42.0, hc85: 43.4 },
-  { m: 6, w15: 6.7, w50: 7.6, w85: 8.7, h15: 64.2, h50: 66.7, h85: 69.3, hc15: 41.4, hc50: 42.8, hc85: 44.2 },
-  { m: 7, w15: 7.0, w50: 8.0, w85: 9.1, h15: 65.7, h50: 68.3, h85: 70.9, hc15: 42.0, hc50: 43.4, hc85: 44.9 },
-  { m: 8, w15: 7.3, w50: 8.3, w85: 9.5, h15: 67.0, h50: 69.7, h85: 72.4, hc15: 42.6, hc50: 44.0, hc85: 45.5 },
-  { m: 9, w15: 7.6, w50: 8.6, w85: 9.8, h15: 68.3, h50: 71.1, h85: 73.9, hc15: 43.1, hc50: 44.5, hc85: 46.0 },
-  { m: 10, w15: 7.8, w50: 8.9, w85: 10.1, h15: 69.6, h50: 72.4, h85: 75.3, hc15: 43.5, hc50: 44.9, hc85: 46.4 },
-  { m: 11, w15: 8.1, w50: 9.1, w85: 10.4, h15: 70.8, h50: 73.6, h85: 76.6, hc15: 43.9, hc50: 45.3, hc85: 46.8 },
-  { m: 12, w15: 8.3, w50: 9.4, w85: 10.7, h15: 72.0, h50: 74.9, h85: 77.9, hc15: 44.2, hc50: 45.6, hc85: 47.1 },
-  { m: 15, w15: 8.9, w50: 10.1, w85: 11.5, h15: 75.2, h50: 78.3, h85: 81.5, hc15: 44.9, hc50: 46.4, hc85: 47.9 },
-  { m: 18, w15: 9.5, w50: 10.7, w85: 12.2, h15: 78.2, h50: 81.5, h85: 84.8, hc15: 45.5, hc50: 47.0, hc85: 48.5 },
-  { m: 24, w15: 10.5, w50: 11.9, w85: 13.5, h15: 83.4, h50: 87.1, h85: 90.8, hc15: 46.4, hc50: 47.9, hc85: 49.5 },
-];
+const GROWTH_REF_ANCHORS: GrowthRefAnchor[] = growthRefAnchorsData as GrowthRefAnchor[];
 
 function interpolateRefAtMonth(m: number): GrowthRefAnchor {
   const clamped = Math.max(0, Math.min(24, m));
@@ -409,179 +393,73 @@ export const BabyGrowthCurve: React.FC<BabyGrowthCurveProps> = ({
               </>
             )}
 
-            {metric === 'weight' && (
-              <>
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refW85"
-                  stroke="#cbd5e1"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  name="Ref P85 (kg)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refW50"
-                  stroke="#7dd3fc"
-                  strokeWidth={2}
-                  strokeDasharray="5 4"
-                  dot={false}
-                  name="Median P50 (kg)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refW15"
-                  stroke="#cbd5e1"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  name="Ref P15 (kg)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="weight"
-                  stroke="#0ea5e9"
-                  strokeWidth={3.5}
-                  connectNulls
-                  dot={{ r: 5, fill: '#0ea5e9', strokeWidth: 2, stroke: '#fff' }}
-                  name={`${babyName} Weight (kg)`}
-                />
-                {hasForecast && (
+            {metric !== 'all' && (() => {
+              const singleMetricConfig = {
+                weight: {
+                  ref85: 'refW85',
+                  ref50: 'refW50',
+                  ref15: 'refW15',
+                  dataKey: 'weight',
+                  forecastKey: 'forecastWeight',
+                  unit: 'kg',
+                  label: 'Weight',
+                  stroke: '#0ea5e9',
+                  forecastStroke: '#ec4899',
+                },
+                height: {
+                  ref85: 'refH85',
+                  ref50: 'refH50',
+                  ref15: 'refH15',
+                  dataKey: 'height',
+                  forecastKey: 'forecastHeight',
+                  unit: 'cm',
+                  label: 'Height',
+                  stroke: '#37b1f5',
+                  forecastStroke: '#f472b6',
+                },
+                head: {
+                  ref85: 'refHc85',
+                  ref50: 'refHc50',
+                  ref15: 'refHc15',
+                  dataKey: 'head',
+                  forecastKey: 'forecastHead',
+                  unit: 'cm',
+                  label: 'Head',
+                  stroke: '#64748b',
+                  forecastStroke: '#f472b6',
+                },
+              }[metric];
+              return (
+                <>
+                  <Line yAxisId="single" type="monotone" dataKey={singleMetricConfig.ref85} stroke="#cbd5e1" strokeWidth={1.5} strokeDasharray="4 4" dot={false} name={`Ref P85 (${singleMetricConfig.unit})`} />
+                  <Line yAxisId="single" type="monotone" dataKey={singleMetricConfig.ref50} stroke="#7dd3fc" strokeWidth={2} strokeDasharray="5 4" dot={false} name={`Median P50 (${singleMetricConfig.unit})`} />
+                  <Line yAxisId="single" type="monotone" dataKey={singleMetricConfig.ref15} stroke="#cbd5e1" strokeWidth={1.5} strokeDasharray="4 4" dot={false} name={`Ref P15 (${singleMetricConfig.unit})`} />
                   <Line
                     yAxisId="single"
                     type="monotone"
-                    dataKey="forecastWeight"
-                    stroke="#ec4899"
-                    strokeWidth={2.5}
-                    strokeDasharray="4 4"
+                    dataKey={singleMetricConfig.dataKey}
+                    stroke={singleMetricConfig.stroke}
+                    strokeWidth={3.5}
                     connectNulls
-                    dot={{ r: 4, fill: '#ec4899', strokeWidth: 2, stroke: '#fff' }}
-                    name="Forecast Weight (kg)"
+                    dot={{ r: 5, fill: singleMetricConfig.stroke, strokeWidth: 2, stroke: '#fff' }}
+                    name={`${babyName} ${singleMetricConfig.label} (${singleMetricConfig.unit})`}
                   />
-                )}
-              </>
-            )}
-
-            {metric === 'height' && (
-              <>
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refH85"
-                  stroke="#cbd5e1"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  name="Ref P85 (cm)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refH50"
-                  stroke="#7dd3fc"
-                  strokeWidth={2}
-                  strokeDasharray="5 4"
-                  dot={false}
-                  name="Median P50 (cm)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refH15"
-                  stroke="#cbd5e1"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  name="Ref P15 (cm)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="height"
-                  stroke="#37b1f5"
-                  strokeWidth={3.5}
-                  connectNulls
-                  dot={{ r: 5, fill: '#37b1f5', strokeWidth: 2, stroke: '#fff' }}
-                  name={`${babyName} Height (cm)`}
-                />
-                {hasForecast && (
-                  <Line
-                    yAxisId="single"
-                    type="monotone"
-                    dataKey="forecastHeight"
-                    stroke="#f472b6"
-                    strokeWidth={2.5}
-                    strokeDasharray="4 4"
-                    connectNulls
-                    dot={{ r: 4, fill: '#f472b6', strokeWidth: 2, stroke: '#fff' }}
-                    name="Forecast Height (cm)"
-                  />
-                )}
-              </>
-            )}
-
-            {metric === 'head' && (
-              <>
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refHc85"
-                  stroke="#cbd5e1"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  name="Ref P85 (cm)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refHc50"
-                  stroke="#7dd3fc"
-                  strokeWidth={2}
-                  strokeDasharray="5 4"
-                  dot={false}
-                  name="Median P50 (cm)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="refHc15"
-                  stroke="#cbd5e1"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  name="Ref P15 (cm)"
-                />
-                <Line
-                  yAxisId="single"
-                  type="monotone"
-                  dataKey="head"
-                  stroke="#64748b"
-                  strokeWidth={3.5}
-                  connectNulls
-                  dot={{ r: 5, fill: '#64748b', strokeWidth: 2, stroke: '#fff' }}
-                  name={`${babyName} Head (cm)`}
-                />
-                {hasForecast && (
-                  <Line
-                    yAxisId="single"
-                    type="monotone"
-                    dataKey="forecastHead"
-                    stroke="#f472b6"
-                    strokeWidth={2.5}
-                    strokeDasharray="4 4"
-                    connectNulls
-                    dot={{ r: 4, fill: '#f472b6', strokeWidth: 2, stroke: '#fff' }}
-                    name="Forecast Head (cm)"
-                  />
-                )}
-              </>
-            )}
+                  {hasForecast && (
+                    <Line
+                      yAxisId="single"
+                      type="monotone"
+                      dataKey={singleMetricConfig.forecastKey}
+                      stroke={singleMetricConfig.forecastStroke}
+                      strokeWidth={2.5}
+                      strokeDasharray="4 4"
+                      connectNulls
+                      dot={{ r: 4, fill: singleMetricConfig.forecastStroke, strokeWidth: 2, stroke: '#fff' }}
+                      name={`Forecast ${singleMetricConfig.label} (${singleMetricConfig.unit})`}
+                    />
+                  )}
+                </>
+              );
+            })()}
           </LineChart>
         </ResponsiveContainer>
       </div>

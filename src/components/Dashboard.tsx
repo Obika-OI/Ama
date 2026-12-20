@@ -17,6 +17,7 @@ import { VillageConnectionEntry, VillageRole, extractVillageInviteFromInput } fr
 import { createSecureId } from '../utils/ids';
 import { apiFetch } from '../utils/apiClient';
 import { type FluidUnit, getStoredFluidUnit, setStoredFluidUnit, mlToDisplay } from '../utils/fluidUnits';
+import { sanitizeStorageText, setSafeStorageItem } from '../utils/safeStorage';
 
 const VILLAGE_ROLE_BADGES: Record<string, string> = {
   admin: 'Parent (Admin)',
@@ -64,13 +65,13 @@ export const Dashboard = ({
   setScheduledActivities,
   setScheduledMeds,
   activities = [],
-  dailyStreak = 0,
-  allTimePoints = 0,
+  dailyStreak: _dailyStreak = 0,
+  allTimePoints: _allTimePoints = 0,
   onToggleActivity,
   currentUser,
   onGoogleSignIn,
-  onSignOut,
-  isSyncing,
+  onSignOut: _onSignOut,
+  isSyncing: _isSyncing,
   vaccineSchedule = [],
   setVaccineSchedule,
   allMeals = [],
@@ -234,7 +235,7 @@ export const Dashboard = ({
     setElderModePref(nextPref);
     setIsElderModeExpanded(expanded);
     try {
-      localStorage.setItem('ama_elder_mode_pref', nextPref);
+      setSafeStorageItem('ama_elder_mode_pref', sanitizeStorageText(nextPref, 512));
     } catch {
       // ignore storage errors
     }
@@ -364,7 +365,7 @@ export const Dashboard = ({
       const nowMs = Date.now();
       setElderNapStartMs(nowMs);
       try {
-        localStorage.setItem('ama_elder_nap_start', String(nowMs));
+        setSafeStorageItem('ama_elder_nap_start', String(nowMs));
       } catch (err) {
         console.warn('Could not persist nap timer:', err);
       }

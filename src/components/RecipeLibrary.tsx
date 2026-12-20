@@ -7,6 +7,7 @@ import { formatCost, getIngredientImage } from '../utils/helpers';
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
 import { geocodeAddressList } from '../utils/googleMaps';
 import { fetchLocationRealitiesData, resolveCoordsToGlobalLocation } from '../utils/locationGps';
+import { setSafeJsonStorageItem } from '../utils/safeStorage';
 
 interface LocalSuggestedRecipe {
   id: string;
@@ -281,7 +282,7 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
 
   const handleSelectLocation = (loc: GlobalLocation) => {
     setGlobalLoc(loc);
-    localStorage.setItem('ama_global_location', JSON.stringify(loc));
+    setSafeJsonStorageItem('ama_global_location', loc);
   };
 
   const handleInlineGps = () => {

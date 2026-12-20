@@ -25,6 +25,7 @@ import {
   type CmsPageOverride,
 } from '../utils/cms';
 import { buildCanonicalUrl, useSEO } from '../utils/seo';
+import { setSafeJsonStorageItem } from '../utils/safeStorage';
 
 const FOOD_BADGE_CLASS: Record<string, string> = {
   green: 'bg-primary/10 text-primary border-primary/20',
@@ -198,7 +199,7 @@ export const FeedingTracker = ({
 
   useEffect(() => {
     if (propFeedingLogs === undefined) {
-      localStorage.setItem('local_feeding_logs', JSON.stringify(feedingLogs));
+      setSafeJsonStorageItem('local_feeding_logs', feedingLogs);
     }
   }, [feedingLogs, propFeedingLogs]);
 

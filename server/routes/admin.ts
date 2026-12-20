@@ -18,7 +18,6 @@ import {
   verifyPasswordScrypt,
 } from "../auth";
 import { firestoreRestDeleteDoc, firestoreRestPatchDoc } from "../firestoreRest";
-import { moderateCommunityContent } from "../moderation";
 import { notifyAdminEmailAsync } from "../notifier";
 import {
   type CmsArticleRecord,

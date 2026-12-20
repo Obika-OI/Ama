@@ -80,15 +80,18 @@ export const FlexibleScheduleBuilder: React.FC<FlexibleScheduleBuilderProps> = (
             />
           </div>
           <div className="col-span-2">
-            <label className="flex items-center gap-2 cursor-pointer mt-1">
-              <input 
-                type="checkbox" 
+            <div className="flex items-center gap-2 mt-1">
+              <input
+                id="flex-restrict-waking-hours"
+                type="checkbox"
                 checked={intervalConfig.mode === 'waking_hours'}
                 onChange={e => onChangeIntervalConfig({ ...intervalConfig, mode: e.target.checked ? 'waking_hours' : 'continuous_24h' })}
-                className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
+                className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer"
               />
-              <span className="text-sm font-medium text-gray-700">Restrict to Waking Hours</span>
-            </label>
+              <label htmlFor="flex-restrict-waking-hours" className="text-sm font-medium text-gray-700 cursor-pointer">
+                Restrict to Waking Hours
+              </label>
+            </div>
           </div>
           {intervalConfig.mode === 'waking_hours' && (
             <>

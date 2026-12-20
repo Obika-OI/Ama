@@ -7,8 +7,9 @@ import { BabyCryAnalyzer } from './BabyCryAnalyzer';
 import { ImmunizationScheduler } from './ImmunizationScheduler';
 import { CaregiverShiftHistoryView } from './CaregiverShiftLogger';
 import { secureRandomInt, secureRandomUnitFloat } from '../utils/ids';
-import { compressImageForDatabase } from '../utils/helpers';
+import { compressImageForDatabase, resolveCaregiverDisplayName } from '../utils/helpers';
 import { apiFetch } from '../utils/apiClient';
+import { sanitizeStorageText, setSafeJsonStorageItem, setSafeStorageItem } from '../utils/safeStorage';
 
 const ENERGY_LABEL: Record<string, string> = { Low: '🔋 Low', Medium: '⚡ Med', High: '🔥 High' };
 const CONCENTRATION_LABEL: Record<string, string> = { Low: '☁️ Low', Medium: '🧩 Med', High: '🧠 High' };
@@ -86,7 +87,7 @@ export const ActivityTracker = ({
 
   useEffect(() => {
     if (!propSleepLogs) {
-      localStorage.setItem('sleep_logs', JSON.stringify(sleepLogs));
+      setSafeJsonStorageItem('sleep_logs', sleepLogs);
     }
   }, [sleepLogs, propSleepLogs]);
 
@@ -101,18 +102,10 @@ export const ActivityTracker = ({
 
   // Synchronized On-Duty Caregiver, 4-Hour REM Sleep Delegation & Smart Video Monitor State
   // (Auto-assigned based on the signed-in account)
-  const resolvedCaregiverName = useMemo(() => {
-    if (currentUser && !currentUser.isAnonymous) {
-      if (currentUser.displayName) return currentUser.displayName;
-      if (currentUser.email) {
-        const handle = currentUser.email.split('@')[0];
-        return handle.charAt(0).toUpperCase() + handle.slice(1);
-      }
-    }
-    if (userRole === 'nanny') return 'Nanny / Caregiver';
-    if (userRole === 'family') return 'Family Member';
-    return parentName ? `${parentName} (Primary)` : 'Mom (Primary)';
-  }, [currentUser, parentName, userRole]);
+  const resolvedCaregiverName = useMemo(
+    () => resolveCaregiverDisplayName(currentUser, userRole, parentName),
+    [currentUser, parentName, userRole]
+  );
 
   const [remSleepEndTime] = useState<string | null>(() => {
     try {
@@ -431,10 +424,10 @@ export const ActivityTracker = ({
   const lullabyIntervalRef = useRef<any>(null);
 
   // Sync to local storage
-  useEffect(() => { if (propSunlightToday === undefined) localStorage.setItem('sun_today', sunlightToday.toString()); }, [sunlightToday, propSunlightToday]);
-  useEffect(() => { if (propHygieneLog === undefined) localStorage.setItem('hygiene_log', JSON.stringify(hygieneLog)); }, [hygieneLog, propHygieneLog]);
-  useEffect(() => { if (propTeethingMap === undefined) localStorage.setItem('teething_map', JSON.stringify(teethingMap)); }, [teethingMap, propTeethingMap]);
-  useEffect(() => { localStorage.setItem('vaccine_schedule', JSON.stringify(vaccineSchedule)); }, [vaccineSchedule]);
+  useEffect(() => { if (propSunlightToday === undefined) setSafeStorageItem('sun_today', sanitizeStorageText(sunlightToday.toString(), 512)); }, [sunlightToday, propSunlightToday]);
+  useEffect(() => { if (propHygieneLog === undefined) setSafeJsonStorageItem('hygiene_log', hygieneLog); }, [hygieneLog, propHygieneLog]);
+  useEffect(() => { if (propTeethingMap === undefined) setSafeJsonStorageItem('teething_map', teethingMap); }, [teethingMap, propTeethingMap]);
+  useEffect(() => { setSafeJsonStorageItem('vaccine_schedule', vaccineSchedule); }, [vaccineSchedule]);
 
   // Timers and Handlers
   useEffect(() => {
@@ -494,7 +487,7 @@ export const ActivityTracker = ({
   const saveSunlight = (mins: number) => {
     setSunlightToday(prev => {
       const updated = prev + mins;
-      localStorage.setItem('sun_today', updated.toString());
+      setSafeStorageItem('sun_today', sanitizeStorageText(updated.toString(), 512));
       return updated;
     });
     setSunSeconds(0);
@@ -508,7 +501,7 @@ export const ActivityTracker = ({
       [id]: hygieneLog[id] ? '' : todayStr
     };
     setHygieneLog(updated);
-    localStorage.setItem('hygiene_log', JSON.stringify(updated));
+    setSafeJsonStorageItem('hygiene_log', updated);
   };
 
   const handleToothClick = (id: string) => {
@@ -532,7 +525,7 @@ export const ActivityTracker = ({
       }
     };
     setTeethingMap(updated);
-    localStorage.setItem('teething_map', JSON.stringify(updated));
+    setSafeJsonStorageItem('teething_map', updated);
     setSelectedTooth(null);
   };
 
@@ -602,21 +595,25 @@ export const ActivityTracker = ({
     }
   };
 
-  const startCelestialSynth = () => {
+  const initAudioSynthGain = (volumeFactor: number) => {
     stopAllAudio();
-    try {
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        ctx.resume();
-      }
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+    }
+    const ctx = audioCtxRef.current;
+    if (ctx.state === 'suspended') {
+      ctx.resume();
+    }
+    const parentGain = ctx.createGain();
+    parentGain.gain.setValueAtTime(volume * volumeFactor, ctx.currentTime);
+    gainNodeRef.current = parentGain;
+    parentGain.connect(ctx.destination);
+    return { ctx, parentGain };
+  };
 
-      const parentGain = ctx.createGain();
-      parentGain.gain.setValueAtTime(volume * 0.5, ctx.currentTime);
-      gainNodeRef.current = parentGain;
-      parentGain.connect(ctx.destination);
+  const startCelestialSynth = () => {
+    try {
+      const { ctx, parentGain } = initAudioSynthGain(0.5);
 
       const pentatonicNotes = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
 
@@ -655,20 +652,8 @@ export const ActivityTracker = ({
   };
 
   const startLullabyMelody = (lullabyId: number) => {
-    stopAllAudio();
     try {
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        ctx.resume();
-      }
-
-      const parentGain = ctx.createGain();
-      parentGain.gain.setValueAtTime(volume * 0.55, ctx.currentTime);
-      gainNodeRef.current = parentGain;
-      parentGain.connect(ctx.destination);
+      const { ctx, parentGain } = initAudioSynthGain(0.55);
 
       let bpm = 74;
       let score: { note: string; dur: number; bass?: string }[] = [];

@@ -15,6 +15,7 @@ import {
 } from '../firebase';
 import { authenticateSuperAdminWithFirebase, fetchSuperAdminStatus } from '../utils/cms';
 import { getAdminDeviceId, setInMemoryAdminToken } from '../utils/apiClient';
+import { setSafeStorageItem } from '../utils/safeStorage';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -104,7 +105,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
 
       if (isAdminUser) {
-        localStorage.setItem('ama_onboarded', 'true');
+        setSafeStorageItem('ama_onboarded', 'true');
         setSuccessMsg('Signed in with Google as Super Admin! Live editing & Firestore access active.');
         if (onAuthSuccess) {
           onAuthSuccess(user, 'Signed in with Google as Super Admin.');
@@ -176,7 +177,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           if (res.ok && data?.matched && data?.token) {
             setInMemoryAdminToken(data.token);
             if (onAdminTokenIssued) onAdminTokenIssued(data.token);
-            localStorage.setItem('ama_onboarded', 'true');
+            setSafeStorageItem('ama_onboarded', 'true');
             const fbSync = await authenticateSuperAdminWithFirebase(trimmedEmail, password, data.user);
             const resolvedUser = fbSync.firebaseUser || data.user;
             setSuccessMsg(
@@ -250,7 +251,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               // Non-fatal: verified Firebase token still authenticates admin endpoints
             }
           }
-          localStorage.setItem('ama_onboarded', 'true');
+          setSafeStorageItem('ama_onboarded', 'true');
           setSuccessMsg('Welcome back, Super Admin! Full admin studio access unlocked.');
           if (onAuthSuccess) {
             onAuthSuccess(user, 'Signed in as Super Admin.');

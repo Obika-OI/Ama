@@ -123,13 +123,16 @@ export const MemorySlideshow = ({
         )}
 
         {onAddMemory && (
-          <label className="flex-1 bg-white border-2 border-dashed border-sky-200 text-sky-500 p-4 rounded-3xl font-black flex items-center justify-center cursor-pointer hover:bg-sky-50 transition-all">
-            <div className="flex items-center gap-2">
+          <div className="flex-1">
+            <label
+              htmlFor="memory-slideshow-upload"
+              className="w-full bg-white border-2 border-dashed border-sky-200 text-sky-500 p-4 rounded-3xl font-black flex items-center justify-center gap-2 cursor-pointer hover:bg-sky-50 transition-all text-sm"
+            >
               <ImageIcon className="w-5 h-5" />
-              <span className="text-sm">{isCompressing ? 'Preparing...' : 'Add Memory'}</span>
-            </div>
-            <input type="file" accept="image/*" onChange={handleUpload} disabled={isCompressing} className="hidden" />
-          </label>
+              {isCompressing ? 'Preparing...' : 'Add Memory'}
+            </label>
+            <input id="memory-slideshow-upload" type="file" accept="image/*" onChange={handleUpload} disabled={isCompressing} className="hidden" />
+          </div>
         )}
       </div>
 

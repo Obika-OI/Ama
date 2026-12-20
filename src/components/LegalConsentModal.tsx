@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldCheck, FileText, Lock, CheckCircle2, ChevronRight, X } from 'lucide-react';
+import { setSafeStorageItem } from '../utils/safeStorage';
 
 interface LegalConsentModalProps {
   isOpen: boolean;
@@ -23,7 +24,7 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
 
   const handleConfirm = () => {
     if (!canProceed) return;
-    localStorage.setItem('ama_terms_agreed_v1', new Date().toISOString());
+    setSafeStorageItem('ama_terms_agreed_v1', new Date().toISOString());
     onAccept();
   };
 
@@ -97,10 +98,7 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
 
             {/* Interactive Consent Checkboxes */}
             <div className="space-y-3 pt-1 border-t border-gray-100">
-              <label
-                htmlFor="consent-terms-checkbox"
-                className="flex items-start gap-3 p-3 rounded-2xl bg-gray-50/80 hover:bg-gray-100/80 cursor-pointer transition-colors select-none"
-              >
+              <div className="flex items-start gap-3 p-3 rounded-2xl bg-gray-50/80 hover:bg-gray-100/80 transition-colors select-none">
                 <input
                   id="consent-terms-checkbox"
                   type="checkbox"
@@ -109,26 +107,20 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                   className="w-4 h-4 rounded mt-0.5 text-primary accent-primary cursor-pointer"
                 />
                 <span className="text-xs text-gray-700 leading-snug">
-                  I am 18+ and agree to the{' '}
+                  <label htmlFor="consent-terms-checkbox" className="cursor-pointer">
+                    I am 18+ and agree to the Terms of Use &amp; Non-Medical Disclaimers (cry analysis, diaper checks, meal plans, growth charts, and monitor alerts).
+                  </label>{' '}
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setActiveDocView('terms');
-                    }}
+                    onClick={() => setActiveDocView('terms')}
                     className="text-primary font-bold underline cursor-pointer bg-transparent border-none p-0 inline"
                   >
-                    Terms of Use
-                  </button>{' '}
-                  &amp; Non-Medical Disclaimers (cry analysis, diaper checks, meal plans, growth charts, and monitor alerts).
+                    Read Terms
+                  </button>
                 </span>
-              </label>
+              </div>
 
-              <label
-                htmlFor="consent-privacy-checkbox"
-                className="flex items-start gap-3 p-3 rounded-2xl bg-gray-50/80 hover:bg-gray-100/80 cursor-pointer transition-colors select-none"
-              >
+              <div className="flex items-start gap-3 p-3 rounded-2xl bg-gray-50/80 hover:bg-gray-100/80 transition-colors select-none">
                 <input
                   id="consent-privacy-checkbox"
                   type="checkbox"
@@ -137,21 +129,18 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                   className="w-4 h-4 rounded mt-0.5 text-primary accent-primary cursor-pointer"
                 />
                 <span className="text-xs text-gray-700 leading-snug">
-                  I give explicit parental/guardian consent under the{' '}
+                  <label htmlFor="consent-privacy-checkbox" className="cursor-pointer">
+                    I give explicit parental/guardian consent under the Privacy Policy (NDPA 2023 / NDPR &amp; GDPR) to process household child logs.
+                  </label>{' '}
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setActiveDocView('privacy');
-                    }}
+                    onClick={() => setActiveDocView('privacy')}
                     className="text-primary font-bold underline cursor-pointer bg-transparent border-none p-0 inline"
                   >
-                    Privacy Policy
-                  </button>{' '}
-                  (NDPA 2023 / NDPR &amp; GDPR) to process household child logs.
+                    Read Privacy Policy
+                  </button>
                 </span>
-              </label>
+              </div>
             </div>
 
             {/* Continue Button */}

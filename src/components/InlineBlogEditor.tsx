@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Trash2, BookOpen, Sparkles } from 'lucide-react';
+import { Trash2, BookOpen } from 'lucide-react';
 import { type CmsArticleRecord } from '../utils/cms';
 import { InlineEditorDrawer } from './InlineEditorShared';
 

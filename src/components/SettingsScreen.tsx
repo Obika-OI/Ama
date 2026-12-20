@@ -28,7 +28,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
 import { createSecureId } from '../utils/ids';
-import { sanitizeStorageDate, sanitizeStorageText } from '../utils/safeStorage';
+import { sanitizeStorageDate, sanitizeStorageText, sanitizeStorageToken, setSafeJsonStorageItem, setSafeStorageItem } from '../utils/safeStorage';
 import { apiFetch, apiFetchOfflineResilient } from '../utils/apiClient';
 import {
   VillageMemberRecord,
@@ -599,10 +599,10 @@ export const SettingsScreen = ({
     const existingGrowths = JSON.parse(localStorage.getItem('growthLogs') || '[]');
 
     // Merge logs
-    localStorage.setItem('sleep_logs', JSON.stringify([...tempMigratedData.sleeps, ...existingSleeps]));
-    localStorage.setItem('local_feeding_logs', JSON.stringify([...tempMigratedData.feeds, ...existingFeeds]));
-    localStorage.setItem('diaperLogs', JSON.stringify([...tempMigratedData.diapers, ...existingDiapers]));
-    localStorage.setItem('growthLogs', JSON.stringify([...tempMigratedData.growths, ...existingGrowths]));
+    setSafeJsonStorageItem('sleep_logs', [...tempMigratedData.sleeps, ...existingSleeps]);
+    setSafeJsonStorageItem('local_feeding_logs', [...tempMigratedData.feeds, ...existingFeeds]);
+    setSafeJsonStorageItem('diaperLogs', [...tempMigratedData.diapers, ...existingDiapers]);
+    setSafeJsonStorageItem('growthLogs', [...tempMigratedData.growths, ...existingGrowths]);
 
     setMigrationSuccess(true);
     addAuditLog(
@@ -905,8 +905,8 @@ export const SettingsScreen = ({
       await Promise.all([serverBackupPromise, keySyncPromise]);
 
       setActiveSyncToken(tokenToUse);
-      localStorage.setItem('ama_village_sync_token', tokenToUse);
-      localStorage.setItem('ama_village_owner_id', auth.currentUser.uid);
+      setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(tokenToUse));
+      setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(auth.currentUser.uid));
       onConnectVillageToken?.(tokenToUse, 'admin', undefined, undefined, auth.currentUser.uid);
       return { tokenToUse, villageKey, mode: 'firestore' as const };
     }
@@ -914,7 +914,7 @@ export const SettingsScreen = ({
     const res = await serverBackupPromise;
     if (!res || !res.ok) throw new Error('Server response error');
     setActiveSyncToken(tokenToUse);
-    localStorage.setItem('ama_village_sync_token', tokenToUse);
+    setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(tokenToUse));
     return { tokenToUse, villageKey, mode: 'server' as const };
   };
 
@@ -1017,7 +1017,7 @@ export const SettingsScreen = ({
             const raw = villageSnap.data();
             if (typeof raw.ownerId === 'string' && raw.ownerId) {
               resolvedOwnerId = raw.ownerId;
-              localStorage.setItem('ama_village_owner_id', raw.ownerId);
+              setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(raw.ownerId));
             }
             if (raw.encryptedPayload) {
               try {
@@ -1081,7 +1081,7 @@ export const SettingsScreen = ({
           restoredData = result.data || null;
           if (!resolvedOwnerId && typeof restoredData?.villageOwnerId === 'string' && restoredData.villageOwnerId) {
             resolvedOwnerId = restoredData.villageOwnerId;
-            localStorage.setItem('ama_village_owner_id', resolvedOwnerId);
+            setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(resolvedOwnerId));
           }
         }
       }
@@ -1121,7 +1121,7 @@ export const SettingsScreen = ({
       return;
     }
     setZeroThirdPartyTracking(checked);
-    localStorage.setItem('zeroThirdPartyTracking', checked ? 'true' : 'false');
+    setSafeStorageItem('zeroThirdPartyTracking', checked ? 'true' : 'false');
     if (checked) {
       addAuditLog('Privacy Policy Active', 'Zero Third-Party Tracking enabled. Intercepted external analytics.', 'SECURITY');
     } else {
@@ -1394,7 +1394,7 @@ export const SettingsScreen = ({
                 onChange={(e) => {
                   const val = sanitizeStorageText(e.target.value, 80);
                   setBabyName(e.target.value);
-                  localStorage.setItem('babyName', val);
+                  setSafeStorageItem('babyName', sanitizeStorageText(val, 512));
                 }}
                 disabled={userRole !== 'admin'}
                 placeholder="e.g. Leo"
@@ -1413,10 +1413,10 @@ export const SettingsScreen = ({
                 onChange={(e) => {
                   const dob = sanitizeStorageDate(e.target.value);
                   setBabyDob(dob);
-                  if (dob) localStorage.setItem('babyDob', dob);
+                  if (dob) setSafeStorageItem('babyDob', sanitizeStorageDate(dob));
                   const calculatedAge = sanitizeStorageText(calculateBabyAge(dob), 40);
                   setBabyAge(calculatedAge);
-                  if (calculatedAge) localStorage.setItem('babyAge', calculatedAge);
+                  if (calculatedAge) setSafeStorageItem('babyAge', sanitizeStorageText(calculatedAge, 512));
                 }}
                 disabled={userRole !== 'admin'}
                 className="w-full bg-gray-50 border border-solid border-gray-100 rounded-2xl px-4 py-3.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-primary transition-all disabled:opacity-50"
@@ -1439,7 +1439,7 @@ export const SettingsScreen = ({
                 onChange={(e) => {
                   const val = sanitizeStorageText(e.target.value, 80);
                   setParentName(e.target.value);
-                  localStorage.setItem('parentName', val);
+                  setSafeStorageItem('parentName', sanitizeStorageText(val, 512));
                 }}
                 disabled={userRole !== 'admin'}
                 placeholder="e.g. Mom"
@@ -1501,7 +1501,7 @@ export const SettingsScreen = ({
           currentLocation={globalLoc}
           onSelectLocation={(loc) => {
             setGlobalLoc(loc);
-            localStorage.setItem('ama_global_location', JSON.stringify(loc));
+            setSafeJsonStorageItem('ama_global_location', loc);
             setSuccessMsg(`Location updated to ${loc.name}.`);
             setTimeout(() => setSuccessMsg(''), 4000);
           }}
@@ -2400,8 +2400,9 @@ export const SettingsScreen = ({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/70">
-            <label className="flex items-center gap-2 text-xs text-gray-700 font-semibold cursor-pointer">
+            <div className="flex items-center gap-2 text-xs text-gray-700 font-semibold">
               <input
+                id="settings-zk-ext-toggle"
                 type="checkbox"
                 checked={zkExtMode}
                 onChange={(e) => {
@@ -2417,8 +2418,10 @@ export const SettingsScreen = ({
                 }}
                 className="w-4 h-4 accent-primary cursor-pointer"
               />
-              <span>Delegate workspace encryption to Companion Extension when unlocked</span>
-            </label>
+              <label htmlFor="settings-zk-ext-toggle" className="cursor-pointer">
+                Delegate workspace encryption to Companion Extension when unlocked
+              </label>
+            </div>
 
             <button
               type="button"
@@ -2515,10 +2518,12 @@ export const SettingsScreen = ({
                 >
                   Export Offline Kit (.json)
                 </button>
-                <label className="text-[10px] font-bold text-primary bg-primary/10 hover:bg-primary/15 px-2.5 py-1.5 rounded-lg cursor-pointer">
-                  Import Offline Kit
-                  <input type="file" accept="application/json,.json" onChange={handleImportRecoveryKit} className="hidden" />
-                </label>
+                <div>
+                  <label htmlFor="settings-import-recovery-kit" className="inline-block text-[10px] font-bold text-primary bg-primary/10 hover:bg-primary/15 px-2.5 py-1.5 rounded-lg cursor-pointer">
+                    Import Offline Kit
+                  </label>
+                  <input id="settings-import-recovery-kit" type="file" accept="application/json,.json" onChange={handleImportRecoveryKit} className="hidden" />
+                </div>
               </div>
             </div>
           </div>

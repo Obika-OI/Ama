@@ -1,12 +1,21 @@
 import { auth } from '../firebase';
 import { createSecureId, secureRandomToken } from './ids';
-import { resolveSafeApiUrl } from './safeStorage';
+import {
+  resolveSafeApiUrl,
+  sanitizeStorageText,
+  sanitizeStorageToken,
+  setSafeJsonStorageItem,
+  setSafeStorageItem,
+} from './safeStorage';
 
 let inMemoryAdminToken: string | null = null;
 
 const ADMIN_DEVICE_STORAGE_KEY = 'ama_admin_device_id';
 const OFFLINE_QUEUE_STORAGE_KEY = 'ama_offline_api_queue_v1';
 let fallbackInMemoryDeviceId: string | null = null;
+
+const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
+const ALLOWED_QUEUE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export interface QueuedOfflineMutation {
   id: string;
@@ -21,7 +30,7 @@ export function getAdminDeviceId(): string {
   try {
     const existing = localStorage.getItem(ADMIN_DEVICE_STORAGE_KEY);
     if (existing && validPattern.test(existing)) {
-      return existing;
+      return sanitizeStorageToken(existing);
     }
   } catch {
     // Ignore storage read errors
@@ -43,13 +52,10 @@ export function getAdminDeviceId(): string {
     generated = `dev-${Date.now().toString(36)}-${secureRandomToken(10)}`;
   }
 
-  fallbackInMemoryDeviceId = generated;
-  try {
-    localStorage.setItem(ADMIN_DEVICE_STORAGE_KEY, generated);
-  } catch {
-    // Ignore storage write errors
-  }
-  return generated;
+  const safeGenerated = sanitizeStorageToken(generated) || `dev-${Date.now().toString(36)}`;
+  fallbackInMemoryDeviceId = safeGenerated;
+  setSafeStorageItem(ADMIN_DEVICE_STORAGE_KEY, safeGenerated, 128);
+  return safeGenerated;
 }
 
 export function setInMemoryAdminToken(token: string | null): void {
@@ -64,7 +70,14 @@ export async function getAuthHeaders(
   extraHeaders?: Record<string, string>,
   requestUrl?: string
 ): Promise<Record<string, string>> {
-  const headers: Record<string, string> = { ...(extraHeaders || {}) };
+  const headers: Record<string, string> = {};
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (k && typeof v === 'string') {
+        headers[k] = sanitizeStorageText(v, 4096);
+      }
+    }
+  }
   const isAdminRoute = Boolean(
     requestUrl && (requestUrl.startsWith('/api/admin') || requestUrl.startsWith('/api/auth/super-admin'))
   );
@@ -97,6 +110,27 @@ export async function getAuthHeaders(
   return headers;
 }
 
+function buildSanitizedRequestInit(init: RequestInit, headers: Record<string, string>): RequestInit {
+  const rawMethod = typeof init.method === 'string' ? init.method.toUpperCase() : 'GET';
+  const method = ALLOWED_METHODS.has(rawMethod) ? rawMethod : 'GET';
+  const safeInit: RequestInit = {
+    method,
+    headers,
+    credentials: init.credentials === 'include' ? 'include' : 'same-origin',
+    mode: 'same-origin',
+  };
+  if (init.body !== undefined && method !== 'GET' && method !== 'HEAD') {
+    safeInit.body = init.body;
+  }
+  if (init.signal) {
+    safeInit.signal = init.signal;
+  }
+  if (init.cache) {
+    safeInit.cache = init.cache;
+  }
+  return safeInit;
+}
+
 export async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const baseHeaders: Record<string, string> = {};
   if (init.headers) {
@@ -120,7 +154,35 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
 
   const safeUrl = resolveSafeApiUrl(input);
   const headers = await getAuthHeaders(baseHeaders, safeUrl);
-  return fetch(safeUrl, { ...init, headers });
+  const requestOptions = buildSanitizedRequestInit(init, headers);
+  return fetch(new Request(safeUrl, requestOptions));
+}
+
+function normalizeQueueEntry(raw: unknown): QueuedOfflineMutation | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Record<string, unknown>;
+  const id = sanitizeStorageToken(candidate.id);
+  const rawMethod = typeof candidate.method === 'string' ? candidate.method.toUpperCase() : '';
+  if (!id || !ALLOWED_QUEUE_METHODS.has(rawMethod) || typeof candidate.url !== 'string') {
+    return null;
+  }
+  let safeUrl = '';
+  try {
+    safeUrl = resolveSafeApiUrl(candidate.url);
+  } catch {
+    return null;
+  }
+  const body = typeof candidate.body === 'string' ? candidate.body.slice(0, 500_000) : undefined;
+  const createdAt = typeof candidate.createdAt === 'string'
+    ? sanitizeStorageText(candidate.createdAt, 64)
+    : new Date().toISOString();
+  return {
+    id,
+    url: safeUrl,
+    method: rawMethod as QueuedOfflineMutation['method'],
+    ...(body !== undefined ? { body } : {}),
+    createdAt,
+  };
 }
 
 export function loadOfflineMutationQueue(): QueuedOfflineMutation[] {
@@ -129,20 +191,25 @@ export function loadOfflineMutationQueue(): QueuedOfflineMutation[] {
     const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    const safeQueue: QueuedOfflineMutation[] = [];
+    for (const item of parsed) {
+      const normalized = normalizeQueueEntry(item);
+      if (normalized) safeQueue.push(normalized);
+    }
+    return safeQueue;
   } catch {
     return [];
   }
 }
 
 function saveOfflineMutationQueue(queue: QueuedOfflineMutation[]): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(queue.slice(-100)));
-    }
-  } catch {
-    // Ignore storage quota errors
+  const safeQueue: QueuedOfflineMutation[] = [];
+  for (const item of queue.slice(-100)) {
+    const normalized = normalizeQueueEntry(item);
+    if (normalized) safeQueue.push(normalized);
   }
+  setSafeJsonStorageItem(OFFLINE_QUEUE_STORAGE_KEY, safeQueue, 1_500_000);
 }
 
 export function enqueueOfflineMutation(
@@ -150,20 +217,28 @@ export function enqueueOfflineMutation(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body?: unknown
 ): void {
+  let safeUrl = '';
+  try {
+    safeUrl = resolveSafeApiUrl(url);
+  } catch {
+    return;
+  }
   const existing = loadOfflineMutationQueue();
   const serializedBody = typeof body === 'string' ? body : body !== undefined ? JSON.stringify(body) : undefined;
   // Deduplicate identical URL+method sync snapshots so only the latest state replays
-  const filtered = url.startsWith('/api/sync/backup') || url.startsWith('/api/crypto/')
-    ? existing.filter((item) => !(item.url === url && item.method === method))
+  const filtered = safeUrl.startsWith('/api/sync/backup') || safeUrl.startsWith('/api/crypto/')
+    ? existing.filter((item) => !(item.url === safeUrl && item.method === method))
     : existing;
 
-  filtered.push({
+  const entry = normalizeQueueEntry({
     id: createSecureId('mut'),
-    url,
+    url: safeUrl,
     method,
     body: serializedBody,
     createdAt: new Date().toISOString(),
   });
+  if (!entry) return;
+  filtered.push(entry);
   saveOfflineMutationQueue(filtered);
 }
 
@@ -181,44 +256,47 @@ export async function flushOfflineMutationQueue(): Promise<number> {
   const remaining: QueuedOfflineMutation[] = [];
 
   try {
-    for (let i = 0; i < queue.length; i++) {
-      const item = queue[i];
+    for (const item of queue) {
       try {
         const res = await apiFetch(item.url, {
           method: item.method,
-          ...(item.body !== undefined ? { body: item.body } : {}),
+          headers: item.body ? { 'Content-Type': 'application/json' } : undefined,
+          body: item.body,
         });
-        if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 429)) {
+        if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429)) {
           flushedCount++;
         } else {
           remaining.push(item);
         }
       } catch {
-        remaining.push(...queue.slice(i));
-        break;
+        remaining.push(item);
       }
     }
     saveOfflineMutationQueue(remaining);
-    return flushedCount;
   } finally {
     isFlushingOfflineQueue = false;
   }
+  return flushedCount;
 }
 
 export async function apiFetchOfflineResilient(
   url: string,
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-  body?: unknown
+  body?: unknown,
+  extraHeaders?: Record<string, string>
 ): Promise<Response | null> {
-  const serializedBody = typeof body === 'string' ? body : body !== undefined ? JSON.stringify(body) : undefined;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    enqueueOfflineMutation(url, method, serializedBody);
-    return null;
+  const serializedBody =
+    typeof body === 'string' ? body : body !== undefined ? JSON.stringify(body) : undefined;
+  const headers: Record<string, string> = { ...(extraHeaders || {}) };
+  if (serializedBody !== undefined && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
+    headers['Content-Type'] = 'application/json';
   }
+
   try {
     const res = await apiFetch(url, {
       method,
-      ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+      headers,
+      body: serializedBody,
     });
     if (!res.ok && res.status >= 500) {
       enqueueOfflineMutation(url, method, serializedBody);
@@ -228,10 +306,4 @@ export async function apiFetchOfflineResilient(
     enqueueOfflineMutation(url, method, serializedBody);
     return null;
   }
-}
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void flushOfflineMutationQueue();
-  });
 }

@@ -12,6 +12,8 @@ import { calculateIntervalTimes } from '../utils/scheduleEngine';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { apiFetch } from '../utils/apiClient';
+import { setSafeJsonStorageItem } from '../utils/safeStorage';
+import { resolveCaregiverDisplayName } from '../utils/helpers';
 
 const DIAPER_TYPE_LABEL: Record<string, string> = { Wet: '💧 Wet', Dirty: '💩 Dirty', Both: '🔄 Both' };
 const DIAPER_TYPE_ICON: Record<string, string> = { Wet: '💧', Dirty: '💩', Both: '🔄' };
@@ -247,18 +249,10 @@ export const Journal = ({
   const diaryAudioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
   // Signed-in caregiver attribution for observation entries
-  const resolvedAccountCaregiver = useMemo(() => {
-    if (currentUser && !currentUser.isAnonymous) {
-      if (currentUser.displayName) return currentUser.displayName;
-      if (currentUser.email) {
-        const handle = currentUser.email.split('@')[0];
-        return handle.charAt(0).toUpperCase() + handle.slice(1);
-      }
-    }
-    if (userRole === 'nanny') return 'Nanny / Caregiver';
-    if (userRole === 'family') return 'Family Member';
-    return parentName ? `${parentName} (Primary)` : 'Mom (Primary)';
-  }, [currentUser, parentName, userRole]);
+  const resolvedAccountCaregiver = useMemo(
+    () => resolveCaregiverDisplayName(currentUser, userRole, parentName),
+    [currentUser, parentName, userRole]
+  );
 
   const toggleRecordBlessing = async () => {
     if (isRecordingBlessing) {
@@ -696,7 +690,7 @@ export const Journal = ({
     try {
       const existing = JSON.parse(localStorage.getItem('local_feeding_logs') || '[]');
       const filtered = existing.filter(matchesTarget);
-      localStorage.setItem('local_feeding_logs', JSON.stringify(filtered));
+      setSafeJsonStorageItem('local_feeding_logs', filtered);
       setLocalFeedingLogs(filtered);
     } catch (err) {
       console.warn('Could not update local feeding logs:', err);
@@ -2515,15 +2509,18 @@ export const Journal = ({
               {/* Village Caregiver Sharing Toggle (For Parents/Family) */}
               {userRole !== 'nanny' && (
                 <div className="p-3 bg-gray-50 rounded-2xl border border-gray-200/70 flex items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer select-none">
+                  <div className="flex items-center gap-2 text-xs text-gray-700 select-none">
                     <input
+                      id="journal-share-village-diary"
                       type="checkbox"
                       checked={isPublicDiaryEntry}
                       onChange={e => setIsPublicDiaryEntry(e.target.checked)}
                       className="w-4 h-4 rounded text-primary focus:ring-primary border-gray-300 cursor-pointer"
                     />
-                    <span className="font-bold">Share with Nannies & Caregivers (Public to Village)</span>
-                  </label>
+                    <label htmlFor="journal-share-village-diary" className="font-bold cursor-pointer">
+                      Share with Nannies &amp; Caregivers (Public to Village)
+                    </label>
+                  </div>
                   <span className="text-[10px] text-gray-500 italic">
                     {isPublicDiaryEntry ? 'Visible to helpers' : 'Private to family'}
                   </span>

@@ -118,6 +118,7 @@ import {
   type VillageMemberRecord,
   type VillageRole
 } from './utils/villageSync';
+import { sanitizeStorageDate, sanitizeStorageText, sanitizeStorageToken, setSafeJsonStorageItem, setSafeStorageItem } from './utils/safeStorage';
 
 const ROLE_TOAST_LABELS: Record<VillageRole, string> = {
   admin: 'Parent',
@@ -525,12 +526,12 @@ export default function App() {
     const initialInvite = parseVillageInviteFromUrl();
     if (initialInvite.villageToken && initialInvite.role && !hasSavedAdminSession) {
       try {
-        localStorage.setItem('ama_village_sync_token', initialInvite.villageToken);
+        setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(initialInvite.villageToken));
         if (initialInvite.ownerId) {
-          localStorage.setItem('ama_village_owner_id', initialInvite.ownerId);
+          setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(initialInvite.ownerId));
         }
-        localStorage.setItem('ama_pending_village_role', initialInvite.role);
-        localStorage.setItem('userRole', initialInvite.role);
+        setSafeStorageItem('ama_pending_village_role', sanitizeStorageText(initialInvite.role, 512));
+        setSafeStorageItem('userRole', sanitizeStorageText(initialInvite.role, 512));
       } catch (err) {
         console.warn('Failed storing initial invite token:', err);
       }
@@ -601,16 +602,16 @@ export default function App() {
           connectedSessionKeyRef.current = '';
           setVerifiedVillageKey('');
           const targetRole: VillageRole = parsedInvite.role;
-          localStorage.setItem('ama_village_sync_token', parsedInvite.villageToken);
+          setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(parsedInvite.villageToken));
           if (parsedInvite.ownerId) {
-            localStorage.setItem('ama_village_owner_id', parsedInvite.ownerId);
+            setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(parsedInvite.ownerId));
             setVillageOwnerId(parsedInvite.ownerId);
           } else {
             localStorage.removeItem('ama_village_owner_id');
             setVillageOwnerId('');
           }
-          localStorage.setItem('ama_pending_village_role', targetRole);
-          localStorage.setItem('ama_onboarding_account_type', 'village_member');
+          setSafeStorageItem('ama_pending_village_role', sanitizeStorageText(targetRole, 512));
+          setSafeStorageItem('ama_onboarding_account_type', 'village_member');
           setActiveVillageToken(parsedInvite.villageToken);
           setUserRole(targetRole);
           setOnboardingAccountType('village_member');
@@ -738,8 +739,8 @@ export default function App() {
       if (isSuperAdminRef.current || hasAdminToken) {
         clearVillageInviteFromUrl();
       } else {
-        localStorage.setItem('ama_village_sync_token', initialInvite.villageToken);
-        localStorage.setItem('ama_pending_village_role', initialInvite.role);
+        setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(initialInvite.villageToken));
+        setSafeStorageItem('ama_pending_village_role', sanitizeStorageText(initialInvite.role, 512));
         if (initialInvite.babyName && !localStorage.getItem('babyName')) {
           setBabyName(initialInvite.babyName);
         }
@@ -788,7 +789,7 @@ export default function App() {
     return '6 Months Old';
   });
   useEffect(() => {
-    localStorage.setItem('babyName', babyName);
+    setSafeStorageItem('babyName', sanitizeStorageText(babyName, 512));
   }, [babyName]);
 
   const [babyProfiles, setBabyProfiles] = useState<BabyProfile[]>(() => {
@@ -832,7 +833,7 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('ama_baby_workspaces', JSON.stringify(babyWorkspaces));
+      setSafeJsonStorageItem('ama_baby_workspaces', babyWorkspaces);
     } catch (err) {
       console.warn('Failed storing ama_baby_workspaces:', err);
     }
@@ -967,7 +968,7 @@ export default function App() {
     }
 
     setActiveBabyId(babyId);
-    localStorage.setItem('ama_active_baby_id', babyId);
+    setSafeStorageItem('ama_active_baby_id', sanitizeStorageToken(babyId));
     setBabyName(found.name);
     setBabyAge(found.age);
     if (found.dob) setBabyDob(found.dob);
@@ -987,14 +988,14 @@ export default function App() {
     };
     setBabyProfiles(updated);
     setBabyWorkspaces(updatedWorkspaces);
-    localStorage.setItem('ama_baby_profiles', JSON.stringify(updated));
+    setSafeJsonStorageItem('ama_baby_profiles', updated);
     handleSelectBaby(newBaby.id, updatedWorkspaces, updated);
   };
 
   const handleUpdateBaby = (updatedBaby: BabyProfile) => {
     const updated = babyProfiles.map(b => b.id === updatedBaby.id ? updatedBaby : b);
     setBabyProfiles(updated);
-    localStorage.setItem('ama_baby_profiles', JSON.stringify(updated));
+    setSafeJsonStorageItem('ama_baby_profiles', updated);
     if (updatedBaby.id === activeBabyId) {
       setBabyName(updatedBaby.name);
       setBabyAge(updatedBaby.age);
@@ -1013,7 +1014,7 @@ export default function App() {
     delete updatedWorkspaces[babyId];
     setBabyProfiles(filtered);
     setBabyWorkspaces(updatedWorkspaces);
-    localStorage.setItem('ama_baby_profiles', JSON.stringify(filtered));
+    setSafeJsonStorageItem('ama_baby_profiles', filtered);
     if (activeBabyId === babyId) {
       handleSelectBaby(filtered[0].id, updatedWorkspaces, filtered);
     }
@@ -1080,7 +1081,7 @@ export default function App() {
     };
     setAuditLogs(prev => {
       const updated = [newLog, ...prev].slice(0, 100);
-      localStorage.setItem('auditLogs', JSON.stringify(updated));
+      setSafeJsonStorageItem('auditLogs', updated);
       return updated;
     });
   };
@@ -1154,7 +1155,7 @@ export default function App() {
     }
   });
   useEffect(() => {
-    localStorage.setItem('allergenMatrix', JSON.stringify(allergenMatrix));
+    setSafeJsonStorageItem('allergenMatrix', allergenMatrix);
   }, [allergenMatrix]);
 
   const [weeklyPlan, setWeeklyPlan] = useState<any>(() => {
@@ -1162,7 +1163,7 @@ export default function App() {
     return saved ? JSON.parse(saved) : {};
   });
   useEffect(() => {
-    localStorage.setItem('weeklyPlan', JSON.stringify(weeklyPlan));
+    setSafeJsonStorageItem('weeklyPlan', weeklyPlan);
   }, [weeklyPlan]);
 
   const [groceryChecked, setGroceryChecked] = useState<string[]>(() => {
@@ -1170,7 +1171,7 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
   useEffect(() => {
-    localStorage.setItem('groceryChecked', JSON.stringify(groceryChecked));
+    setSafeJsonStorageItem('groceryChecked', groceryChecked);
   }, [groceryChecked]);
 
   const [diaperLogs, setDiaperLogs] = useState<any[]>(() => {
@@ -1178,7 +1179,7 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
   useEffect(() => {
-    localStorage.setItem('diaperLogs', JSON.stringify(diaperLogs));
+    setSafeJsonStorageItem('diaperLogs', diaperLogs);
   }, [diaperLogs]);
   
   const [notifications, setNotifications] = useState<any[]>(() => {
@@ -1198,7 +1199,7 @@ export default function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem('notifications', JSON.stringify(notifications));
+    setSafeJsonStorageItem('notifications', notifications);
   }, [notifications]);
   
   const [growthLogs, setGrowthLogs] = useState<any[]>(() => {
@@ -1207,7 +1208,7 @@ export default function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem('growthLogs', JSON.stringify(growthLogs));
+    setSafeJsonStorageItem('growthLogs', growthLogs);
   }, [growthLogs]);
 
   // Daily quest points and streak state
@@ -1235,23 +1236,23 @@ export default function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem('activities', JSON.stringify(activities));
+    setSafeJsonStorageItem('activities', activities);
   }, [activities]);
 
   useEffect(() => {
-    localStorage.setItem('allTimePoints', allTimePoints.toString());
+    setSafeStorageItem('allTimePoints', sanitizeStorageText(allTimePoints.toString(), 512));
   }, [allTimePoints]);
 
   useEffect(() => {
-    localStorage.setItem('dailyStreak', dailyStreak.toString());
+    setSafeStorageItem('dailyStreak', sanitizeStorageText(dailyStreak.toString(), 512));
   }, [dailyStreak]);
 
   useEffect(() => {
-    localStorage.setItem('lastQuestDate', lastQuestDate);
+    setSafeStorageItem('lastQuestDate', sanitizeStorageText(lastQuestDate, 512));
   }, [lastQuestDate]);
 
   useEffect(() => {
-    localStorage.setItem('lastStreakDate', lastStreakDate);
+    setSafeStorageItem('lastStreakDate', sanitizeStorageText(lastStreakDate, 512));
   }, [lastStreakDate]);
 
   const calculateAge = (dobString: string) => {
@@ -1323,10 +1324,10 @@ export default function App() {
     const finalParentName = (overrideName || onboardingParentName).trim() || (onboardingAccountType === 'village_member' ? 'Caregiver' : 'Mom');
     const age = onboardingParentDob ? calculateAge(onboardingParentDob) : 18;
 
-    localStorage.setItem('parentName', finalParentName);
-    if (onboardingParentDob) localStorage.setItem('parentDob', onboardingParentDob);
-    localStorage.setItem('ama_onboarding_account_type', onboardingAccountType);
-    localStorage.setItem('ama_onboarded', 'true');
+    setSafeStorageItem('parentName', sanitizeStorageText(finalParentName, 512));
+    if (onboardingParentDob) setSafeStorageItem('parentDob', sanitizeStorageDate(onboardingParentDob));
+    setSafeStorageItem('ama_onboarding_account_type', sanitizeStorageText(onboardingAccountType, 512));
+    setSafeStorageItem('ama_onboarded', 'true');
     setParentName(finalParentName);
     if (onboardingParentDob) setParentDob(onboardingParentDob);
 
@@ -1349,14 +1350,14 @@ export default function App() {
       }
 
       setUserRole(chosenRole);
-      localStorage.setItem('userRole', chosenRole);
-      localStorage.setItem('ama_user_role', chosenRole);
-      localStorage.setItem('ama_pending_village_role', chosenRole);
+      setSafeStorageItem('userRole', sanitizeStorageText(chosenRole, 512));
+      setSafeStorageItem('ama_user_role', sanitizeStorageText(chosenRole, 512));
+      setSafeStorageItem('ama_pending_village_role', sanitizeStorageText(chosenRole, 512));
 
       connectedSessionKeyRef.current = '';
-      localStorage.setItem('ama_village_sync_token', chosenToken);
+      setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(chosenToken));
       if (invitedOwnerId) {
-        localStorage.setItem('ama_village_owner_id', invitedOwnerId);
+        setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(invitedOwnerId));
       } else {
         localStorage.removeItem('ama_village_owner_id');
       }
@@ -1374,7 +1375,7 @@ export default function App() {
 
       if (invitedBabyName) {
         setBabyName(invitedBabyName);
-        localStorage.setItem('babyName', invitedBabyName);
+        setSafeStorageItem('babyName', sanitizeStorageText(invitedBabyName, 512));
       } else if (!localStorage.getItem('babyName')) {
         setBabyName('Baby');
       }
@@ -1389,12 +1390,12 @@ export default function App() {
     const finalBabyAge = onboardingBabyAge.trim() || '6 Months';
 
     setUserRole('admin');
-    localStorage.setItem('userRole', 'admin');
-    localStorage.setItem('ama_user_role', 'admin');
+    setSafeStorageItem('userRole', 'admin');
+    setSafeStorageItem('ama_user_role', 'admin');
     localStorage.removeItem('ama_pending_village_role');
-    localStorage.setItem('babyName', finalBabyName);
-    localStorage.setItem('babyAge', finalBabyAge);
-    localStorage.setItem('babyDob', onboardingBabyDob);
+    setSafeStorageItem('babyName', sanitizeStorageText(finalBabyName, 512));
+    setSafeStorageItem('babyAge', sanitizeStorageText(finalBabyAge, 512));
+    setSafeStorageItem('babyDob', sanitizeStorageDate(onboardingBabyDob));
 
     setBabyName(finalBabyName);
     setBabyAge(finalBabyAge);
@@ -1403,7 +1404,7 @@ export default function App() {
     const ownToken = ensureVillageToken(finalBabyName, activeUid);
     if (ownToken) {
       setActiveVillageToken(ownToken);
-      localStorage.setItem('ama_village_owner_id', activeUid);
+      setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(activeUid));
       setVillageOwnerId(activeUid);
       const updatedConns = upsertVillageConnectionEntry({
         villageToken: ownToken,
@@ -1420,7 +1421,7 @@ export default function App() {
 
     const currentLogs = [...growthLogs];
     setGrowthLogs(currentLogs);
-    localStorage.setItem('growthLogs', JSON.stringify(currentLogs));
+    setSafeJsonStorageItem('growthLogs', currentLogs);
 
     clearVillageInviteFromUrl();
     setShowOnboarding(false);
@@ -1468,7 +1469,7 @@ export default function App() {
     });
     clearVillageInviteFromUrl();
     clearStoredVillageConnection();
-    localStorage.setItem('ama_onboarded', 'true');
+    setSafeStorageItem('ama_onboarded', 'true');
     setShowOnboarding(false);
     setActiveScreen('admin-studio');
     showAppToast('Welcome back, Super Admin! Monitoring & Admin Studio unlocked.', 'success');
@@ -1542,7 +1543,7 @@ export default function App() {
             setCurrentUser((fbSync.firebaseUser || data.user) as any);
             clearVillageInviteFromUrl();
             clearStoredVillageConnection();
-            localStorage.setItem('ama_onboarded', 'true');
+            setSafeStorageItem('ama_onboarded', 'true');
             setShowOnboarding(false);
             setActiveScreen('admin-studio');
             showAppToast(
@@ -1596,7 +1597,7 @@ export default function App() {
             if (snap.exists()) {
               const cloudData = await processCloudDataAsync(snap.data());
               if (cloudData?.parentDob && calculateAge(cloudData.parentDob) >= 18) {
-                localStorage.setItem('ama_onboarded', 'true');
+                setSafeStorageItem('ama_onboarded', 'true');
                 setShowOnboarding(false);
                 showAppToast('Signed in and workspace restored!', 'success');
                 return;
@@ -1639,7 +1640,7 @@ export default function App() {
           if (snap.exists()) {
             const cloudData = await processCloudDataAsync(snap.data());
             if (cloudData?.parentDob && calculateAge(cloudData.parentDob) >= 18) {
-              localStorage.setItem('ama_onboarded', 'true');
+              setSafeStorageItem('ama_onboarded', 'true');
               setShowOnboarding(false);
               showAppToast('Signed in with Google & workspace restored!', 'success');
               return;
@@ -1669,17 +1670,17 @@ export default function App() {
   useEffect(() => {
     const isSlateApplied = localStorage.getItem('clean_slate_applied_v4');
     if (!isSlateApplied) {
-      localStorage.setItem('clean_slate_applied_v4', 'true');
-      localStorage.setItem('scheduledMeals', '[]');
-      localStorage.setItem('scheduledActivities', '[]');
-      localStorage.setItem('scheduledMeds', '[]');
-      localStorage.setItem('loggedMeals', '[]');
-      localStorage.setItem('observationLogs', '[]');
-      localStorage.setItem('diaperLogs', '[]');
-      localStorage.setItem('weeklyPlan', '{}');
-      localStorage.setItem('groceryChecked', '[]');
-      localStorage.setItem('fluidMl', '0');
-      localStorage.setItem('loggedMoods', '[]');
+      setSafeStorageItem('clean_slate_applied_v4', 'true');
+      setSafeStorageItem('scheduledMeals', '[]');
+      setSafeStorageItem('scheduledActivities', '[]');
+      setSafeStorageItem('scheduledMeds', '[]');
+      setSafeStorageItem('loggedMeals', '[]');
+      setSafeStorageItem('observationLogs', '[]');
+      setSafeStorageItem('diaperLogs', '[]');
+      setSafeStorageItem('weeklyPlan', '{}');
+      setSafeStorageItem('groceryChecked', '[]');
+      setSafeStorageItem('fluidMl', '0');
+      setSafeStorageItem('loggedMoods', '[]');
       
       // Update state
       setScheduledMeals([]);
@@ -1797,27 +1798,27 @@ export default function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem('loggedMeals', JSON.stringify(loggedMeals));
+    setSafeJsonStorageItem('loggedMeals', loggedMeals);
   }, [loggedMeals]);
 
   useEffect(() => {
-    localStorage.setItem('observationLogs', JSON.stringify(observationLogs));
+    setSafeJsonStorageItem('observationLogs', observationLogs);
   }, [observationLogs]);
 
   useEffect(() => {
-    localStorage.setItem('loggedMoods', JSON.stringify(loggedMoods));
+    setSafeJsonStorageItem('loggedMoods', loggedMoods);
   }, [loggedMoods]);
 
   useEffect(() => {
-    localStorage.setItem('personalRecipes', JSON.stringify(personalRecipes));
+    setSafeJsonStorageItem('personalRecipes', personalRecipes);
   }, [personalRecipes]);
 
   useEffect(() => {
-    localStorage.setItem('fluidMl', fluidMl.toString());
+    setSafeStorageItem('fluidMl', sanitizeStorageText(fluidMl.toString(), 512));
   }, [fluidMl]);
 
   useEffect(() => {
-    localStorage.setItem('fluidTarget', fluidTarget.toString());
+    setSafeStorageItem('fluidTarget', sanitizeStorageText(fluidTarget.toString(), 512));
   }, [fluidTarget]);
 
   const [scheduledMeals, setScheduledMeals] = useState<any[]>(() => {
@@ -1876,7 +1877,7 @@ export default function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem('vaccine_schedule', JSON.stringify(vaccineSchedule));
+    setSafeJsonStorageItem('vaccine_schedule', vaccineSchedule);
   }, [vaccineSchedule]);
 
   useEffect(() => {
@@ -1960,7 +1961,7 @@ export default function App() {
             ...prev
           ]);
 
-          localStorage.setItem(cacheKey, 'true');
+          setSafeStorageItem(cacheKey, 'true');
         }
       };
 
@@ -2022,7 +2023,7 @@ export default function App() {
               },
               ...prev
             ]);
-            localStorage.setItem(vaxCacheKey, 'true');
+            setSafeStorageItem(vaxCacheKey, 'true');
           }
         }
       });
@@ -2192,28 +2193,28 @@ export default function App() {
   const [villageConnections, setVillageConnections] = useState<VillageConnectionEntry[]>(() => loadVillageConnections());
   const [verifiedVillageKey, setVerifiedVillageKey] = useState<string>('');
 
-  useEffect(() => { localStorage.setItem('userRole', userRole); }, [userRole]);
+  useEffect(() => { setSafeStorageItem('userRole', sanitizeStorageText(userRole, 512)); }, [userRole]);
   useEffect(() => {
     void saveMemoriesToIdb(memories);
     try {
-      localStorage.setItem('memories', JSON.stringify(memories));
+      setSafeJsonStorageItem('memories', memories);
     } catch {
       try {
-        localStorage.setItem('memories', JSON.stringify(stripHeavyMemoryImagesForSummary(memories)));
+        setSafeJsonStorageItem('memories', stripHeavyMemoryImagesForSummary(memories));
       } catch {
         // IndexedDB holds full base64 memory links when localStorage is full
       }
     }
   }, [memories]);
-  useEffect(() => { localStorage.setItem('local_feeding_logs', JSON.stringify(feedingLogs)); }, [feedingLogs]);
-  useEffect(() => { localStorage.setItem('sleep_logs', JSON.stringify(sleepLogs)); }, [sleepLogs]);
-  useEffect(() => { localStorage.setItem('hygiene_log', JSON.stringify(hygieneLog)); }, [hygieneLog]);
-  useEffect(() => { localStorage.setItem('sun_today', String(sunlightToday)); }, [sunlightToday]);
-  useEffect(() => { localStorage.setItem('teething_map', JSON.stringify(teethingMap)); }, [teethingMap]);
-  useEffect(() => { localStorage.setItem('child_milestones', JSON.stringify(checkedMilestones)); }, [checkedMilestones]);
-  useEffect(() => { localStorage.setItem('quest_today', String(questTimeToday)); }, [questTimeToday]);
-  useEffect(() => { localStorage.setItem('quest_logs', JSON.stringify(questLogs)); }, [questLogs]);
-  useEffect(() => { localStorage.setItem('reading_logs', JSON.stringify(readingLogs)); }, [readingLogs]);
+  useEffect(() => { setSafeJsonStorageItem('local_feeding_logs', feedingLogs); }, [feedingLogs]);
+  useEffect(() => { setSafeJsonStorageItem('sleep_logs', sleepLogs); }, [sleepLogs]);
+  useEffect(() => { setSafeJsonStorageItem('hygiene_log', hygieneLog); }, [hygieneLog]);
+  useEffect(() => { setSafeStorageItem('sun_today', String(sunlightToday)); }, [sunlightToday]);
+  useEffect(() => { setSafeJsonStorageItem('teething_map', teethingMap); }, [teethingMap]);
+  useEffect(() => { setSafeJsonStorageItem('child_milestones', checkedMilestones); }, [checkedMilestones]);
+  useEffect(() => { setSafeStorageItem('quest_today', String(questTimeToday)); }, [questTimeToday]);
+  useEffect(() => { setSafeJsonStorageItem('quest_logs', questLogs); }, [questLogs]);
+  useEffect(() => { setSafeJsonStorageItem('reading_logs', readingLogs); }, [readingLogs]);
 
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
   const isAuthenticated = Boolean(currentUser && !currentUser.isAnonymous);
@@ -2254,7 +2255,7 @@ export default function App() {
     if (!isInitialLoadComplete) return;
     const newTime = Date.now();
     setLastLocalUpdate(newTime);
-    localStorage.setItem('lastLocalUpdate', newTime.toString());
+    setSafeStorageItem('lastLocalUpdate', sanitizeStorageText(newTime.toString(), 512));
   }, [
     isPremium,
     babyName,
@@ -2682,7 +2683,7 @@ export default function App() {
     setBabyWorkspaces(prev => {
       const next = { ...prev, [currentChildId]: createEmptyBabyWorkspace() };
       try {
-        localStorage.setItem('ama_baby_workspaces', JSON.stringify(next));
+        setSafeJsonStorageItem('ama_baby_workspaces', next);
       } catch {
         // Ignore storage quota warning
       }
@@ -2731,7 +2732,7 @@ export default function App() {
             isVerifiedFirebaseSuperAdmin: adminStatus.isVerifiedFirebaseSuperAdmin,
           });
           if (adminStatus.isSuperAdmin) {
-            localStorage.setItem('ama_onboarded', 'true');
+            setSafeStorageItem('ama_onboarded', 'true');
             setShowOnboarding(false);
           }
         } catch {
@@ -2880,7 +2881,7 @@ export default function App() {
                 if (data.parentDob) {
                   const age = calculateAge(data.parentDob);
                   if (age >= 18) {
-                    localStorage.setItem('ama_onboarded', 'true');
+                    setSafeStorageItem('ama_onboarded', 'true');
                     setShowOnboarding(false);
                   }
                   setOnboardingParentDob(data.parentDob);
@@ -2893,7 +2894,7 @@ export default function App() {
               }
 
               setLastLocalUpdate(cloudTime);
-              localStorage.setItem('lastLocalUpdate', cloudTime.toString());
+              setSafeStorageItem('lastLocalUpdate', sanitizeStorageText(cloudTime.toString(), 512));
               addAuditLog('Database Loaded', 'Synced workspace loaded from Firestore over HTTPS and decoded locally.', 'DATA_ACCESS');
             } else if (!isJoinedRemoteVillage) {
               // Local changes are newer: push to cloud to resolve conflict (skip personal child logs if currently viewing another baby's village)
@@ -3063,7 +3064,7 @@ export default function App() {
                 }
 
                 lastAppliedCloudTimeRef.current = cloudTime;
-                localStorage.setItem('lastLocalUpdate', cloudTime.toString());
+                setSafeStorageItem('lastLocalUpdate', sanitizeStorageText(cloudTime.toString(), 512));
 
                 setTimeout(() => setIsSyncing(false), 500);
                 return cloudTime;
@@ -3140,7 +3141,7 @@ export default function App() {
             applyCloudWorkspacePayload(cloudData, activeVillageToken);
 
             setLastLocalUpdate(cloudTime);
-            localStorage.setItem('lastLocalUpdate', cloudTime.toString());
+            setSafeStorageItem('lastLocalUpdate', sanitizeStorageText(cloudTime.toString(), 512));
             addAuditLog('Database Sync Conflict Solved', 'Cloud data was newer. Merged cloud updates locally.', 'DATA_ACCESS');
           }
         }
@@ -3392,7 +3393,7 @@ export default function App() {
               markApplyingRemoteVillage();
               if (typeof result.data.villageOwnerId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(result.data.villageOwnerId)) {
                 setVillageOwnerId(result.data.villageOwnerId);
-                localStorage.setItem('ama_village_owner_id', result.data.villageOwnerId);
+                setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(result.data.villageOwnerId));
               }
               if (result.data.babyName) setBabyName(result.data.babyName);
               if (result.data.babyDob) setBabyDob(result.data.babyDob);
@@ -3431,31 +3432,31 @@ export default function App() {
 
       if (village?.ownerId) {
         setVillageOwnerId(village.ownerId);
-        localStorage.setItem('ama_village_owner_id', village.ownerId);
+        setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(village.ownerId));
 
         if (village.ownerId !== currentUser.uid) {
           markApplyingRemoteVillage();
-          localStorage.setItem('ama_onboarding_account_type', 'village_member');
+          setSafeStorageItem('ama_onboarding_account_type', 'village_member');
           if (village.babyName) {
             setBabyName(village.babyName);
-            localStorage.setItem('babyName', village.babyName);
+            setSafeStorageItem('babyName', sanitizeStorageText(village.babyName, 512));
           }
           if (village.babyDob) {
             setBabyDob(village.babyDob);
-            localStorage.setItem('babyDob', village.babyDob);
+            setSafeStorageItem('babyDob', sanitizeStorageDate(village.babyDob));
           }
           if (village.babyAge) {
             setBabyAge(village.babyAge);
-            localStorage.setItem('babyAge', village.babyAge);
+            setSafeStorageItem('babyAge', sanitizeStorageText(village.babyAge, 512));
           }
           if (typeof village.fluidTarget === 'number') setFluidTarget(village.fluidTarget);
           if (Array.isArray(village.babyProfiles) && village.babyProfiles.length > 0) {
             setBabyProfiles(village.babyProfiles);
-            localStorage.setItem('ama_baby_profiles', JSON.stringify(village.babyProfiles));
+            setSafeJsonStorageItem('ama_baby_profiles', village.babyProfiles);
           }
           if (village.activeBabyId) {
             setActiveBabyId(village.activeBabyId);
-            localStorage.setItem('ama_active_baby_id', village.activeBabyId);
+            setSafeStorageItem('ama_active_baby_id', sanitizeStorageToken(village.activeBabyId));
           }
           if (Array.isArray(village.allergenMatrix) && village.allergenMatrix.length > 0) {
             setAllergenMatrix(village.allergenMatrix);
@@ -3519,7 +3520,7 @@ export default function App() {
           return;
         }
         setUserRole(member.accessType);
-        localStorage.setItem('userRole', member.accessType);
+        setSafeStorageItem('userRole', sanitizeStorageText(member.accessType, 512));
         if (member.accessType === 'nanny') {
           setObservationLogs((prev) => prev.filter((o) => o?.type !== 'diary' || o?.isPublic || o?.authorRole === 'nanny'));
         }
@@ -3581,11 +3582,11 @@ export default function App() {
         if (typeof hub.fluidTarget === 'number') setFluidTarget(hub.fluidTarget);
         if (Array.isArray(hub.babyProfiles) && hub.babyProfiles.length > 0) {
           setBabyProfiles(hub.babyProfiles);
-          localStorage.setItem('ama_baby_profiles', JSON.stringify(hub.babyProfiles));
+          setSafeJsonStorageItem('ama_baby_profiles', hub.babyProfiles);
         }
         if (hub.activeBabyId) {
           setActiveBabyId(hub.activeBabyId);
-          localStorage.setItem('ama_active_baby_id', hub.activeBabyId);
+          setSafeStorageItem('ama_active_baby_id', sanitizeStorageToken(hub.activeBabyId));
         }
         if (Array.isArray(hub.allergenMatrix) && hub.allergenMatrix.length > 0) setAllergenMatrix(hub.allergenMatrix);
         if (Array.isArray(hub.vaccineSchedule) && hub.vaccineSchedule.length > 0) {
@@ -3627,7 +3628,7 @@ export default function App() {
           ])
         ).slice(0, 25);
         try {
-          localStorage.setItem('ama_village_family_uids', JSON.stringify(familyUids));
+          setSafeJsonStorageItem('ama_village_family_uids', familyUids);
         } catch (err) {
           console.warn('Failed storing village family UIDs:', err);
         }
@@ -4126,7 +4127,7 @@ export default function App() {
     clearVillageInviteFromUrl();
     clearStoredVillageConnection();
     try {
-      localStorage.setItem('ama_onboarded', 'true');
+      setSafeStorageItem('ama_onboarded', 'true');
       localStorage.removeItem('ama_village_sync_token');
       localStorage.removeItem('ama_village_owner_id');
       localStorage.removeItem('ama_pending_village_role');
@@ -4239,8 +4240,8 @@ export default function App() {
     };
     setBabyProfiles([defaultProfile]);
     setActiveBabyId('baby-primary');
-    localStorage.setItem('ama_baby_profiles', JSON.stringify([defaultProfile]));
-    localStorage.setItem('ama_active_baby_id', 'baby-primary');
+    setSafeJsonStorageItem('ama_baby_profiles', [defaultProfile]);
+    setSafeStorageItem('ama_active_baby_id', 'baby-primary');
     setLoggedMeals([]);
     setFeedingLogs([]);
     setSleepLogs([]);
@@ -4286,11 +4287,11 @@ export default function App() {
     if (snap.babyDob !== undefined) setBabyDob(snap.babyDob);
     if (Array.isArray(snap.babyProfiles) && snap.babyProfiles.length > 0) {
       setBabyProfiles(snap.babyProfiles);
-      localStorage.setItem('ama_baby_profiles', JSON.stringify(snap.babyProfiles));
+      setSafeJsonStorageItem('ama_baby_profiles', snap.babyProfiles);
     }
     if (snap.activeBabyId) {
       setActiveBabyId(snap.activeBabyId);
-      localStorage.setItem('ama_active_baby_id', snap.activeBabyId);
+      setSafeStorageItem('ama_active_baby_id', sanitizeStorageToken(snap.activeBabyId));
     }
     setLoggedMeals(Array.isArray(snap.loggedMeals) ? snap.loggedMeals : []);
     setFeedingLogs(Array.isArray(snap.feedingLogs) ? snap.feedingLogs : []);
@@ -4353,15 +4354,15 @@ export default function App() {
     const nextOwnerId = targetConn?.villageOwnerId || cached?.villageOwnerId || '';
     const isOwn = Boolean(targetConn?.isOwnChild || (currentUser && nextOwnerId === currentUser.uid));
 
-    localStorage.setItem('ama_village_sync_token', targetToken);
+    setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(targetToken));
     if (nextOwnerId) {
-      localStorage.setItem('ama_village_owner_id', nextOwnerId);
+      setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(nextOwnerId));
     } else {
       localStorage.removeItem('ama_village_owner_id');
     }
-    localStorage.setItem('ama_onboarding_account_type', isOwn ? 'parent' : 'village_member');
-    localStorage.setItem('userRole', nextRole);
-    localStorage.setItem('ama_user_role', nextRole);
+    setSafeStorageItem('ama_onboarding_account_type', isOwn ? 'parent' : 'village_member');
+    setSafeStorageItem('userRole', sanitizeStorageText(nextRole, 512));
+    setSafeStorageItem('ama_user_role', sanitizeStorageText(nextRole, 512));
     localStorage.removeItem('ama_pending_village_role');
 
     clearVillageInviteFromUrl();
@@ -4408,11 +4409,11 @@ export default function App() {
     });
     setVillageConnections(updatedConns);
 
-    localStorage.setItem('ama_village_sync_token', newToken);
-    localStorage.setItem('ama_village_owner_id', ownerUid);
-    localStorage.setItem('ama_onboarding_account_type', 'parent');
-    localStorage.setItem('userRole', 'admin');
-    localStorage.setItem('ama_user_role', 'admin');
+    setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(newToken));
+    setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(ownerUid));
+    setSafeStorageItem('ama_onboarding_account_type', 'parent');
+    setSafeStorageItem('userRole', 'admin');
+    setSafeStorageItem('ama_user_role', 'admin');
     localStorage.removeItem('ama_pending_village_role');
 
     clearVillageInviteFromUrl();
@@ -4432,8 +4433,8 @@ export default function App() {
         const cached = loadVillageLocalCache(nextHub.villageToken);
         if (cached) applyVillageCacheSnapshot(cached);
         else resetLogsForFreshWorkspace(nextHub.babyName, nextHub.babyAge, nextHub.babyDob);
-        localStorage.setItem('ama_village_sync_token', nextHub.villageToken);
-        if (nextHub.villageOwnerId) localStorage.setItem('ama_village_owner_id', nextHub.villageOwnerId);
+        setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(nextHub.villageToken));
+        if (nextHub.villageOwnerId) setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(nextHub.villageOwnerId));
         else localStorage.removeItem('ama_village_owner_id');
         setVillageOwnerId(nextHub.villageOwnerId || '');
         setUserRole(nextHub.role);
@@ -4515,13 +4516,13 @@ export default function App() {
       resetVillagePushRefs();
     }
 
-    localStorage.setItem('ama_pending_village_role', effectiveRole);
+    setSafeStorageItem('ama_pending_village_role', sanitizeStorageText(effectiveRole, 512));
     setUserRole(effectiveRole);
     if (effectiveRole !== 'admin') {
-      localStorage.setItem('ama_onboarding_account_type', 'village_member');
+      setSafeStorageItem('ama_onboarding_account_type', 'village_member');
     }
     if (resolvedOwnerId) {
-      localStorage.setItem('ama_village_owner_id', resolvedOwnerId);
+      setSafeStorageItem('ama_village_owner_id', sanitizeStorageToken(resolvedOwnerId));
       setVillageOwnerId(resolvedOwnerId);
     } else {
       localStorage.removeItem('ama_village_owner_id');
@@ -4541,7 +4542,7 @@ export default function App() {
     setVillageConnections(updatedConns);
 
     clearVillageInviteFromUrl();
-    localStorage.setItem('ama_village_sync_token', token);
+    setSafeStorageItem('ama_village_sync_token', sanitizeStorageToken(token));
     setActiveVillageToken(token);
   };
 
@@ -4641,11 +4642,11 @@ export default function App() {
   const applyCloudWorkspacePayload = (payload: any, activeTokenForRole?: string | null) => {
     if (Array.isArray(payload.babyProfiles) && payload.babyProfiles.length > 0) {
       setBabyProfiles(payload.babyProfiles);
-      localStorage.setItem('ama_baby_profiles', JSON.stringify(payload.babyProfiles));
+      setSafeJsonStorageItem('ama_baby_profiles', payload.babyProfiles);
     }
     if (typeof payload.activeBabyId === 'string' && payload.activeBabyId) {
       setActiveBabyId(payload.activeBabyId);
-      localStorage.setItem('ama_active_baby_id', payload.activeBabyId);
+      setSafeStorageItem('ama_active_baby_id', sanitizeStorageToken(payload.activeBabyId));
     }
     if (payload.babyWorkspaces && typeof payload.babyWorkspaces === 'object') {
       setBabyWorkspaces(payload.babyWorkspaces);
@@ -4735,7 +4736,7 @@ export default function App() {
       // Update last update timestamp to the newer one
       const finalTime = Math.max(remoteTime, localTime, Date.now());
       setLastLocalUpdate(finalTime);
-      localStorage.setItem('lastLocalUpdate', finalTime.toString());
+      setSafeStorageItem('lastLocalUpdate', sanitizeStorageText(finalTime.toString(), 512));
 
       setNotifications(prev => [
         {
@@ -4879,6 +4880,16 @@ export default function App() {
       }
     }
   }, [activeScreen, feedingTrackerTab, showOnboarding]);
+
+  const handleBackFromPublicPage = (targetScreen: string = 'home', useNavigate = true) => {
+    const canReturnToApp = isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true');
+    const destination = canReturnToApp ? targetScreen : 'landing';
+    if (useNavigate) {
+      handleNavigate(destination);
+    } else {
+      setActiveScreen(destination);
+    }
+  };
 
   const handleNavigate = (screen: string, data?: any, autoOpenLog?: boolean) => {
     const isAuthed = isAuthenticated;
@@ -5498,13 +5509,7 @@ export default function App() {
         {activeScreen === 'legal-terms' && (
           <motion.div key="legal-terms" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="p-4 sm:p-6 pb-28 max-w-5xl mx-auto">
             <LegalTermsScreen
-              onBack={() => {
-                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
-                  handleNavigate('settings');
-                } else {
-                  handleNavigate('landing');
-                }
-              }}
+              onBack={() => handleBackFromPublicPage('settings')}
               onNavigate={handleNavigate}
               initialTab={legalTermsTab}
               cmsOverride={cmsPages['legal-terms']}
@@ -5536,13 +5541,7 @@ export default function App() {
                 setActiveScreen('blog-article');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              onBack={() => {
-                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
-                  handleNavigate('home');
-                } else {
-                  handleNavigate('landing');
-                }
-              }}
+              onBack={() => handleBackFromPublicPage('home')}
               onNavigateApp={(screen) => handleNavigate(screen)}
             />
           </motion.div>
@@ -5600,13 +5599,7 @@ export default function App() {
               cmsOverride={cmsPages.about}
               isSuperAdmin={isSuperAdmin}
               onEditPage={() => setEditingCmsPageId('about')}
-              onBack={() => {
-                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
-                  handleNavigate('home');
-                } else {
-                  handleNavigate('landing');
-                }
-              }}
+              onBack={() => handleBackFromPublicPage('home')}
               onNavigateApp={(screen) => handleNavigate(screen)}
             />
           </motion.div>
@@ -5619,13 +5612,7 @@ export default function App() {
               cmsOverride={cmsPages.contact}
               isSuperAdmin={isSuperAdmin}
               onEditPage={() => setEditingCmsPageId('contact')}
-              onBack={() => {
-                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
-                  handleNavigate('home');
-                } else {
-                  handleNavigate('landing');
-                }
-              }}
+              onBack={() => handleBackFromPublicPage('home')}
               onNavigateApp={(screen) => handleNavigate(screen)}
             />
           </motion.div>
@@ -5669,13 +5656,7 @@ export default function App() {
               cmsOverride={cmsPages['safety-guide']}
               isSuperAdmin={isSuperAdmin}
               onEditPage={() => setEditingCmsPageId('safety-guide')}
-              onBack={() => {
-                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
-                  setActiveScreen('home');
-                } else {
-                  setActiveScreen('landing');
-                }
-              }}
+              onBack={() => handleBackFromPublicPage('home', false)}
               onNavigateApp={(screen) => handleNavigate(screen)}
               onConnectMealSafety={() => {
                 setFeedingTrackerTab('guide');
@@ -5703,13 +5684,7 @@ export default function App() {
               cmsArticles={cmsArticles}
               cmsPages={cmsPages}
               onCmsUpdated={reloadCmsContent}
-              onBack={() => {
-                if (isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true')) {
-                  setActiveScreen('home');
-                } else {
-                  setActiveScreen('landing');
-                }
-              }}
+              onBack={() => handleBackFromPublicPage('home', false)}
               onNavigateApp={(screen, data) => handleNavigate(screen, data)}
             />
           </motion.div>
@@ -6295,7 +6270,7 @@ export default function App() {
           setCurrentUser(user);
           if (user.displayName && !parentName) {
             setParentName(user.displayName);
-            localStorage.setItem('parentName', user.displayName);
+            setSafeStorageItem('parentName', sanitizeStorageText(user.displayName, 512));
           }
           void refreshAdminStatus();
           showAppToast(msg, 'success');

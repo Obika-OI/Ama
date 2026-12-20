@@ -5,6 +5,11 @@ import {
   isExtensionEncryptedV4,
   pingZkExtension,
 } from './zkExtensionBridge';
+import {
+  sanitizeStorageText,
+  sanitizeStorageToken,
+  setSafeStorageItem,
+} from './safeStorage';
 
 const WORKSPACE_KEY_STORAGE = 'ama_e2ee_key_v2';
 const WORKSPACE_KEY_HISTORY_STORAGE = 'ama_e2ee_key_history_v2';
@@ -26,6 +31,13 @@ const LEGACY_MIGRATION_MASK_BYTES = [
 ];
 
 const memoryStorage = new Map<string, string>();
+const ALLOWED_CRYPTO_STORAGE_KEYS = new Set<string>([
+  WORKSPACE_KEY_STORAGE,
+  WORKSPACE_KEY_HISTORY_STORAGE,
+  VILLAGE_KEYS_STORAGE,
+  'ama_zk_wrapped_sync_v1',
+  'ama_zk_wrapped_envelope_cache_v1',
+]);
 
 function readStorageItem(key: string): string | null {
   try {
@@ -39,15 +51,12 @@ function readStorageItem(key: string): string | null {
 }
 
 function writeStorageItem(key: string, value: string): void {
-  if (typeof key !== 'string' || typeof value !== 'string' || value.length > 65536) return;
-  memoryStorage.set(key, value);
-  try {
-    if (typeof localStorage !== 'undefined' && /^[a-zA-Z0-9_.-]{1,128}$/.test(key)) {
-      localStorage.setItem(key, value);
-    }
-  } catch {
-    // Keep in-memory fallback when localStorage is unavailable
-  }
+  if (typeof key !== 'string' || !ALLOWED_CRYPTO_STORAGE_KEYS.has(key)) return;
+  if (typeof value !== 'string' || value.length > 65536) return;
+  const cleanValue = sanitizeStorageText(value, 65536);
+  if (!cleanValue) return;
+  memoryStorage.set(key, cleanValue);
+  setSafeStorageItem(key, cleanValue, 65536);
 }
 
 function removeStorageItem(key: string): void {
@@ -140,7 +149,9 @@ export function getOrCreateWorkspaceKey(): string {
 
 export function setWorkspaceKey(keyB64Url: string): boolean {
   try {
-    const bytes = fromBase64Url(String(keyB64Url || '').trim());
+    const safeKeyStr = sanitizeStorageToken(keyB64Url);
+    if (!safeKeyStr) return false;
+    const bytes = fromBase64Url(safeKeyStr);
     if (bytes.length < 16) return false;
     const normalized = toBase64Url(bytes);
     const prev = readStorageItem(WORKSPACE_KEY_STORAGE);
@@ -167,19 +178,22 @@ function readVillageKeyMap(): Record<string, string> {
 }
 
 export function getVillageEncryptionKey(villageToken: string): string | null {
-  if (!villageToken) return null;
+  const cleanToken = sanitizeStorageToken(villageToken);
+  if (!cleanToken) return null;
   const map = readVillageKeyMap();
-  const key = map[villageToken];
+  const key = map[cleanToken];
   return typeof key === 'string' && key.length >= 20 ? key : null;
 }
 
 export function setVillageEncryptionKey(villageToken: string, keyB64Url: string): boolean {
-  if (!villageToken || !keyB64Url) return false;
+  const cleanToken = sanitizeStorageToken(villageToken);
+  const cleanKey = sanitizeStorageToken(keyB64Url);
+  if (!cleanToken || !cleanKey) return false;
   try {
-    const bytes = fromBase64Url(keyB64Url.trim());
+    const bytes = fromBase64Url(cleanKey);
     if (bytes.length < 16) return false;
     const map = readVillageKeyMap();
-    map[villageToken] = toBase64Url(bytes);
+    map[cleanToken] = toBase64Url(bytes);
     writeStorageItem(VILLAGE_KEYS_STORAGE, JSON.stringify(map));
     return true;
   } catch {

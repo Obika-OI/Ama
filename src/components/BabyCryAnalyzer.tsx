@@ -16,6 +16,7 @@ import {
   scoreCryAgainstPublicDatabases
 } from '../constants/infantSoundDatabases';
 import { apiFetch } from '../utils/apiClient';
+import { setSafeJsonStorageItem } from '../utils/safeStorage';
 
 interface BabyCryAnalyzerProps {
   babyName?: string;
@@ -628,7 +629,7 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
         }
       };
       setAnalysisResult(enriched);
-      localStorage.setItem('ama_last_cry_analysis', JSON.stringify(enriched));
+      setSafeJsonStorageItem('ama_last_cry_analysis', enriched);
     } catch (err) {
       console.warn('Using local acoustic classifier fallback:', err);
       const feedPart = elapsedContext.lastFeedMinutes === null
@@ -642,7 +643,7 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
         logCrossReferenceSummary: `F0 ${measured.dominantPitchHz} Hz (centroid ${measured.spectralCentroidHz} Hz). ${feedPart}${awakePart}`
       };
       setAnalysisResult(fallbackResult);
-      localStorage.setItem('ama_last_cry_analysis', JSON.stringify(fallbackResult));
+      setSafeJsonStorageItem('ama_last_cry_analysis', fallbackResult);
     } finally {
       setIsAnalyzing(false);
     }

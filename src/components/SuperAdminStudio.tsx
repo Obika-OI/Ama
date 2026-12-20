@@ -15,7 +15,6 @@ import {
   Lock,
   Mail,
   MessageCircle,
-  MessageSquare,
   Package,
   RefreshCw,
   Save,

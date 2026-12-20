@@ -18,6 +18,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { setVillageEncryptionKey } from './crypto';
 import { stripHeavyMemoryImagesForSummary } from './helpers';
 import { secureRandomToken } from './ids';
+import { sanitizeStorageToken, setSafeJsonStorageItem, setSafeStorageItem } from './safeStorage';
 
 export type VillageRole = 'admin' | 'family' | 'nanny';
 
@@ -355,11 +356,7 @@ export function loadVillageConnections(): VillageConnectionEntry[] {
 }
 
 export function saveVillageConnections(entries: VillageConnectionEntry[]): void {
-  try {
-    localStorage.setItem(VILLAGE_CONNECTIONS_KEY, JSON.stringify(entries.slice(0, 30)));
-  } catch (err) {
-    console.warn('Unable to save village connections:', err);
-  }
+  setSafeJsonStorageItem(VILLAGE_CONNECTIONS_KEY, entries.slice(0, 30), 256_000);
 }
 
 export function upsertVillageConnectionEntry(entry: VillageConnectionEntry): VillageConnectionEntry[] {
@@ -393,12 +390,9 @@ export function removeVillageConnectionEntry(villageToken: string): VillageConne
 }
 
 export function saveVillageLocalCache(villageToken: string, snapshot: VillageLocalCacheSnapshot): void {
-  if (!isValidFirestoreId(villageToken)) return;
-  try {
-    localStorage.setItem(`ama_village_cache_${villageToken}`, JSON.stringify(snapshot));
-  } catch (err) {
-    console.warn('Unable to persist village cache:', err);
-  }
+  const safeToken = sanitizeStorageToken(villageToken);
+  if (!safeToken || !isValidFirestoreId(safeToken)) return;
+  setSafeJsonStorageItem(`ama_village_cache_${safeToken}`, snapshot, 3_500_000);
 }
 
 export function loadVillageLocalCache(villageToken: string): VillageLocalCacheSnapshot | null {
@@ -423,11 +417,8 @@ export function ensureVillageToken(babyName: string, uid?: string): string {
   const existing = getStoredVillageToken();
   if (existing) return existing;
   const generated = generateNewVillageToken(babyName, uid);
-  try {
-    localStorage.setItem('ama_village_sync_token', generated);
-  } catch (err) {
-    console.warn('Unable to persist village token:', err);
-  }
+  const safeToken = sanitizeStorageToken(generated);
+  if (safeToken) setSafeStorageItem('ama_village_sync_token', safeToken, 128);
   return generated;
 }
 
@@ -606,16 +597,10 @@ export async function ensureVillageConnection(params: {
     villageData = villageSnap.data() as VillageHubDoc;
   }
 
-  try {
-    const safeToken = /^[a-zA-Z0-9_-]{1,128}$/.test(villageToken) ? villageToken : '';
-    const safeOwnerId = typeof villageData.ownerId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(villageData.ownerId)
-      ? villageData.ownerId
-      : '';
-    if (safeToken) localStorage.setItem('ama_village_sync_token', safeToken);
-    if (safeOwnerId) localStorage.setItem('ama_village_owner_id', safeOwnerId);
-  } catch (err) {
-    console.warn('Unable to store active village connection:', err);
-  }
+  const safeToken = sanitizeStorageToken(villageToken);
+  const safeOwnerId = sanitizeStorageToken(villageData.ownerId);
+  if (safeToken) setSafeStorageItem('ama_village_sync_token', safeToken, 128);
+  if (safeOwnerId) setSafeStorageItem('ama_village_owner_id', safeOwnerId, 128);
 
   const memberRef = villageSubDocRef(villageToken, 'members', user.uid);
   let memberSnap;

@@ -1,4 +1,5 @@
 import { secureRandomToken } from './ids';
+import { sanitizeStorageText, sanitizeStorageToken, setSafeStorageItem } from './safeStorage';
 
 const DEVICE_STORAGE_KEY = 'ama_device_hardware_id';
 const DEVICE_FP_KEY = 'ama_device_fingerprint_hash';
@@ -32,14 +33,14 @@ export async function getOrGenerateDeviceId(): Promise<string> {
       .join('')
       .slice(0, 24);
 
-    const generatedId = `dev-hw-${fpHash}-${secureRandomToken(8)}`;
-    localStorage.setItem(DEVICE_STORAGE_KEY, generatedId);
-    localStorage.setItem(DEVICE_FP_KEY, fpHash);
+    const generatedId = sanitizeStorageToken(`dev-hw-${fpHash}-${secureRandomToken(8)}`);
+    setSafeStorageItem(DEVICE_STORAGE_KEY, generatedId, 128);
+    setSafeStorageItem(DEVICE_FP_KEY, sanitizeStorageToken(fpHash), 64);
     return generatedId;
   } catch (err) {
     console.warn('Hardware digest unavailable, falling back to random device id:', err);
-    const fallbackId = `dev-hw-${Date.now()}-${secureRandomToken(10)}`;
-    localStorage.setItem(DEVICE_STORAGE_KEY, fallbackId);
+    const fallbackId = sanitizeStorageToken(`dev-hw-${Date.now()}-${secureRandomToken(10)}`);
+    setSafeStorageItem(DEVICE_STORAGE_KEY, fallbackId, 128);
     return fallbackId;
   }
 }
@@ -67,10 +68,6 @@ export function isDeviceLocallyBanned(): boolean {
 }
 
 export function markDeviceAsBanned(reason: string) {
-  try {
-    localStorage.setItem('ama_marketplace_banned', 'true');
-    localStorage.setItem('ama_marketplace_ban_reason', reason);
-  } catch (err) {
-    console.warn('Storage write blocked:', err);
-  }
+  setSafeStorageItem('ama_marketplace_banned', 'true', 16);
+  setSafeStorageItem('ama_marketplace_ban_reason', sanitizeStorageText(reason, 240), 240);
 }

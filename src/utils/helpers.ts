@@ -210,6 +210,42 @@ export const calculateBabyAge = (dobString: string): string => {
   return `${years} Years ${months} ${months === 1 ? 'Month' : 'Months'}`;
 };
 
+export function resolveCaregiverDisplayName(
+  currentUser: any,
+  userRole: string,
+  parentName?: string
+): string {
+  if (currentUser && !currentUser.isAnonymous) {
+    if (currentUser.displayName) return String(currentUser.displayName);
+    if (currentUser.email) {
+      const handle = String(currentUser.email).split('@')[0];
+      return handle.charAt(0).toUpperCase() + handle.slice(1);
+    }
+  }
+  if (userRole === 'nanny') return 'Nanny / Caregiver';
+  if (userRole === 'family') return 'Family Member';
+  return parentName ? `${parentName} (Primary)` : 'Mom (Primary)';
+}
+
+function drawScaledImageToCanvas(img: HTMLImageElement, maxWidth: number): HTMLCanvasElement | null {
+  const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+  const targetW = Math.max(1, Math.round(img.width * scale));
+  const targetH = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+  return canvas;
+}
+
+function extractMemoryImageUrl(item: any): string {
+  if (typeof item?.url === 'string' && item.url.trim()) return item.url;
+  if (typeof item?.image === 'string' && item.image.trim()) return item.image;
+  return '';
+}
+
 export const compressImageFileToDataUrl = (
   file: File,
   maxWidth = 960,
@@ -227,18 +263,11 @@ export const compressImageFileToDataUrl = (
       const img = new Image();
       img.onload = () => {
         try {
-          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-          const targetW = Math.max(1, Math.round(img.width * scale));
-          const targetH = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = targetW;
-          canvas.height = targetH;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
+          const canvas = drawScaledImageToCanvas(img, maxWidth);
+          if (!canvas) {
             resolve(rawUrl);
             return;
           }
-          ctx.drawImage(img, 0, 0, targetW, targetH);
           const compressed = canvas.toDataURL('image/jpeg', quality);
           resolve(compressed.length < rawUrl.length ? compressed : rawUrl);
         } catch {
@@ -287,15 +316,8 @@ export const compressImageForDatabase = async (
         let best = rawUrl;
 
         for (const maxWidth of widths) {
-          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-          const targetW = Math.max(1, Math.round(img.width * scale));
-          const targetH = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = targetW;
-          canvas.height = targetH;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) continue;
-          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const canvas = drawScaledImageToCanvas(img, maxWidth);
+          if (!canvas) continue;
 
           for (const q of qualities) {
             const candidate = canvas.toDataURL('image/jpeg', q);
@@ -356,16 +378,8 @@ export const mergeMemoryRecords = (baseList: any[], incomingList: any[]): any[] 
 
   const mergeEntry = (existing: any, incoming: any, fallbackKey: string) => {
     if (!existing) return incoming;
-    const existingUrl = typeof existing.url === 'string' && existing.url.trim()
-      ? existing.url
-      : typeof existing.image === 'string' && existing.image.trim()
-        ? existing.image
-        : '';
-    const incomingUrl = typeof incoming.url === 'string' && incoming.url.trim()
-      ? incoming.url
-      : typeof incoming.image === 'string' && incoming.image.trim()
-        ? incoming.image
-        : '';
+    const existingUrl = extractMemoryImageUrl(existing);
+    const incomingUrl = extractMemoryImageUrl(incoming);
     const existingTs = new Date(existing.updatedAt || existing.date || 0).getTime() || 0;
     const incomingTs = new Date(incoming.updatedAt || incoming.date || 0).getTime() || 0;
     const newer = incomingTs >= existingTs ? { ...existing, ...incoming } : { ...incoming, ...existing };
@@ -378,17 +392,14 @@ export const mergeMemoryRecords = (baseList: any[], incomingList: any[]): any[] 
     };
   };
 
-  (Array.isArray(baseList) ? baseList : []).forEach((item, idx) => {
-    if (!item || typeof item !== 'object') return;
-    const key = keyOf(item, idx);
-    map.set(key, mergeEntry(map.get(key), item, key));
-  });
-
-  (Array.isArray(incomingList) ? incomingList : []).forEach((item, idx) => {
-    if (!item || typeof item !== 'object') return;
-    const key = keyOf(item, idx);
-    map.set(key, mergeEntry(map.get(key), item, key));
-  });
+  for (const list of [baseList, incomingList]) {
+    if (!Array.isArray(list)) continue;
+    list.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      const key = keyOf(item, idx);
+      map.set(key, mergeEntry(map.get(key), item, key));
+    });
+  }
 
   return Array.from(map.values()).sort(
     (a, b) => (new Date(b?.date || 0).getTime() || 0) - (new Date(a?.date || 0).getTime() || 0)

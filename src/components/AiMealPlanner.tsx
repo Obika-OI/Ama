@@ -14,6 +14,7 @@ import { LocalMarketMap } from './LocalMarketMap';
 
 import { GlobalLocation, GlobalLocationPickerModal, POPULAR_GLOBAL_LOCATIONS } from './GlobalLocationPickerModal';
 import { apiFetch } from '../utils/apiClient';
+import { setSafeJsonStorageItem } from '../utils/safeStorage';
 
 interface AiMealPlannerProps {
   babyAge: string;
@@ -225,7 +226,7 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
 
       setPlanData(normalizedParsed);
       try {
-        localStorage.setItem('ama_ai_weekly_meal_plan', JSON.stringify(normalizedParsed));
+        setSafeJsonStorageItem('ama_ai_weekly_meal_plan', normalizedParsed);
       } catch {
         // Ignore storage quota errors
       }
@@ -649,10 +650,9 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
                         const isChecked = checkedGroceries.includes(item.name);
                         const inputId = `grocery-${aisle.category}-${itemIdx}`.replaceAll(/\s+/g, '-').toLowerCase();
                         return (
-                          <label
+                          <div
                             key={`${aisle.category}-${item.name}-${itemIdx}`}
-                            htmlFor={inputId}
-                            className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
+                            className={`flex items-center justify-between p-3 rounded-2xl border transition-all select-none ${
                               isChecked
                                 ? 'bg-primary/5 border-primary/20 line-through text-gray-400'
                                 : 'bg-gray-50/80 border-gray-100 text-gray-800 hover:bg-gray-100'
@@ -667,14 +667,14 @@ export const AiMealPlanner: React.FC<AiMealPlannerProps> = ({
                                 className="w-4 h-4 rounded text-primary accent-primary cursor-pointer"
                               />
                               <div>
-                                <p className="text-xs font-bold">{item.name}</p>
+                                <label htmlFor={inputId} className="text-xs font-bold block cursor-pointer">{item.name}</label>
                                 <p className="text-[10px] text-gray-500 font-medium">Quantity: {item.quantity}</p>
                               </div>
                             </div>
                             <span className="text-xs font-black text-primary">
                               ~{item.currency}{item.estCost}
                             </span>
-                          </label>
+                          </div>
                         );
                       })}
                     </div>

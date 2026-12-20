@@ -364,19 +364,19 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <label htmlFor="contact-agree" className="flex items-start gap-2 cursor-pointer select-none">
+                  <div className="flex items-start gap-2 select-none">
                     <input
                       id="contact-agree"
                       type="checkbox"
                       name="agreeToTerms"
                       checked={formData.agreeToTerms}
                       onChange={handleInputChange}
-                      className="mt-0.5 rounded text-primary focus:ring-primary"
+                      className="mt-0.5 rounded text-primary focus:ring-primary cursor-pointer"
                     />
-                    <span className="text-[11px] text-slate-600 leading-snug">
+                    <label htmlFor="contact-agree" className="text-[11px] text-slate-600 leading-snug cursor-pointer">
                       {formConsent.body}
-                    </span>
-                  </label>
+                    </label>
+                  </div>
                   {errors.agreeToTerms && (
                     <p className="text-sky-500 text-[10px] font-bold">{errors.agreeToTerms}</p>
                   )}

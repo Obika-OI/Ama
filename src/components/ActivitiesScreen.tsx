@@ -7,6 +7,7 @@ import { Activity } from '../types';
 import { secureShuffle } from '../utils/ids';
 import { Trash2 } from 'lucide-react';
 import { apiFetch } from '../utils/apiClient';
+import { sanitizeStorageText, setSafeJsonStorageItem, setSafeStorageItem } from '../utils/safeStorage';
 
 export const ActivitiesScreen = ({ 
   onBack,
@@ -160,7 +161,7 @@ export const ActivitiesScreen = ({
 
   useEffect(() => {
     if (propCheckedMilestones === undefined) {
-      localStorage.setItem('child_milestones', JSON.stringify(checkedMilestones));
+      setSafeJsonStorageItem('child_milestones', checkedMilestones);
     }
   }, [checkedMilestones, propCheckedMilestones]);
 
@@ -212,9 +213,9 @@ export const ActivitiesScreen = ({
   const [growthNotes, setGrowthNotes] = useState('');
 
   // Local Sync Effects (when using standalone fallback states)
-  useEffect(() => { if (propQuestTimeToday === undefined) localStorage.setItem('quest_today', questTimeToday.toString()); }, [questTimeToday, propQuestTimeToday]);
-  useEffect(() => { if (propQuestLogs === undefined) localStorage.setItem('quest_logs', JSON.stringify(questLogs)); }, [questLogs, propQuestLogs]);
-  useEffect(() => { if (propReadingLogs === undefined) localStorage.setItem('reading_logs', JSON.stringify(readingLogs)); }, [readingLogs, propReadingLogs]);
+  useEffect(() => { if (propQuestTimeToday === undefined) setSafeStorageItem('quest_today', sanitizeStorageText(questTimeToday.toString(), 512)); }, [questTimeToday, propQuestTimeToday]);
+  useEffect(() => { if (propQuestLogs === undefined) setSafeJsonStorageItem('quest_logs', questLogs); }, [questLogs, propQuestLogs]);
+  useEffect(() => { if (propReadingLogs === undefined) setSafeJsonStorageItem('reading_logs', readingLogs); }, [readingLogs, propReadingLogs]);
 
   // Daily Quest Stopwatch logic
   useEffect(() => {

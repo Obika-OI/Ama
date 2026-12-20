@@ -15,6 +15,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { loadGoogleMapsScript, geocodeAddressList, reverseGeocodeCoords } from '../utils/googleMaps';
 import { fetchLocationRealitiesData, resolveCoordsToGlobalLocation } from '../utils/locationGps';
+import { setSafeJsonStorageItem } from '../utils/safeStorage';
 
 export interface GlobalLocation {
   name: string;
@@ -399,7 +400,7 @@ export const GlobalLocationPickerModal: React.FC<GlobalLocationPickerModalProps>
 
   const handleApply = () => {
     onSelectLocation(selectedLoc);
-    localStorage.setItem('ama_global_location', JSON.stringify(selectedLoc));
+    setSafeJsonStorageItem('ama_global_location', selectedLoc);
     onClose();
   };
 

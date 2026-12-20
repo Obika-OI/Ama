@@ -22,6 +22,8 @@ import { EPDSTool } from './EPDSTool';
 import { db } from '../firebase';
 import { collection, doc, setDoc, query, where, onSnapshot } from 'firebase/firestore';
 import { apiFetch } from '../utils/apiClient';
+import { sanitizeStorageText, setSafeStorageItem } from '../utils/safeStorage';
+import motherCareData from '../constants/data/motherCareData.json';
 
 interface MotherCareScreenProps {
   onBack: () => void;
@@ -42,124 +44,8 @@ export interface WellnessPostpartumRecipe {
   recommendedTiming: string;
 }
 
-const GLOBAL_WELLNESS_RECIPES: WellnessPostpartumRecipe[] = [
-  {
-    id: 'restorative_broth',
-    title: 'High-Collagen Restorative Bone & Vegetable Broth',
-    category: 'Tissue Repair & Hydration',
-    healthBenefit: 'Rich in glycine, proline, and electrolytes to accelerate perineal and cesarean tissue remodeling while providing fluid volume for blood plasma restoration.',
-    keyNutrients: ['Collagen & Glycine', 'Bioavailable Zinc', 'Sodium & Potassium Electrolytes'],
-    ingredients: [
-      '1 kg grass-fed marrow bones or rich vegetable stock base',
-      '2 carrots, sliced thickly',
-      '2 stalks celery, chopped',
-      '1 large onion, quartered',
-      '3 cloves crushed garlic & 1 inch fresh sliced ginger',
-      '1 tbsp apple cider vinegar (extracts bone minerals)',
-      '1 tsp sea salt & fresh parsley sprigs'
-    ],
-    instructions: [
-      'Roast bones in an oven at 200°C (400°F) for 25 minutes for deep flavor.',
-      'Place roasted bones or vegetables into a large stock pot or slow cooker with vinegar and cold filtered water.',
-      'Bring to a gentle rolling boil, skim off foam, then lower to a very low simmer for 6 to 12 hours.',
-      'Add fresh carrots, celery, garlic, and ginger during the final 2 hours of simmering.',
-      'Strain through a fine sieve, season with sea salt, and sip warm in mugs throughout the day.'
-    ],
-    recommendedTiming: 'Days 1 through 40 postpartum; ideal warm morning and bedtime drink.'
-  },
-  {
-    id: 'iron_rich_stew',
-    title: 'Iron-Rich Spinach, Sweet Potato & Red Lentil Stew',
-    category: 'Anemia Recovery & Cellular Energy',
-    healthBenefit: 'Combines bioavailable plant iron and folate with vitamin C-rich tomatoes and sweet potatoes to enhance non-heme iron absorption and combat postpartum fatigue.',
-    keyNutrients: ['Non-Heme Iron', 'Folate (Vitamin B9)', 'Dietary Fiber', 'Beta-Carotene'],
-    ingredients: [
-      '1 cup dry red split lentils, rinsed',
-      '1 large sweet potato, diced small',
-      '3 cups fresh baby spinach or chopped dark leafy greens',
-      '1 can crushed plum tomatoes (vitamin C catalyst)',
-      '1 medium yellow onion & 2 cloves minced garlic',
-      '1 tsp cumin, 1/2 tsp turmeric, and 1/2 tsp mild sweet paprika',
-      '3 cups low-sodium vegetable or chicken broth'
-    ],
-    instructions: [
-      'Sauté onion and garlic in olive oil in a deep pot over medium heat until fragrant and translucent.',
-      'Add cumin, turmeric, sweet paprika, and diced sweet potato, stirring for 2 minutes.',
-      'Pour in rinsed red lentils, crushed tomatoes, and warm broth. Bring to a gentle boil.',
-      'Reduce heat to low, cover, and simmer for 20 minutes until sweet potatoes and lentils are tender.',
-      'Stir in fresh spinach in batches until wilted. Squeeze fresh lemon juice over the bowl right before serving to maximize iron bioavailability.'
-    ],
-    recommendedTiming: 'Weeks 1 to 12 postpartum; excellent midday lunch for sustained stamina.'
-  },
-  {
-    id: 'golden_oat_porridge',
-    title: 'Galactagogue Golden Oat, Seed & Cinnamon Porridge',
-    category: 'Lactation & Endocrine Support',
-    healthBenefit: 'Whole rolled oats contain beta-glucan fiber, iron, and plant saponins naturally associated with stimulating prolactin secretion and maintaining steady blood glucose.',
-    keyNutrients: ['Beta-Glucan Soluble Fiber', 'Alpha-Linolenic Acid (Omega-3)', 'Magnesium & B-Vitamins'],
-    ingredients: [
-      '1 cup rolled oats (certified gluten-free if sensitive)',
-      '2 cups warm water or unsweetened almond/oat milk',
-      '1 tbsp ground flaxseeds & 1 tbsp chia seeds',
-      '1/2 tsp ground turmeric & 1/4 tsp Ceylon cinnamon',
-      '1 pinch freshly ground black pepper (enhances turmeric absorption)',
-      '1 tbsp pure maple syrup or date syrup',
-      '1 tbsp almond butter or crushed walnuts for healthy fats'
-    ],
-    instructions: [
-      'Combine oats, ground flaxseed, turmeric, cinnamon, black pepper, and liquid in a small saucepan.',
-      'Simmer gently over low-medium heat for 5 to 7 minutes, stirring continuously until thick and creamy.',
-      'Remove from heat and stir in chia seeds, allowing them to swell for 2 minutes.',
-      'Top with almond butter, a drizzle of pure maple syrup, and sliced banana or warm berries.'
-    ],
-    recommendedTiming: 'Daily breakfast throughout breastfeeding and postpartum recovery.'
-  },
-  {
-    id: 'anti_inflammatory_soup',
-    title: 'Warming Anti-Inflammatory Ginger & Turmeric Broth Bowl',
-    category: 'Uterine Healing & Digestion',
-    healthBenefit: 'Active gingerols and curcumin promote gentle digestive motility, reduce systemic inflammatory markers, and ease postpartum intestinal sluggishness.',
-    keyNutrients: ['Curcuminoids', 'Gingerols', 'Lean Protein', 'Potassium'],
-    ingredients: [
-      '300g boneless chicken breast or firm tofu, cubed',
-      '2 tbsp freshly grated ginger root',
-      '1 tbsp freshly grated or powdered turmeric',
-      '4 cups clear chicken or vegetable broth',
-      '1 cup sliced button or shiitake mushrooms',
-      '1 cup chopped bok choy or tender local greens',
-      '1 tsp toasted sesame oil & sliced scallions for garnish'
-    ],
-    instructions: [
-      'Warm sesame oil in a medium saucepan and briefly sauté fresh ginger and turmeric for 60 seconds.',
-      'Pour in broth and bring to a gentle simmer.',
-      'Add cubed chicken breast or tofu and mushrooms; simmer gently for 8 to 10 minutes until chicken is cooked through.',
-      'Add bok choy during the final 2 minutes so greens retain vibrant chlorophyll and crispness.',
-      'Ladle into a bowl and garnish with fresh scallions. Serve piping hot.'
-    ],
-    recommendedTiming: 'Weeks 1 through 8; especially beneficial following delivery for gentle digestive recovery.'
-  },
-  {
-    id: 'cellular_hydration_infusion',
-    title: 'Cellular Electrolyte & Galactagogue Herbal Infusion',
-    category: 'Breast Milk Volume & Fluid Balance',
-    healthBenefit: 'Provides isotonic electrolytes without refined sugar spikes to support maternal milk synthesis, which demands an additional 700 to 1,000 mL of fluids daily.',
-    keyNutrients: ['Electrolyte Potassium & Sodium', 'Magnesium Citrate', 'Trace Minerals'],
-    ingredients: [
-      '500 ml pure unsweetened coconut water',
-      '500 ml cold filtered water or warm nettle/fennel herbal tea',
-      'Fresh juice of 1 whole orange and 1/2 lime',
-      '1/8 tsp Himalayan pink salt or sea salt',
-      '1 tsp raw honey or pure agave (optional)'
-    ],
-    instructions: [
-      'Brew nettle or fennel tea and allow to cool to room temperature (or use cold filtered water).',
-      'In a 1-liter glass pitcher or water bottle, combine coconut water, herbal infusion, fresh orange juice, and lime juice.',
-      'Add the pinch of pink salt and whisk thoroughly until dissolved.',
-      'Keep chilled in the refrigerator or sip at room temperature throughout nursing sessions.'
-    ],
-    recommendedTiming: 'Sip steadily throughout the day alongside meals, targeting 3+ liters of total fluid intake.'
-  }
-];
+const GLOBAL_WELLNESS_RECIPES: WellnessPostpartumRecipe[] =
+  motherCareData.wellnessRecipes as WellnessPostpartumRecipe[];
 
 export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({ 
   onBack, 
@@ -190,161 +76,8 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
     step3Detail: string;
   }
 
-  const BREATHING_ROUTINES: BreathingRoutine[] = [
-    {
-      id: 'calming-478',
-      emoji: '🌬️',
-      title: '4-7-8 Diaphragmatic Postpartum Breathing & Calming',
-      badge: 'Relaxation & Grounding Resource',
-      focusTag: 'Cortisol Reset',
-      inhaleSec: 4,
-      holdSec: 7,
-      exhaleSec: 8,
-      description: 'Restorative nervous-system down-regulation to soothe exhaustion, ease tension, and prepare for sleep.',
-      step1Title: 'Inhale gently through nose for 4 seconds:',
-      step1Detail: 'Feel your lower ribcage and abdomen naturally expand without tensing shoulders.',
-      step2Title: 'Hold breath comfortably for 7 seconds:',
-      step2Detail: 'Oxygenates maternal bloodstream and lowers circulating adrenalin and cortisol.',
-      step3Title: 'Slow woosh exhale through mouth for 8 seconds:',
-      step3Detail: 'Activates parasympathetic vagus nerve response for immediate exhaustion relief.'
-    },
-    {
-      id: 'diaphragmatic-ribcage',
-      emoji: '🌬️',
-      title: 'Diaphragmatic Ribcage Breathing',
-      badge: 'Mobility & Breath Sync',
-      focusTag: '360° Rib Expansion',
-      inhaleSec: 4,
-      holdSec: 2,
-      exhaleSec: 6,
-      description: 'Sit comfortably upright. Inhale deeply expanding the 360-degree lower ribs and relaxing the pelvic floor. Gently exhale, letting the pelvic floor naturally recoil. Practice 5 minutes daily.',
-      step1Title: '360° Ribcage Inhale (4 seconds):',
-      step1Detail: 'Breathe wide into the sides and back of your lower ribs while softening the belly and pelvic floor.',
-      step2Title: 'Soft Expansion Pause (2 seconds):',
-      step2Detail: 'Hold gently at the top of the breath without clenching your jaw, neck, or shoulders.',
-      step3Title: 'Gentle Pelvic Recoil Exhale (6 seconds):',
-      step3Detail: 'Purse lips softly and exhale slowly, allowing the pelvic floor to lift naturally upward.'
-    },
-    {
-      id: 'transverse-ab',
-      emoji: '🧘‍♀️',
-      title: 'Transverse Abdominal Engagement',
-      badge: 'Deep Core Reconnection',
-      focusTag: 'Diastasis Safe',
-      inhaleSec: 4,
-      holdSec: 2,
-      exhaleSec: 6,
-      description: 'On a gentle exhale, draw the lower belly slightly inward toward the spine as if zipping a gentle corset. Do not hold your breath. Ideal for safe recovery with diastasis recti.',
-      step1Title: 'Relaxed Belly Inhale (4 seconds):',
-      step1Detail: 'Let your lower abdomen and pelvic floor completely soften and lengthen as air fills your ribs.',
-      step2Title: 'Alignment Check (2 seconds):',
-      step2Detail: 'Stack ribs over pelvis and keep your tailbone neutral before engaging deep core muscles.',
-      step3Title: 'Corset Zip Exhale (6 seconds):',
-      step3Detail: 'Exhale steadily from bottom to top, gently hugging hip bones inward toward midline.'
-    },
-    {
-      id: 'pelvic-tilts',
-      emoji: '🦴',
-      title: 'Pelvic Tilts & Neutral Spine Alignment',
-      badge: 'Postural Reset',
-      focusTag: 'Lower Back Relief',
-      inhaleSec: 4,
-      holdSec: 3,
-      exhaleSec: 6,
-      description: 'Lie supine with knees bent or stand against a wall. Gently rock the pelvis backward to flatten the lower back on exhale, releasing pregnancy swayback and lumbar compression.',
-      step1Title: 'Neutral Arch Inhale (4 seconds):',
-      step1Detail: 'Let the pelvis tip slightly forward to feel a small, comfortable natural curve under your lower back.',
-      step2Title: 'Pause & Soften Hips (3 seconds):',
-      step2Detail: 'Relax glutes and hip flexors while keeping both shoulder blades resting flat.',
-      step3Title: 'Imprint Spine Exhale (6 seconds):',
-      step3Detail: 'Exhale slowly while tilting pubic bone toward ribs, lengthening the lower back against the mat.'
-    },
-    {
-      id: 'heel-slides',
-      emoji: '🦵',
-      title: 'Supine Heel Slides & Core Stabilization',
-      badge: 'Low-Load Core Control',
-      focusTag: 'C-Section & Vaginal Safe',
-      inhaleSec: 4,
-      holdSec: 2,
-      exhaleSec: 5,
-      description: 'With knees bent on the floor, slowly slide one heel out during a steady exhale without letting ribs flare or back arch. Builds controlled stability without abdominal coning.',
-      step1Title: 'Prepare & Lengthen Inhale (4 seconds):',
-      step1Detail: 'Breathe into lower ribs with both feet planted hip-width apart and torso completely relaxed.',
-      step2Title: 'Core Anchor Pause (2 seconds):',
-      step2Detail: 'Rest hands lightly on hip bones to monitor that the pelvis stays level and still.',
-      step3Title: 'Heel Slide Out Exhale (5 seconds):',
-      step3Detail: 'Engage lower belly gently and slide one heel out along the floor, then draw it back smoothly.'
-    },
-    {
-      id: 'cat-cow-flow',
-      emoji: '🐈',
-      title: 'Cat-Cow Thoracic & Pelvic Flow',
-      badge: 'Spine & Milk-Flow Mobility',
-      focusTag: 'Rib & Spine Mobility',
-      inhaleSec: 5,
-      holdSec: 2,
-      exhaleSec: 6,
-      description: 'On hands and knees (with folded towel under wrists/knees if needed), alternate gentle chest opening and rounded spine stretches synchronized to long breath cycles.',
-      step1Title: 'Cow Pose Opening Inhale (5 seconds):',
-      step1Detail: 'Soften belly downward, lift sternum forward, and spread sit-bones wide to release pelvic tension.',
-      step2Title: 'Gentle Crown Lift (2 seconds):',
-      step2Detail: 'Hold the open chest position gently without crunching the back of your neck.',
-      step3Title: 'Cat Rounding Exhale (6 seconds):',
-      step3Detail: 'Press palms softly into mat, tuck tailbone under, and breathe stretch into upper shoulder blades.'
-    },
-    {
-      id: 'glute-bridge',
-      emoji: '🌉',
-      title: 'Supported Glute Bridge & Pelvic Floor Lift',
-      badge: 'Posterior Chain Support',
-      focusTag: 'Hip & Pelvic Support',
-      inhaleSec: 4,
-      holdSec: 3,
-      exhaleSec: 6,
-      description: 'Press gently through heels to lift hips only a few inches on exhale while squeezing a soft pillow between knees. Supports weakened postpartum glutes and sacroiliac joints.',
-      step1Title: 'Grounded Floor Inhale (4 seconds):',
-      step1Detail: 'Relax tailbone on the floor and soften thighs and pelvic floor completely.',
-      step2Title: 'Top-of-Bridge Hold (3 seconds):',
-      step2Detail: 'During the hold or peak lift, keep ribs down in line with hips without overarching.',
-      step3Title: 'Lift & Lower Control Exhale (6 seconds):',
-      step3Detail: 'Exhale while lifting hips softly via glutes, then lower vertebra by vertebra on next breath.'
-    },
-    {
-      id: 'flat-walking',
-      emoji: '🚶‍♀️',
-      title: 'Progressive Flat-Surface Walking',
-      badge: 'Gradual Endurance',
-      focusTag: 'Circulation & Mood',
-      inhaleSec: 4,
-      holdSec: 1,
-      exhaleSec: 5,
-      description: 'Begin with 10 minutes of gentle, leisurely strolls on flat ground. Stop immediately if lochia flow increases or changes back to bright red, which indicates excess exertion.',
-      step1Title: '4-Step Nasal Inhale (4 seconds):',
-      step1Detail: 'Match your inhale smoothly across 4 relaxed footsteps while keeping posture tall and ribcage stacked.',
-      step2Title: 'Natural Stride Transition (1 second):',
-      step2Detail: 'Keep arms swinging gently by your sides—avoid gripping stroller handles with hunched shoulders.',
-      step3Title: '5-Step Steady Exhale (5 seconds):',
-      step3Detail: 'Release breath steadily over 5 steps, checking that pelvic pressure feels light and supported.'
-    },
-    {
-      id: 'nursing-ergonomics',
-      emoji: '💆‍♀️',
-      title: 'Nursing Ergonomics & Upper Back Release',
-      badge: 'Neck & Shoulder Decompression',
-      focusTag: 'Feeding Posture',
-      inhaleSec: 4,
-      holdSec: 3,
-      exhaleSec: 7,
-      description: 'Always bring baby up to the breast/bottle using firm pillows rather than hunching down. Perform gentle chin tucks and shoulder blade squeezes to counteract postural neck strain.',
-      step1Title: 'Chest Expansion Inhale (4 seconds):',
-      step1Detail: 'Sit tall against chair support and draw shoulders down away from ears while opening collarbones.',
-      step2Title: 'Chin Tuck & Blade Squeeze (3 seconds):',
-      step2Detail: 'Gently glide chin backward and press shoulder blades lightly together behind your heart.',
-      step3Title: 'Long Jaw-Relaxing Exhale (7 seconds):',
-      step3Detail: 'Drop tension from temples, jaw, and trapezius muscles during a slow 7-second exhale.'
-    }
-  ];
+  const BREATHING_ROUTINES: BreathingRoutine[] =
+    motherCareData.breathingRoutines as BreathingRoutine[];
 
   const MOBILITY_CARDS = BREATHING_ROUTINES.filter((r) => r.id !== 'calming-478');
   const breathVisualizerRef = React.useRef<HTMLDivElement | null>(null);
@@ -487,7 +220,7 @@ export const MotherCareScreen: React.FC<MotherCareScreenProps> = ({
     } else {
       const endsAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
       setRemSleepEndTime(endsAt);
-      localStorage.setItem('ama_maternal_rem_sleep_end', endsAt);
+      setSafeStorageItem('ama_maternal_rem_sleep_end', sanitizeStorageText(endsAt, 512));
     }
   };
 
