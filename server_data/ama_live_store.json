@@ -929,6 +929,15 @@
   "contactMessages": [],
   "adminAlerts": [
     {
+      "id": "alt-1797730242084-13d305",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797730242084",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-20T01:30:42.084Z"
+    },
+    {
       "id": "alt-1797694472533-344cc4",
       "severity": "info",
       "category": "support",
@@ -993,10 +1002,10 @@
     }
   ],
   "adminCredential": {
-    "salt": "2a792420b803e2095862a0a077361ba4",
-    "hash": "6809da0bd6d6490a2c7ec2667e1522ad683cd53ec55c085cd69eaf8bd2d5b23bc1b19896507e0bf08ba8f6923fd546dac599d151314551c86bf71d91d20b8014",
+    "salt": "a84a9415a78f12f9057e452c439a117a",
+    "hash": "c7913f0273339f6a3e8410442dfd7d480530dfad367bd85535c42bcb56eae49ebdfa3a4dbb8c61b21a71cd777d4d2dd5b5aa21bd3cc5cdc08d2c8354b2d60a3f",
     "isCustomPassword": true,
-    "updatedAt": "2026-12-19T15:33:42.541Z"
+    "updatedAt": "2026-12-20T01:26:54.489Z"
   },
   "adminLockouts": {}
 }

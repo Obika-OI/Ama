@@ -193,17 +193,25 @@ export default function App() {
     void reloadCmsContent();
   }, [reloadCmsContent]);
 
-  const refreshAdminStatus = useCallback(async () => {
+  const lastFocusAuthCheckRef = useRef<number>(0);
+
+  const refreshAdminStatus = useCallback(async (forceTokenRefresh = false) => {
     try {
       let tokenToVerify: string | null = superAdminToken || getInMemoryAdminToken();
       if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        const prevVerified = Boolean(auth.currentUser.emailVerified);
         try {
           await auth.currentUser.reload();
-          setCurrentUser(auth.currentUser);
         } catch {
           // Ignore reload error when offline
         }
-        const fbToken = await auth.currentUser.getIdToken(true).catch(() => null);
+        const nowVerified = Boolean(auth.currentUser.emailVerified);
+        if (nowVerified !== prevVerified) {
+          setCurrentUser(auth.currentUser);
+        }
+        const fbToken = await auth.currentUser
+          .getIdToken(forceTokenRefresh || (nowVerified && !prevVerified))
+          .catch(() => null);
         if (fbToken) {
           const fbStatus = await fetchSuperAdminStatus(fbToken);
           if (fbStatus.isSuperAdmin) {
@@ -229,13 +237,15 @@ export default function App() {
     }
   }, [superAdminToken]);
 
-  // Auto-refresh verification state when user returns to tab after clicking email verification link
+  // Auto-refresh verification state when user returns to tab after clicking email verification link (throttled)
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (!auth.currentUser || auth.currentUser.isAnonymous) return;
+      if (Date.now() - lastFocusAuthCheckRef.current < 30_000) return;
       if (!auth.currentUser.emailVerified || (serverAdminStatus.isSuperAdmin && !serverAdminStatus.isVerifiedFirebaseSuperAdmin)) {
-        void refreshAdminStatus();
+        lastFocusAuthCheckRef.current = Date.now();
+        void refreshAdminStatus(false);
       }
     };
     window.addEventListener('focus', handleVisibilityOrFocus);
@@ -3052,6 +3062,7 @@ export default function App() {
                   }
                 }
 
+                lastAppliedCloudTimeRef.current = cloudTime;
                 localStorage.setItem('lastLocalUpdate', cloudTime.toString());
 
                 setTimeout(() => setIsSyncing(false), 500);
@@ -3075,8 +3086,10 @@ export default function App() {
   }, [isSuperAdmin, currentUser, isInitialLoadComplete, isOnline, showOnboarding, isViewingRemoteVillage]);
 
   const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastAppliedCloudTimeRef = useRef<number>(0);
+  const lastSyncedPayloadSigRef = useRef<string>('');
 
-  // Auto Cloud Sync Effect with network state check and conflict resolution
+  // Auto Cloud Sync Effect with network state check, echo suppression, and conflict resolution
   // Guarded so viewing someone else's baby village or monitoring as Super Admin NEVER writes personal /users/{uid} child logs
   useEffect(() => {
     const isOnboarded = localStorage.getItem('ama_onboarded') === 'true';
@@ -3086,6 +3099,17 @@ export default function App() {
 
     syncTimeoutRef.current = setTimeout(async () => {
       try {
+        const statePayload = buildCloudStatePayload();
+        const serializedPayload = JSON.stringify(statePayload);
+        // Skip redundant reads/writes when nothing changed locally or when state only reflected an incoming snapshot
+        if (serializedPayload === lastSyncedPayloadSigRef.current) {
+          return;
+        }
+        if (lastLocalUpdate <= lastAppliedCloudTimeRef.current) {
+          lastSyncedPayloadSigRef.current = serializedPayload;
+          return;
+        }
+
         const userDocRef = doc(db, 'users', currentUser.uid);
         let docSnap;
         try {
@@ -3109,6 +3133,7 @@ export default function App() {
           if (!cloudData.decryptionError && cloudTime > localTime) {
             // Cloud is newer: apply cloud state to resolve conflicts
             proceedWithWrite = false;
+            lastAppliedCloudTimeRef.current = cloudTime;
             if (cloudData.babyName !== undefined) setBabyName(cloudData.babyName);
             if (cloudData.parentName !== undefined) setParentName(cloudData.parentName);
             if (cloudData.parentDob !== undefined) setParentDob(cloudData.parentDob);
@@ -3121,8 +3146,7 @@ export default function App() {
         }
 
         if (proceedWithWrite) {
-          const statePayload = buildCloudStatePayload();
-          const encryptedPayload = await encryptStringAsync(JSON.stringify(statePayload));
+          const encryptedPayload = await encryptStringAsync(serializedPayload);
           const { villageIndex, ownedVillageIds, joinedVillageIds } = buildUserVillageIndex(loadVillageConnections());
           try {
             await setDoc(userDocRef, {
@@ -3133,6 +3157,7 @@ export default function App() {
               joinedVillageIds,
               updatedAt: new Date(lastLocalUpdate).toISOString()
             });
+            lastSyncedPayloadSigRef.current = serializedPayload;
           } catch (err) {
             try {
               handleFirestoreError(err, OperationType.WRITE, `users/${currentUser.uid}`);

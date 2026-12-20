@@ -121,8 +121,13 @@ export default defineConfig(() => {
           ]
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024
+          globPatterns: ['**/*.{js,css,ico,png,svg}'],
+          globIgnores: ['**/vendor-pdf*', '**/vendor-charts*', '**/SuperAdminStudio*', '**/*.html'],
+          navigateFallback: null,
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024
         }
       }),
       amaSubresourceIntegrityPlugin(),

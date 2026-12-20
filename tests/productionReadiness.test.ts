@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 process.env.AMA_DISABLE_ADMIN_FIRESTORE = "1";
@@ -11,7 +13,11 @@ import {
   extractPubSubMessages,
   parseRedisUrl,
 } from "../server/redisPubSub";
-import { setAdminFirestoreForTests } from "../server/firebaseAdmin";
+import {
+  getAdminFirestore,
+  resetAdminAuthCacheForTests,
+  setAdminFirestoreForTests,
+} from "../server/firebaseAdmin";
 import {
   clearAdminAlertsAsync,
   clearAdminLockoutRecords,
@@ -463,5 +469,155 @@ test("admin_lockouts, admin_alerts, and mirror_retry_queue sync across simulated
     liveStore.adminLockouts = prevLockouts;
     liveStore.adminAlerts = prevAlerts;
     savePersistentStore(liveStore);
+  }
+});
+
+test("src and server contain zero runtime imports of external firebase-admin package", () => {
+  const scanDirs = [
+    path.resolve(process.cwd(), "src"),
+    path.resolve(process.cwd(), "server"),
+  ];
+  const collectFiles = (dir: string): string[] => {
+    const out: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...collectFiles(full));
+      else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) out.push(full);
+    }
+    return out;
+  };
+  const files = [
+    ...collectFiles(scanDirs[0]),
+    ...collectFiles(scanDirs[1]),
+    path.resolve(process.cwd(), "server.ts"),
+  ];
+  for (const file of files) {
+    const src = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(
+      src,
+      /firebase-admin\/|from\s+['"]firebase-admin['"]|require\(['"]firebase-admin['"]\)|import\(['"]firebase-admin/i,
+      `Unexpected firebase-admin dependency reference in ${file}`
+    );
+  }
+});
+
+test("PWA Workbox excludes HTML nonces from precache and client Firestore uses auto-detect long polling", () => {
+  const viteConfigSrc = fs.readFileSync(path.resolve(process.cwd(), "vite.config.ts"), "utf8");
+  assert.match(viteConfigSrc, /navigateFallback:\s*null/);
+  assert.match(viteConfigSrc, /cleanupOutdatedCaches:\s*true/);
+  assert.doesNotMatch(viteConfigSrc, /globPatterns:\s*\[\s*'\*\*\/\*\.\{[^}]*html/);
+
+  const firebaseSrc = fs.readFileSync(path.resolve(process.cwd(), "src/firebase.ts"), "utf8");
+  assert.doesNotMatch(firebaseSrc, /experimentalForceLongPolling:\s*true/);
+  assert.match(firebaseSrc, /experimentalAutoDetectLongPolling:\s*true/);
+});
+
+test("zero-dependency Node Service Account adapter exchanges RSA-SHA256 JWT and runs Firestore REST CRUD, queries, transactions, and batches", async () => {
+  const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const tempCredPath = path.join(os.tmpdir(), `ama-sa-test-${Date.now()}.json`);
+  fs.writeFileSync(
+    tempCredPath,
+    JSON.stringify({
+      type: "service_account",
+      client_email: "test-sa@ama-babycare.iam.gserviceaccount.com",
+      private_key: pem,
+      token_uri: "https://oauth2.googleapis.com/token",
+    }),
+    "utf8"
+  );
+
+  const prevDisable = process.env.AMA_DISABLE_ADMIN_FIRESTORE;
+  const prevCreds = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  const origFetch = globalThis.fetch;
+  const recordedCalls: Array<{ url: string; method: string; body?: string; auth?: string }> = [];
+
+  try {
+    delete process.env.AMA_DISABLE_ADMIN_FIRESTORE;
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = tempCredPath;
+    setAdminFirestoreForTests(undefined);
+    resetAdminAuthCacheForTests();
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method || "GET").toUpperCase();
+      const headers = (init?.headers || {}) as Record<string, string>;
+      recordedCalls.push({
+        url,
+        method,
+        body: typeof init?.body === "string" ? init.body : undefined,
+        auth: headers.Authorization || headers.authorization,
+      });
+
+      if (url === "https://oauth2.googleapis.com/token") {
+        assert.match(String(init?.body || ""), /assertion=eyJ/);
+        return new Response(
+          JSON.stringify({ access_token: "ya29.mock-admin-token", expires_in: 3600 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (url.endsWith(":beginTransaction")) {
+        return new Response(JSON.stringify({ transaction: "tx-handle-1" }), { status: 200 });
+      }
+      if (url.endsWith(":commit")) {
+        return new Response(JSON.stringify({ writeResults: [{}] }), { status: 200 });
+      }
+      if (url.endsWith(":runQuery")) {
+        return new Response(
+          JSON.stringify([
+            {
+              document: {
+                name: "projects/ama-babycare/databases/amababy/documents/admin_alerts/alt-1",
+                fields: { id: { stringValue: "alt-1" }, read: { booleanValue: false } },
+              },
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/admin_lockouts/") && method === "GET") {
+        return new Response("Not found", { status: 404 });
+      }
+      return new Response(JSON.stringify({ name: url, fields: {} }), { status: 200 });
+    }) as typeof fetch;
+
+    const db = await getAdminFirestore();
+    assert.ok(db, "Expected pure Node Firestore REST client to initialize");
+
+    await db.collection("admin_alerts").doc("alt-1").set({ id: "alt-1", read: false });
+    await db.collection("admin_alerts").doc("alt-1").set({ read: true }, { merge: true });
+    const qSnap = await db.collection("admin_alerts").orderBy("createdAt", "desc").limit(10).get();
+    assert.equal(qSnap.docs.length, 1);
+    assert.equal(qSnap.docs[0].data().id, "alt-1");
+
+    await db.runTransaction(async (tx) => {
+      const ref = db.collection("admin_lockouts").doc("dev__123");
+      const snap = await tx.get(ref);
+      assert.equal(snap.exists, false);
+      tx.set(ref, { deviceKey: "dev:123", failedAttempts: 1, locked: false });
+    });
+
+    const batch = db.batch();
+    batch.set(db.collection("admin_lockouts").doc("dev__123"), { locked: false }, { merge: true });
+    batch.delete(db.collection("mirror_retry_queue").doc("retry-1"));
+    await batch.commit();
+
+    const tokenExchanges = recordedCalls.filter((c) => c.url === "https://oauth2.googleapis.com/token");
+    assert.equal(tokenExchanges.length, 1);
+    assert.ok(
+      recordedCalls
+        .filter((c) => c.url.includes("firestore.googleapis.com"))
+        .every((c) => c.auth === "Bearer ya29.mock-admin-token")
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+    setAdminFirestoreForTests(undefined);
+    resetAdminAuthCacheForTests();
+    if (prevDisable !== undefined) process.env.AMA_DISABLE_ADMIN_FIRESTORE = prevDisable;
+    else delete process.env.AMA_DISABLE_ADMIN_FIRESTORE;
+    if (prevCreds !== undefined) process.env.GOOGLE_APPLICATION_CREDENTIALS = prevCreds;
+    else delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    if (fs.existsSync(tempCredPath)) fs.unlinkSync(tempCredPath);
   }
 });

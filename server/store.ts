@@ -1188,6 +1188,14 @@ export async function flushPendingMirrorRetries(idToken?: string | null, maxItem
   return flushed;
 }
 
+let inFlightPublicHydratePromise: Promise<{
+  cmsArticlesMerged: number;
+  cmsPagesMerged: number;
+  babyNamesMerged: number;
+  communityMerged: number;
+  marketplaceMerged: number;
+}> | null = null;
+
 export async function ensurePublicStoreHydrated(
   idToken?: string | null,
   viewerUid?: string,
@@ -1195,6 +1203,13 @@ export async function ensurePublicStoreHydrated(
 ): Promise<void> {
   void flushPendingMirrorRetries(idToken);
   if (Date.now() - lastPublicHydrateAt < PUBLIC_HYDRATE_TTL_MS) return;
+
+  if (lastHydratedAt !== null) {
+    // Stale-while-revalidate: serve immediately and refresh in background
+    void hydratePublicStoreFromFirestore(idToken, viewerUid, isSuperAdmin);
+    return;
+  }
+
   await hydratePublicStoreFromFirestore(idToken, viewerUid, isSuperAdmin);
 }
 
@@ -1246,14 +1261,18 @@ export async function hydratePublicStoreFromFirestore(
   communityMerged: number;
   marketplaceMerged: number;
 }> {
+  if (inFlightPublicHydratePromise) {
+    return inFlightPublicHydratePromise;
+  }
   lastPublicHydrateAt = Date.now();
-  const stats = {
-    cmsArticlesMerged: 0,
-    cmsPagesMerged: 0,
-    babyNamesMerged: 0,
-    communityMerged: 0,
-    marketplaceMerged: 0,
-  };
+  const runPromise = (async () => {
+    const stats = {
+      cmsArticlesMerged: 0,
+      cmsPagesMerged: 0,
+      babyNamesMerged: 0,
+      communityMerged: 0,
+      marketplaceMerged: 0,
+    };
   try {
     const authToken = idToken && !idToken.startsWith("adm.") ? idToken : undefined;
     const [
@@ -1529,13 +1548,23 @@ export async function hydratePublicStoreFromFirestore(
       }
     }
 
-    if (dirty) {
-      savePersistentStore(liveStore);
+      if (dirty) {
+        savePersistentStore(liveStore);
+      }
+      lastHydratedAt = new Date().toISOString();
+    } catch (err) {
+      logger.warn("store", "Firestore hydration warning", { error: err });
     }
-    lastHydratedAt = new Date().toISOString();
-  } catch (err) {
-    logger.warn("store", "Firestore hydration warning", { error: err });
+    return stats;
+  })();
+
+  inFlightPublicHydratePromise = runPromise;
+  try {
+    return await runPromise;
+  } finally {
+    if (inFlightPublicHydratePromise === runPromise) {
+      inFlightPublicHydratePromise = null;
+    }
   }
-  return stats;
 }
 

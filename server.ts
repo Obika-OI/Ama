@@ -261,6 +261,7 @@ function sendRenderedHtml(req: Request, res: Response, templateHtml: string): vo
       isPublicContentPage: rendered.isPublicContentPage,
     })
   );
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").end(rendered.html);
 }
 
@@ -305,7 +306,19 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     const distTemplate = fs.readFileSync(path.join(distPath, "index.html"), "utf-8");
-    app.use(express.static(distPath, { index: false }));
+    app.use(
+      express.static(distPath, {
+        index: false,
+        setHeaders(res, filePath) {
+          const baseName = path.basename(filePath);
+          if (baseName === "sw.js" || baseName === "registerSW.js" || baseName === "manifest.webmanifest") {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        },
+      })
+    );
     app.get("*all", (req: Request, res: Response) => {
       sendRenderedHtml(req, res, distTemplate);
     });

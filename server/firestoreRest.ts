@@ -8,7 +8,7 @@ function getFirestoreBaseUrl(): string {
   )}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents`;
 }
 
-function decodeFirestoreValue(val: any): any {
+export function decodeFirestoreValue(val: any): any {
   if (!val || typeof val !== "object") return undefined;
   if ("nullValue" in val) return null;
   if ("stringValue" in val) return String(val.stringValue);
@@ -31,12 +31,14 @@ function decodeFirestoreValue(val: any): any {
   return undefined;
 }
 
-function encodeFirestoreValue(val: any): any {
+export function encodeFirestoreValue(val: any): any {
   if (val === null || val === undefined) return { nullValue: null };
+  if (val instanceof Date) return { timestampValue: val.toISOString() };
   if (typeof val === "string") return { stringValue: val };
   if (typeof val === "boolean") return { booleanValue: val };
   if (typeof val === "number") {
-    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+    if (!Number.isFinite(val)) return { nullValue: null };
+    return Number.isSafeInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
   }
   if (Array.isArray(val)) {
     return { arrayValue: { values: val.map(encodeFirestoreValue) } };
@@ -51,6 +53,24 @@ function encodeFirestoreValue(val: any): any {
     return { mapValue: { fields } };
   }
   return { stringValue: String(val) };
+}
+
+export function decodeFirestoreFields(fields: Record<string, any> | undefined): Record<string, any> {
+  const decoded: Record<string, any> = {};
+  for (const [k, v] of Object.entries(fields || {})) {
+    decoded[k] = decodeFirestoreValue(v);
+  }
+  return decoded;
+}
+
+export function encodeFirestoreFields(data: Record<string, any>): Record<string, any> {
+  const fields: Record<string, any> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (v !== undefined) {
+      fields[k] = encodeFirestoreValue(v);
+    }
+  }
+  return fields;
 }
 
 export async function firestoreRestGetDoc(
