@@ -344,11 +344,9 @@ export const BabyCryAnalyzer: React.FC<BabyCryAnalyzerProps> = ({
       mediaStreamRef.current = null;
     }
     if (audioContextRef.current?.state && audioContextRef.current.state !== 'closed') {
-      try {
-        audioContextRef.current.close();
-      } catch (err) {
+      void audioContextRef.current.close().catch((err) => {
         console.warn('AudioContext close skipped:', err);
-      }
+      });
       audioContextRef.current = null;
     }
     if (animationFrameRef.current) {

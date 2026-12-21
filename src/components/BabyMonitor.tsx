@@ -440,8 +440,9 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
       return monitorMediaKeyRef.current;
     }
     if (!normalizedToken) return null;
-    if (!forceRefresh && monitorMediaKeyPromiseRef.current) {
-      return monitorMediaKeyPromiseRef.current;
+    const pendingKeyPromise = monitorMediaKeyPromiseRef.current;
+    if (!forceRefresh && pendingKeyPromise !== null) {
+      return pendingKeyPromise;
     }
 
     const work = (async () => {
@@ -1276,7 +1277,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
                   }
                 });
               }
-              pushRelayFrameNow();
+              void pushRelayFrameNow();
             } else if (modeRef.current === 'monitor') {
               sendWs({ type: 'set-mode', mode: 'viewer' });
             }
@@ -2023,7 +2024,7 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
 
     // Cross-carrier / strict-NAT encrypted WSS frame relay (~5-6 FPS) when peers aren't direct P2P
     relayTimerRef.current = window.setInterval(() => {
-      pushRelayFrameNow();
+      void pushRelayFrameNow();
     }, 180);
 
     // Periodic calm room check every 60s when enabled
@@ -2465,11 +2466,11 @@ export const BabyMonitor: React.FC<BabyMonitorProps> = ({
                           playsInline
                           onLoadedMetadata={() => {
                             setIsLocalVideoReady(true);
-                            pushRelayFrameNow();
+                            void pushRelayFrameNow();
                           }}
                           onPlaying={() => {
                             setIsLocalVideoReady(true);
-                            pushRelayFrameNow();
+                            void pushRelayFrameNow();
                           }}
                           className="w-full h-full object-cover"
                         />

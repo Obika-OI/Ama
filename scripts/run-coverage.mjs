@@ -55,6 +55,7 @@ if (fs.existsSync(rawLcovPath)) {
     const relPath = sfLine.slice(3).replaceAll("\\", "/");
     if (relPath.startsWith("..") || path.isAbsolute(relPath)) return false;
     if (relPath.startsWith("tests/") || relPath.startsWith("node_modules/")) return false;
+    if (relPath.endsWith(".json")) return false;
     return relPath.startsWith("src/") || relPath.startsWith("server/") || relPath === "server.ts";
   });
 

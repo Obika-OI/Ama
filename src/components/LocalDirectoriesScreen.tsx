@@ -411,7 +411,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
 
   useEffect(() => {
     if (activeTab !== 'baby-names') {
-      fetchServerMapsGrounding(currentLoc, activeTab, appliedQuery);
+      void fetchServerMapsGrounding(currentLoc, activeTab, appliedQuery);
     }
   }, [currentLoc, activeTab, appliedQuery, searchTrigger, fetchServerMapsGrounding]);
 
@@ -665,13 +665,13 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
                         <span>{selectedPlace.address}</span>
                       </p>
                     </div>
-                    {selectedPlace.rating && (
+                    {Boolean(selectedPlace.rating) && (
                       <div className="bg-sky-50 border border-sky-200 px-2.5 py-1 rounded-xl text-right shrink-0">
                         <div className="flex items-center gap-1 text-xs font-black text-sky-800">
                           <Star className="w-3.5 h-3.5 fill-sky-500 text-sky-500" />
                           <span>{selectedPlace.rating.toFixed(1)}</span>
                         </div>
-                        {selectedPlace.userRatingCount && (
+                        {Boolean(selectedPlace.userRatingCount) && (
                           <p className="text-[9px] text-sky-700 font-bold">
                             ({selectedPlace.userRatingCount})
                           </p>
@@ -765,7 +765,7 @@ export const LocalDirectoriesScreen: React.FC<LocalDirectoriesScreenProps> = ({
                           {place.address}
                         </p>
                       </div>
-                      {place.rating && (
+                      {Boolean(place.rating) && (
                         <span className={`text-[10px] font-black px-2 py-0.5 rounded-lg shrink-0 ${
                           selectedPlace?.id === place.id ? 'bg-white/20 text-white' : 'bg-white text-sky-700'
                         }`}>

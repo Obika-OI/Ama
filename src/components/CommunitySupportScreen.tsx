@@ -5485,7 +5485,7 @@ export const CommunitySupportScreen: React.FC<CommunitySupportScreenProps> = ({
                               )}
                             </p>
                             <p className="text-gray-500">Phone: {order.sellerPhone || 'Registered in app'}</p>
-                            {order.sellerProviderLevel && (
+                            {Boolean(order.sellerProviderLevel) && (
                               <p className="text-[10px] text-sky-800 font-bold">
                                 {order.sellerProviderLevel >= 2 ? 'Level 2: Courier Enabled' : 'Level 1: Local Handover'}
                               </p>

@@ -555,7 +555,7 @@ export const ActivityTracker = ({
       }
       const ctx = audioCtxRef.current;
       if (ctx.state === 'suspended') {
-        ctx.resume();
+        void ctx.resume();
       }
 
       const bufferSize = 2 * ctx.sampleRate;
@@ -602,7 +602,7 @@ export const ActivityTracker = ({
     }
     const ctx = audioCtxRef.current;
     if (ctx.state === 'suspended') {
-      ctx.resume();
+      void ctx.resume();
     }
     const parentGain = ctx.createGain();
     parentGain.gain.setValueAtTime(volume * volumeFactor, ctx.currentTime);
@@ -930,7 +930,7 @@ export const ActivityTracker = ({
     return () => {
       stopAllAudio();
       if (audioCtxRef.current) {
-        audioCtxRef.current.close();
+        void audioCtxRef.current.close();
       }
     };
   }, []);
@@ -1074,7 +1074,7 @@ export const ActivityTracker = ({
       mediaStreamRef.current.getTracks().forEach(track => track.stop());
     }
     if (audioContextRef.current) {
-      audioContextRef.current.close();
+      void audioContextRef.current.close();
     }
     setIsListening(false);
     setDecibels(0);
@@ -1093,7 +1093,7 @@ export const ActivityTracker = ({
     return () => {
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
       if (mediaStreamRef.current) mediaStreamRef.current.getTracks().forEach(track => track.stop());
-      if (audioContextRef.current) audioContextRef.current.close();
+      if (audioContextRef.current) void audioContextRef.current.close();
     };
   }, []);
 
