@@ -62,5 +62,5 @@ Follow these simple steps to run the application locally or deploy it to a produ
 The guidance and technology driving Ama are maintained by:
 
 1. Ekenedilichukwu Okoli (Software Developer and engineer)
-2. Ogochukwu Okoli (Nutraceuticals/functional foods scientist and Developer)
+2. Ogochukwu Okoli (Nutraceuticals/functional foods scientist and AI Developer)
 3. Ngozi Obika-Ndiri (Maternal and child health Nurse)
