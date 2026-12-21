@@ -26,19 +26,19 @@ jobs:
 
     steps:
       - name: Checkout repository with full git history
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Type check
         run: npm run lint
@@ -50,11 +50,11 @@ jobs:
         run: npm run build
 
       - name: Authenticate to SonarQube Cloud via GitHub OIDC (secretless)
-        uses: SonarSource/sonarqube-auth-action@v1
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1
         id: auth
 
       - name: Run SonarQube Cloud analysis
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8
         with:
           args: >
             -Dsonar.organization=${{ steps.auth.outputs.organization }}
