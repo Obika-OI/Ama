@@ -4788,6 +4788,7 @@ export default function App() {
   const syncBrowserUrlForScreen = (screen: string, slug?: string, data?: any) => {
     try {
       const publicPathMap: Record<string, string> = {
+        home: '/',
         landing: '/',
         blog: '/blog',
         about: '/about',
@@ -4881,14 +4882,32 @@ export default function App() {
     }
   }, [activeScreen, feedingTrackerTab, showOnboarding]);
 
-  const handleBackFromPublicPage = (targetScreen: string = 'home', useNavigate = true) => {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    const pathname = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
+    const screenParam = (new URLSearchParams(window.location.search).get('screen') || '').toLowerCase();
+    const isAdminUrl =
+      pathname === '/admin' ||
+      pathname === '/admin-studio' ||
+      hash === '#admin' ||
+      hash === '#admin-studio' ||
+      screenParam === 'admin' ||
+      screenParam === 'admin-studio';
+    if (activeScreen !== 'admin-studio' && isAdminUrl) {
+      try {
+        window.history.replaceState({}, '', '/');
+      } catch {
+        // Ignore history API restrictions in embedded frames
+      }
+    }
+  }, [activeScreen]);
+
+  const handleBackFromPublicPage = (targetScreen: string = 'home') => {
     const canReturnToApp = isSuperAdmin || (isAuthenticated && localStorage.getItem('ama_onboarded') === 'true');
     const destination = canReturnToApp ? targetScreen : 'landing';
-    if (useNavigate) {
-      handleNavigate(destination);
-    } else {
-      setActiveScreen(destination);
-    }
+    handleNavigate(destination);
   };
 
   const handleNavigate = (screen: string, data?: any, autoOpenLog?: boolean) => {
@@ -5105,7 +5124,7 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-background font-sans text-gray-900 w-full max-w-7xl mx-auto relative overflow-x-clip transition-all duration-300 pb-28 md:pb-32">
+    <div className={`min-h-screen bg-background font-sans text-gray-900 w-full max-w-7xl mx-auto relative overflow-x-clip transition-all duration-300 ${activeScreen === 'admin-studio' ? '' : 'pb-28 md:pb-32'}`}>
       {hasQuotaExceeded && (
         <div className="bg-sky-50 border-b border-sky-200 text-sky-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-[200] shadow-sm flex items-center justify-center gap-2">
           <span>
@@ -5136,6 +5155,23 @@ export default function App() {
           </div>
         }
       >
+      {activeScreen === 'admin-studio' ? (
+        <div key="admin-studio" className="min-h-screen">
+          <SuperAdminStudio
+            currentUser={currentUser}
+            superAdminToken={superAdminToken}
+            isServerSuperAdmin={serverAdminStatus.isSuperAdmin}
+            isVerifiedFirebaseSuperAdmin={serverAdminStatus.isVerifiedFirebaseSuperAdmin}
+            onRefreshAdminStatus={refreshAdminStatus}
+            onSetSuperAdminToken={updateSuperAdminToken}
+            cmsArticles={cmsArticles}
+            cmsPages={cmsPages}
+            onCmsUpdated={reloadCmsContent}
+            onBack={() => handleBackFromPublicPage('home')}
+            onNavigateApp={(screen, data) => handleNavigate(screen, data)}
+          />
+        </div>
+      ) : (
       <AnimatePresence mode="wait">
         {activeScreen === 'home' && (
           <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -5307,9 +5343,6 @@ export default function App() {
             />
           </motion.div>
         )}
-      </AnimatePresence>
-
-      <AnimatePresence>
         {activeScreen === 'recipe-detail' && selectedMeal && (
           <motion.div key="recipe-detail" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <RecipeDetail 
@@ -5347,6 +5380,7 @@ export default function App() {
           </motion.div>
         )}
         {activeScreen === 'add-recipe' && (
+          <motion.div key="add-recipe" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <AddRecipeScreen 
             onBack={() => setActiveScreen('recipes')}
             onSave={(recipe) => {
@@ -5370,8 +5404,10 @@ export default function App() {
               setActiveScreen('recipes');
             }}
           />
+          </motion.div>
         )}
         {activeScreen === 'activities' && (
+          <motion.div key="activities" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <ActivitiesScreen 
             onBack={() => setActiveScreen('home')} 
             growthLogs={growthLogs}
@@ -5398,6 +5434,7 @@ export default function App() {
             userRole={userRole}
             initialSection={navData?.section}
           />
+          </motion.div>
         )}
         {activeScreen === 'notifications' && (
           <motion.div key="notifications" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -5656,7 +5693,7 @@ export default function App() {
               cmsOverride={cmsPages['safety-guide']}
               isSuperAdmin={isSuperAdmin}
               onEditPage={() => setEditingCmsPageId('safety-guide')}
-              onBack={() => handleBackFromPublicPage('home', false)}
+              onBack={() => handleBackFromPublicPage('home')}
               onNavigateApp={(screen) => handleNavigate(screen)}
               onConnectMealSafety={() => {
                 setFeedingTrackerTab('guide');
@@ -5672,25 +5709,8 @@ export default function App() {
           </motion.div>
         )}
 
-        {activeScreen === 'admin-studio' && (
-          <motion.div key="admin-studio" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="min-h-screen">
-            <SuperAdminStudio
-              currentUser={currentUser}
-              superAdminToken={superAdminToken}
-              isServerSuperAdmin={serverAdminStatus.isSuperAdmin}
-              isVerifiedFirebaseSuperAdmin={serverAdminStatus.isVerifiedFirebaseSuperAdmin}
-              onRefreshAdminStatus={refreshAdminStatus}
-              onSetSuperAdminToken={updateSuperAdminToken}
-              cmsArticles={cmsArticles}
-              cmsPages={cmsPages}
-              onCmsUpdated={reloadCmsContent}
-              onBack={() => handleBackFromPublicPage('home', false)}
-              onNavigateApp={(screen, data) => handleNavigate(screen, data)}
-            />
-          </motion.div>
-        )}
-        
       </AnimatePresence>
+      )}
       </React.Suspense>
 
       {/* Bottom Navigation: Clean 5 Core Baby Care Tabs */}

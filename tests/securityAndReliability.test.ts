@@ -115,3 +115,22 @@ test("SettingsScreen clarifies built-in Web Crypto is primary and extension is o
   assert.ok(src.includes("not published on Chrome, Edge, or Firefox stores"));
   assert.ok(src.includes("does not run on mobile Safari or mobile Chrome"));
 });
+
+test("Super Admin Studio renders exclusively outside AnimatePresence and clears stale admin URLs", () => {
+  const src = fs.readFileSync("src/App.tsx", "utf8");
+  const adminBranchIndex = src.indexOf("{activeScreen === 'admin-studio' ? (");
+  const animateWaitIndex = src.indexOf('<AnimatePresence mode="wait">');
+  const animateWaitCloseIndex = src.indexOf("</AnimatePresence>", animateWaitIndex);
+  const landingBranchIndex = src.indexOf("activeScreen === 'landing' && (");
+  const suspenseSection = src.slice(adminBranchIndex, animateWaitCloseIndex + "</AnimatePresence>".length);
+
+  assert.ok(adminBranchIndex > -1, "Expected isolated admin-studio ternary branch");
+  assert.ok(animateWaitIndex > adminBranchIndex, "Expected single AnimatePresence mode=\"wait\" after admin-studio branch");
+  assert.ok(landingBranchIndex > animateWaitIndex && landingBranchIndex < animateWaitCloseIndex, "Expected landing branch inside AnimatePresence mode=\"wait\"");
+  assert.equal((suspenseSection.match(/<AnimatePresence\b/g) || []).length, 1, "Expected no second un-moded AnimatePresence in main screen router");
+  assert.ok(src.includes("home: '/'"), "Expected publicPathMap to map home to '/'");
+  assert.ok(src.includes("screenParam === 'admin-studio'"), "Expected stale ?screen=admin-studio query cleanup");
+  assert.ok(src.includes("window.history.replaceState({}, '', '/')"), "Expected stale admin URL cleanup");
+  assert.ok(src.includes("window.scrollTo({ top: 0, behavior: 'auto' })"), "Expected scroll reset on screen change");
+});
+
