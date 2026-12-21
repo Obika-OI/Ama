@@ -927,25 +927,184 @@
   "cmsArticles": [],
   "cmsPages": {},
   "contactMessages": [],
-  "adminAlerts": [],
-  "adminCredential": {
-    "salt": "279b2d5549b445f0a3cfffbde46e2521",
-    "hash": "5d35669d4745f8722902cc333e6136b6b780b68b6882e4b4472f7486ea3b132787729f30296ae5b442a1d331845a4a624536105892425eb1cfa11a4640ad1bfc",
-    "isCustomPassword": true,
-    "updatedAt": "2026-12-21T10:24:00.121Z"
-  },
-  "adminLockouts": {
-    "dev:multi-instance-dev-01": {
-      "deviceKey": "dev:multi-instance-dev-01",
-      "failedAttempts": 0,
-      "locked": false,
-      "lastUnlockedAt": "2026-12-21T10:27:25.458Z"
+  "adminAlerts": [
+    {
+      "id": "alt-1797859536758-92e079",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797859536758",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-21T13:25:36.758Z"
     },
-    "fp:multi-instance-fp-01": {
-      "deviceKey": "fp:multi-instance-fp-01",
-      "failedAttempts": 0,
-      "locked": false,
-      "lastUnlockedAt": "2026-12-21T10:27:25.458Z"
+    {
+      "id": "alt-1797859406300-69e0dd",
+      "severity": "info",
+      "category": "support",
+      "title": "Test alert",
+      "message": "Recorded safely without crashing",
+      "read": false,
+      "createdAt": "2026-12-21T13:23:26.301Z"
+    },
+    {
+      "id": "alt-1797859403844-10c92f",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797859403843",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-21T13:23:23.844Z"
+    },
+    {
+      "id": "alt-1797853701132-4baf8c",
+      "severity": "info",
+      "category": "support",
+      "title": "Test alert",
+      "message": "Recorded safely without crashing",
+      "read": false,
+      "createdAt": "2026-12-21T11:48:21.132Z"
+    },
+    {
+      "id": "alt-1797853699157-0096d2",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797853699157",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-21T11:48:19.157Z"
+    },
+    {
+      "id": "alt-1797853639643-50a50b",
+      "severity": "info",
+      "category": "support",
+      "title": "Test alert",
+      "message": "Recorded safely without crashing",
+      "read": false,
+      "createdAt": "2026-12-21T11:47:19.643Z"
+    },
+    {
+      "id": "alt-1797853637445-9fdb3f",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797853637445",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-21T11:47:17.445Z"
+    },
+    {
+      "id": "alt-1797853429657-80098f",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797853429656",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-21T11:43:49.657Z"
+    },
+    {
+      "id": "alt-1797848845352-91edfb",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797848845352",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-21T10:27:25.352Z"
+    },
+    {
+      "id": "alt-1797848798343-3b6031",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797848798342",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-21T10:26:38.343Z"
+    },
+    {
+      "id": "alt-1797785260593-192dff",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797785260592",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-20T16:47:40.593Z"
+    },
+    {
+      "id": "alt-1797730242084-13d305",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797730242084",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-20T01:30:42.084Z"
+    },
+    {
+      "id": "alt-1797694472533-344cc4",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797694472533",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:34:32.533Z"
+    },
+    {
+      "id": "alt-1797694262468-039892",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797694262468",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:31:02.468Z"
+    },
+    {
+      "id": "alt-1797694215881-9affc2",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797694215881",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:30:15.881Z"
+    },
+    {
+      "id": "alt-1797693125622-6065e8",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797693125622",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:12:05.622Z"
+    },
+    {
+      "id": "alt-1797692991530-12d085",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797692991530",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:09:51.530Z"
+    },
+    {
+      "id": "alt-1797692984735-005ddd",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797692984735",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T15:09:44.735Z"
+    },
+    {
+      "id": "alt-1797691900345-ad5644",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1797691900345",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-19T14:51:40.345Z"
     }
-  }
+  ],
+  "adminCredential": {
+    "salt": "98472c59f23b69c9a90b242c5bcc0e67",
+    "hash": "0ec51c027fabec699d3600c9895c2ac1b51d154cf2e003ca580f9e872becf0b4bf7bcefd03c2210a692c904259b95aef5f77f700d3d6da272ea7ab08d904fa10",
+    "isCustomPassword": true,
+    "updatedAt": "2026-12-21T13:19:38.313Z"
+  },
+  "adminLockouts": {}
 }

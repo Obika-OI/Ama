@@ -1,0 +1,63 @@
+name: SonarQube Cloud Coverage & Quality Gate
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonarcloud-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-scan:
+    name: Test Coverage, Build & SonarQube Cloud Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository with full git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run lint
+
+      - name: Run unit tests and generate LCOV coverage report
+        run: npm run test:coverage
+
+      - name: Verify production build
+        run: npm run build
+
+      - name: Authenticate to SonarQube Cloud via GitHub OIDC (secretless)
+        uses: SonarSource/sonarqube-auth-action@v1
+        id: auth
+
+      - name: Run SonarQube Cloud analysis
+        uses: SonarSource/sonarqube-scan-action@v8
+        with:
+          args: >
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info,coverage/ui/lcov.info
+            -Dsonar.qualitygate.wait=true
