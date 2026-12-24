@@ -929,6 +929,24 @@
   "contactMessages": [],
   "adminAlerts": [
     {
+      "id": "alt-1798090055656-35d69f",
+      "severity": "info",
+      "category": "support",
+      "title": "Test alert",
+      "message": "Recorded safely without crashing",
+      "read": false,
+      "createdAt": "2026-12-24T05:27:35.657Z"
+    },
+    {
+      "id": "alt-1798090052347-be2e65",
+      "severity": "info",
+      "category": "support",
+      "title": "Built-in test alert 1798090052347",
+      "message": "Stored directly inside server store for Super Admin Studio.",
+      "read": false,
+      "createdAt": "2026-12-24T05:27:32.347Z"
+    },
+    {
       "id": "alt-1797864919123-6feb45",
       "severity": "info",
       "category": "support",
@@ -1128,10 +1146,10 @@
     }
   ],
   "adminCredential": {
-    "salt": "e31fc9684db078506d12760c3b311d15",
-    "hash": "8b7d4e28c78779b3b2e75a5243c559f1daaa0c4aa84f91991d7ae3b5d2115ea1d0946eba53238192ac3cb5a6a322703165397ba20e8e1f4ec3836041cb921f36",
+    "salt": "7e19f75dd1aeb30200746188556a287e",
+    "hash": "0a38ce6b4fb8366e4a34810ec8ca5000f727cd8f8e22698c916927173e5a9e01c45d5155571a87fe87985727f5802060c93d9976c8874396bdb660c198fa6283",
     "isCustomPassword": true,
-    "updatedAt": "2026-12-21T14:52:42.221Z"
+    "updatedAt": "2026-12-24T05:23:00.968Z"
   },
   "adminLockouts": {}
 }

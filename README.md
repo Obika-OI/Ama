@@ -1,5 +1,12 @@
 # Ama Baby – All-in-One Baby Care App
 
+[![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=Obika-OI_Ama&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Obika-OI_Ama)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=Obika-OI_Ama&metric=coverage)](https://sonarcloud.io/summary/new_code?id=Obika-OI_Ama)
+[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=Obika-OI_Ama&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=Obika-OI_Ama)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=Obika-OI_Ama&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=Obika-OI_Ama)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=Obika-OI_Ama&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=Obika-OI_Ama)
+[![Security issues](https://sonarcloud.io/api/project_badges/measure?project=Obika-OI_Ama&metric=software_quality_security_issues)](https://sonarcloud.io/summary/new_code?id=Obika-OI_Ama)
+
 Ama is a comprehensive and secure baby care companion application designed to empower parents and members of their care circle. It provides intuitive tracking, smart recommendations, acoustic analysis, and role-based village coordination to ensure your baby receives the highest standard of care.
 
 ## Key Features
@@ -62,5 +69,5 @@ Follow these simple steps to run the application locally or deploy it to a produ
 The guidance and technology driving Ama are maintained by:
 
 1. Ekenedilichukwu Okoli (Software Developer and engineer)
-2. Ogochukwu Okoli (Nutraceuticals/functional foods scientist and AI Developer)
+2. Ogochukwu Okoli (Nutraceuticals/functional foods scientist and Developer)
 3. Ngozi Obika-Ndiri (Maternal and child health Nurse)

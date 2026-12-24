@@ -62,6 +62,17 @@ const MEAL_ICON_BY_TYPE: Record<string, string> = {
   Lunch: '🍲'
 };
 
+const DEFAULT_ALLERGEN_MATRIX = [
+  { id: 'peanuts', name: 'Peanuts', status: 'Not Introduced', progressDay: 0 },
+  { id: 'egg', name: 'Egg', status: 'Not Introduced', progressDay: 0 },
+  { id: 'treenuts', name: 'Tree Nuts', status: 'Not Introduced', progressDay: 0 },
+  { id: 'dairy', name: 'Dairy', status: 'Not Introduced', progressDay: 0 },
+  { id: 'soy', name: 'Soy', status: 'Not Introduced', progressDay: 0 },
+  { id: 'sesame', name: 'Sesame', status: 'Not Introduced', progressDay: 0 },
+  { id: 'wheat', name: 'Wheat', status: 'Not Introduced', progressDay: 0 },
+  { id: 'shellfish', name: 'Shellfish', status: 'Not Introduced', progressDay: 0 }
+];
+
 export const FeedingTracker = ({ 
   fluidMl, 
   fluidTarget, 
@@ -331,6 +342,11 @@ export const FeedingTracker = ({
     setEditNotes(allergen.notes || '');
   };
 
+  const effectiveAllergenMatrix =
+    Array.isArray(allergenMatrix) && allergenMatrix.length > 0
+      ? allergenMatrix
+      : DEFAULT_ALLERGEN_MATRIX;
+
   const handleSaveAllergen = () => {
     if (!selectedAllergen) return;
     let nextDay = 0;
@@ -339,7 +355,7 @@ export const FeedingTracker = ({
     } else if (editStatus === 'Cleared' || editStatus === '3-Day Log Complete') {
       nextDay = 3;
     }
-    const updated = (allergenMatrix || []).map(item => {
+    const updated = effectiveAllergenMatrix.map(item => {
       if (item.id === selectedAllergen.id) {
         return {
           ...item,
@@ -360,7 +376,7 @@ export const FeedingTracker = ({
     const reactMeals = loggedMeals.filter(m => m.allergyReaction);
     if (reactMeals.length > 0) {
       let changed = false;
-      const updated = (allergenMatrix || []).map(allergen => {
+      const updated = effectiveAllergenMatrix.map(allergen => {
         // Simple search: does any meal title or allergy notes match or mention the allergen?
         const matchedMeal = reactMeals.find(m => {
           const text = `${m.title} ${m.allergyNotes} ${m.notes}`.toLowerCase();
@@ -1034,9 +1050,9 @@ export const FeedingTracker = ({
               <div className="flex items-start gap-3">
                 <Shield className="w-8 h-8 text-primary shrink-0" />
                 <div>
-                  <h3 className="font-serif font-black text-gray-800 text-lg">Allergen Introduction Matrix</h3>
+                  <h3 className="font-serif font-black text-gray-800 text-lg">Allergen Clearance Matrix</h3>
                   <p className="text-xs text-muted leading-relaxed font-medium">
-                    Introduce potential allergens individually with guidance from your pediatrician, and log 3 observation days to mark as 3-Day Log Complete.
+                    Follow safe guidelines to introduce high-risk allergens individually. Log 3 full days of exposure with no symptoms to mark as Cleared.
                   </p>
                   
     </div>
@@ -1046,7 +1062,7 @@ export const FeedingTracker = ({
     </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-              {(allergenMatrix || []).map(allergen => {
+              {effectiveAllergenMatrix.map(allergen => {
                 const isCompletedLog = allergen.status === 'Cleared' || allergen.status === '3-Day Log Complete';
                 const statusColors = {
                   'Not Introduced': 'bg-white text-gray-500 border-gray-100',
@@ -1060,7 +1076,7 @@ export const FeedingTracker = ({
                 if (allergen.status === 'In Progress') {
                   statusLabel = `Day ${allergen.day}/3`;
                 } else if (isCompletedLog) {
-                  statusLabel = '3-Day Log Complete';
+                  statusLabel = 'Cleared';
                 }
 
                 let badgeTone = 'bg-gray-100 text-gray-500';
@@ -1554,8 +1570,8 @@ export const FeedingTracker = ({
                 <div>
                   <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-2">Introduction Status</p>
                   <div className="grid grid-cols-2 gap-2">
-                    {['Not Introduced', 'In Progress', '3-Day Log Complete', 'Suspected Reaction'].map(status => {
-                      const isActive = editStatus === status || (status === '3-Day Log Complete' && editStatus === 'Cleared');
+                    {['Not Introduced', 'In Progress', 'Cleared', 'Suspected Reaction'].map(status => {
+                      const isActive = editStatus === status || (status === 'Cleared' && editStatus === '3-Day Log Complete');
                       return (
                         <button 
                           type="button"

@@ -917,7 +917,7 @@ export default function App() {
   });
 
   const applyBabyWorkspaceSnapshot = (ws: Record<string, any>) => {
-    setAllergenMatrix(Array.isArray(ws.allergenMatrix) ? ws.allergenMatrix : DEFAULT_ALLERGEN_TEMPLATE.map(i => ({ ...i })));
+    setAllergenMatrix(Array.isArray(ws.allergenMatrix) && ws.allergenMatrix.length > 0 ? ws.allergenMatrix : DEFAULT_ALLERGEN_TEMPLATE.map(i => ({ ...i })));
     setWeeklyPlan(ws.weeklyPlan && typeof ws.weeklyPlan === 'object' ? ws.weeklyPlan : {});
     setGroceryChecked(Array.isArray(ws.groceryChecked) ? ws.groceryChecked : []);
     setDiaperLogs(Array.isArray(ws.diaperLogs) ? ws.diaperLogs : []);
@@ -1149,8 +1149,8 @@ export default function App() {
     if (!saved) return defaultMatrix;
     try {
       const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : defaultMatrix;
-    } catch (e) {
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultMatrix;
+    } catch {
       return defaultMatrix;
     }
   });
@@ -2503,7 +2503,7 @@ export default function App() {
     setOnboardingParentDob('');
     setOnboardingBabyName('');
     setOnboardingBabyDob('');
-    setAllergenMatrix([]);
+    setAllergenMatrix(DEFAULT_ALLERGEN_TEMPLATE.map(item => ({ ...item })));
     setWeeklyPlan({});
     setGroceryChecked([]);
     setDiaperLogs([]);
@@ -2654,7 +2654,7 @@ export default function App() {
     setObservationLogs([]);
     setLoggedMoods([]);
     setMemories([]);
-    setAllergenMatrix([]);
+    setAllergenMatrix(DEFAULT_ALLERGEN_TEMPLATE.map(item => ({ ...item })));
     setVaccineSchedule([]);
     setActivities([]);
     setReadingLogs([]);
@@ -3035,7 +3035,7 @@ export default function App() {
                 }
                 if (!isViewingRemoteVillage) {
                   if (cloudData.babyName !== undefined) setBabyName(cloudData.babyName);
-                  if (cloudData.allergenMatrix !== undefined) setAllergenMatrix(cloudData.allergenMatrix);
+                  if (Array.isArray(cloudData.allergenMatrix) && cloudData.allergenMatrix.length > 0) setAllergenMatrix(cloudData.allergenMatrix);
                   if (cloudData.weeklyPlan !== undefined) setWeeklyPlan(cloudData.weeklyPlan);
                   if (cloudData.groceryChecked !== undefined) setGroceryChecked(cloudData.groceryChecked);
                   if (cloudData.diaperLogs !== undefined) setDiaperLogs(cloudData.diaperLogs);
@@ -4651,7 +4651,7 @@ export default function App() {
     if (payload.babyWorkspaces && typeof payload.babyWorkspaces === 'object') {
       setBabyWorkspaces(payload.babyWorkspaces);
     }
-    if (payload.allergenMatrix !== undefined) setAllergenMatrix(payload.allergenMatrix);
+    if (Array.isArray(payload.allergenMatrix) && payload.allergenMatrix.length > 0) setAllergenMatrix(payload.allergenMatrix);
     if (payload.weeklyPlan !== undefined) setWeeklyPlan(payload.weeklyPlan);
     if (payload.groceryChecked !== undefined) setGroceryChecked(payload.groceryChecked);
     if (payload.diaperLogs !== undefined) setDiaperLogs(payload.diaperLogs);

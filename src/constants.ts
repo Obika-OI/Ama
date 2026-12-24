@@ -1,7 +1,8 @@
 import questsData from './constants/data/quests.json';
-import { Meal, Activity } from './types';
+import { Activity } from './types';
+import { STANDARD_RECIPES } from './constants/standardRecipes';
 
-export const STANDARD_RECIPES: Meal[] = [];
+export { STANDARD_RECIPES };
 
 export const THEME = {
   primary: '#37b1f5', // Sky blue (water)

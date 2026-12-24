@@ -726,6 +726,77 @@ export const RecipeLibrary = ({ onNavigate, personalRecipes }: { onNavigate: (sc
   );
 };
 
+const INGREDIENT_FALLBACK_EMOJIS: ReadonlyArray<readonly [readonly string[], string]> = [
+  [['sweet potato', 'yam', 'potato'], '🍠'],
+  [['corn'], '🌽'],
+  [['oil'], '🫒'],
+  [['plantain', 'banana'], '🍌'],
+  [['carrot'], '🥕'],
+  [['bean'], '🫘'],
+  [['egg'], '🥚'],
+  [['fish', 'salmon'], '🐟'],
+  [['crayfish', 'shrimp'], '🍤'],
+  [['ugu', 'spinach', 'leaf', 'mint'], '🌿'],
+  [['milk', 'formula', 'yogurt'], '🥛'],
+  [['oat', 'flour', 'tom brown'], '🌾'],
+  [['avocado'], '🥑'],
+  [['apple'], '🍎'],
+  [['pear'], '🍐'],
+  [['berry', 'berries'], '🫐'],
+  [['pea'], '🫛'],
+  [['pepper'], '🫑'],
+  [['onion'], '🧅'],
+  [['water'], '💧']
+];
+
+const getIngredientFallbackEmoji = (name: string): string => {
+  const n = name.toLowerCase();
+  const match = INGREDIENT_FALLBACK_EMOJIS.find(([keywords]) =>
+    keywords.some((keyword) => n.includes(keyword))
+  );
+  return match ? match[1] : '🥄';
+};
+
+const getResolvedDisplayCurrency = (): string => {
+  const storedCurrency = localStorage.getItem('userCurrency');
+  if (storedCurrency) return storedCurrency;
+  const savedLoc = localStorage.getItem('ama_global_location');
+  if (savedLoc) {
+    try {
+      const parsed = JSON.parse(savedLoc);
+      if (parsed?.currency) return String(parsed.currency);
+    } catch {
+      return '₦';
+    }
+  }
+  return POPULAR_GLOBAL_LOCATIONS[0].currency || '₦';
+};
+
+const IngredientThumb = ({ name }: { name: string }) => {
+  const [failed, setFailed] = useState(false);
+  const matchedImage = getIngredientImage(name);
+
+  if (failed) {
+    return (
+      <div className="w-12 h-12 rounded-xl shrink-0 bg-primary/10 flex items-center justify-center text-2xl" aria-hidden="true">
+        {getIngredientFallbackEmoji(name)}
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-gray-50 flex items-center justify-center">
+      <img
+        src={matchedImage}
+        alt={name}
+        className="w-full h-full object-cover"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+};
+
 export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = false }: { meal: Meal; onBack: () => void; onLog: (details: any) => void; onSchedule: (meal: Meal) => void; autoOpenLog?: boolean; babyName: string }) => {
   const [showLogModal, setShowLogModal] = useState(autoOpenLog);
   const [mealType, setMealType] = useState('Lunch');
@@ -743,6 +814,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
     acceptance: 0,
     satisfaction: 0
   });
+  const displayCurrency = getResolvedDisplayCurrency();
 
   return (
     <motion.div 
@@ -786,7 +858,7 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
         <div className="grid grid-cols-3 gap-4">
           <div className="bg-white p-4 rounded-[24px] shadow-sm border border-gray-50 flex flex-col items-center">
             <span className="text-[10px] text-muted uppercase font-black tracking-tighter mb-1">Cost</span>
-            <span className="font-bold text-gray-800">{formatCost(meal.costPerServe || '$0.45', localStorage.getItem('userCurrency') || '$')}</span>
+            <span className="font-bold text-gray-800">{formatCost(meal.costPerServe || '₦180', displayCurrency)}</span>
             
     </div>
           <div className="bg-white p-4 rounded-[24px] shadow-sm border border-gray-50 flex flex-col items-center">
@@ -828,23 +900,15 @@ export const RecipeDetail = ({ meal, onBack, onLog, onSchedule, autoOpenLog = fa
           <div className="space-y-4">
             <h2 className="text-xl font-bold text-gray-800">Ingredients & Matches</h2>
             <div className="grid grid-cols-2 gap-3">
-              {meal.ingredients.map((ing, i) => {
-                const matchedImage = getIngredientImage(ing.name);
-                return (
-                  <div key={`${ing.name}-${i}`} className="bg-white p-4 rounded-[24px] shadow-sm border border-gray-100 flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-gray-50 flex items-center justify-center">
-                      <img src={matchedImage} alt={ing.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                      
-    </div>
-                    <div className="text-left">
-                      <p className="text-xs font-bold text-gray-800 leading-tight">{ing.name}</p>
-                      <p className="text-[10px] text-muted font-medium mt-0.5">{ing.amount}</p>
-                      
-    </div>
-                    
-    </div>
-                );
-              })}
+              {meal.ingredients.map((ing, i) => (
+                <div key={`${ing.name}-${i}`} className="bg-white p-4 rounded-[24px] shadow-sm border border-gray-100 flex items-center gap-3">
+                  <IngredientThumb name={ing.name} />
+                  <div className="text-left">
+                    <p className="text-xs font-bold text-gray-800 leading-tight">{ing.name}</p>
+                    <p className="text-[10px] text-muted font-medium mt-0.5">{ing.amount}</p>
+                  </div>
+                </div>
+              ))}
               
     </div>
             
